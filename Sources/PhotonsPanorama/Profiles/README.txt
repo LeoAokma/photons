@@ -1,4 +1,4 @@
-Measured end stops for the two CFV 100C profiles
+Measured end stops for the two Alpa 12 Max profiles
 
 The APO-Digitar 43XL + iiic (45 captures) and APO-Digitar 80N (6 captures) were
 recorded on the same Alpa 12 Max. In body right/up coordinates the physical
@@ -38,7 +38,12 @@ errors, cell coordinates, shifts, sensor size and capture conditions. It keeps t
 full illuminated sensor footprint, including dark corners. No original RAW image,
 absolute source path or private EXIF serial number is included.
 
-The application copies the two bundled calibrations into Application Support/Photons/LensProfiles
+Five more CFV 100C profiles were measured on an Alpa 12 XY, each with 12 landscape
+flats. These cover 43XL + 2i, 60XL + 2i, APO Sironar Digital 105/5.6, 120AA
+and 120N. All record f/11 except 120AA, whose aperture was left unspecified.
+The XY profiles use their own recorded shifts.
+
+The application copies the seven bundled calibrations into Application Support/Photons/LensProfiles
 on first use. User-created profiles live there too. A profile is a losslessly compressed
 binary property list with a versioned JSON catalog header and SHA-256 integrity digest.
 

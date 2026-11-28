@@ -39,7 +39,18 @@ final class LCCProfileTests:XCTestCase {
         let second = try store.load(LCCEndStopCalibration.lens80ID)
         XCTAssertEqual(second.aperture, 11)
         XCTAssertEqual(second.captures.count, 6)
-        XCTAssertTrue(store.catalog().profiles.allSatisfy { $0.aperture == 11 })
+        let catalog = store.catalog()
+        XCTAssertTrue(catalog.issues.isEmpty)
+        XCTAssertEqual(catalog.profiles.count, 7)
+        for name in ["APO-Digitar 43XL + 2i", "APO-Digitar 60XL + 2i",
+                     "APO Sironar Digital 105/5.6", "APO-Digitar 120AA", "APO-Digitar 120N"] {
+            let sample = try XCTUnwrap(catalog.profiles.first { $0.name == name })
+            XCTAssertEqual(sample.calibrationBody, .alpa12XY)
+            XCTAssertEqual(sample.aperture, name == "APO-Digitar 120AA" ? nil : 11)
+            XCTAssertEqual(sample.captureCount, 12)
+            XCTAssertEqual(sample.variants.map(\.orientation), [.landscape])
+            XCTAssertNil(sample.resolvedEndStops)
+        }
         let summary=LCCProfileSummary(p)
         XCTAssertEqual(summary.match(camera:"CFV 100C",exifOrientation:8,sensor:.init(width:32.9,height:43.8,source:""))?.orientation,.portraitLeft)
         XCTAssertNil(summary.match(camera:"CFV 100C",exifOrientation:6,sensor:.init(width:32.9,height:43.8,source:"")))

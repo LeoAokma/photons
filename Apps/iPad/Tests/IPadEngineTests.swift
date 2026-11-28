@@ -885,6 +885,13 @@ final class IPadEngineTests: XCTestCase {
             XCTAssertEqual(profile.captures.map(\.shiftY).max(), 24.81)
             XCTAssertNotNil(summary.resolvedEndStops)
         }
+        for name in ["APO-Digitar 43XL + 2i", "APO-Digitar 60XL + 2i",
+                     "APO Sironar Digital 105/5.6", "APO-Digitar 120AA", "APO-Digitar 120N"] {
+            let summary = try XCTUnwrap(profiles.first { $0.name == name })
+            XCTAssertEqual(summary.captureCount, 12)
+            XCTAssertEqual(summary.calibrationBody, .alpa12XY)
+            XCTAssertNil(summary.resolvedEndStops)
+        }
     }
 
     func testTraditionalAndProfileLCCUseTheSharedPipeline() async throws {

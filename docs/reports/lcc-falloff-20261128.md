@@ -68,3 +68,21 @@ swiftc -O -I "$bin" "$study/field.swift" "$bin"/{PhotonsPanorama,PhotonsCore,Pho
 "$work/field" "$work" Sources/PhotonsPanorama/Profiles/*.photonslcc
 python3 "$study/measure.py" "$work" "$work/falloff.png"
 ```
+
+## LCC-28-02 · 随应用安装的七份标定
+
+分析提交为 `3d5100dd`。从用户当前的 Photons 配置目录逐字节复制五个新文件到共享 PhotonsPanorama 资源包。Mac 和 iPad 的 LCCProfileStore 按原始 UUID 安装，重复打开不会生成副本。曾被用户编辑的同 ID 文件继续使用用户版本。既有两份 Max 标定沿用原有端位迁移规则。五份 XY 标定保留自己的移轴坐标；120AA 的光圈保持空白。
+
+| 配置 | 本地输入与资源 SHA-256 |
+| --- | --- |
+| 43XL + IIIC | `e89ce631cc7c3aaaf66e4e395565a5850455a5a735c4bf046d9570214976f214` |
+| 43XL + 2i | `508a7db927b11e66ce9ee8a3b918ecd4da77c418aa1dc363427d06ad7f63a1fe` |
+| 60XL + 2i | `f17da6bd97b3d8ac3e963b20175b25801fd06cc801af2fa86c951d3377326c71` |
+| 80N | `9cf93457c31c5726746170f72eaa76071101cd367a20063df2fff255990d2da4` |
+| 105 Sironar | `7acdd58c2df5426c7b4249f3a0a3604f78241c6cc41879b35e81e579e4911325` |
+| 120AA | `cc85652f6b9554b5783148c1678d48424103986372865f9ceb299a7954b76b61` |
+| 120N | `c60655346a99101e8dc5eada9e81d79406286ea14c768f98a286a725e97413da` |
+
+11 英寸 iPad Pro 模拟器通过 `IPadEngineTests.testBundledProfilesUseMeasuredStopsOnIPad`，在引擎目录中查到原两组和五组新增标定，对应机身、张数及端位来源符合原始文件。
+
+Mac 运行 `PHOTONS_PREVIOUS_LCC_BUNDLE=… swift test -c release --filter LCCProfileTests`，8 项通过，重新生成标定的可选项跳过，0 项失败。覆盖干净目录安装、重复安装保留用户编辑、三个旧样例升级以及损坏文件拒绝。七份输入与共享 Release 资源哈希均一致。回退内置资源会影响后续归档，应用已安装的用户文件保留。
