@@ -131,3 +131,17 @@ Mac 上传及本地启动记录为 `33eb6e1d`。iPad 从该提交归档，功能
 依赖 TF-28-MAC `33eb6e1d`。2026-11-28，Codex 内置浏览器在 Apple 完成处理后打开 Mac 0.3.5 (12)，将英中两段 What to Test 保存到该构建可用的 English (U.S.) 字段，核对留存的内容，再选中 Developer Beta 和 Private Beta，执行 **Submit for Review**。沿用页面已勾选的获批自动通知设置。随后在两个组各自的 Builds 清单读取同一个 build 12 的平台与状态，Mac 的 Developer Beta 为 **Testing**，Private Beta 为 **Waiting for Review**。核实时 Private Beta 现有测试者数为 0。本次未添加个人测试者。
 
 [Mac build 12](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/d9d4b7f0-00e7-4fe8-8cad-03cca4215ed7) · [Developer Beta 清单](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9/builds) · [Private Beta 清单](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624/builds)
+
+## TF-28-IPAD-BETA · iPad 内外测及最终回读
+
+依赖 TF-28-IPAD `bbfccb7f`。2026-11-28，在 iOS 的 build 12 详情保存与 Mac 一致的英中测试说明，选择 Developer Beta 及 Private Beta，核实页面预设的获批自动通知，再执行 **Submit for Review**。组内清单随后显示 iOS 在 Developer Beta 和 Private Beta 均为 **Testing**。最终同时刷新两个组的 Builds 清单，macOS 的内部状态仍为 **Testing**，外部仍为 **Waiting for Review**。未在其他设备安装包。Git 回退不会撤回 Apple 的上传或分组。[iPad build 12](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/f672f514-c510-4b10-9e29-3ea9104c5289)
+
+| 追踪编号 | Git 提交 |
+| --- | --- |
+| LCC-28-01 · 实测及滤镜比较 | `3d5100dd` |
+| LCC-28-02 · 双端安装七份配置 | `14401cd2` |
+| LCC-28-03 · 技术表角度曲线 | `ef905ebe` |
+| TF-28-MAC · Mac 上传和本地启动 | `33eb6e1d` |
+| TF-28-IPAD · iPad 上传 | `bbfccb7f` |
+| TF-28-MAC-BETA · Mac 测试组及外审 | `07015840` |
+| TF-28-IPAD-BETA · iPad 测试组及外审 | 本节所在提交，`git log -1 --grep='^TF-28-IPAD-BETA'` |
