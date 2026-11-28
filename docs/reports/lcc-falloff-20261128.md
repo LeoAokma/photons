@@ -111,3 +111,11 @@ Mac 运行 `PHOTONS_PREVIOUS_LCC_BUNDLE=… swift test -c release --filter LCCPr
 本图估算无穷远对焦的几何角度，忽略畸变、离轴瞳像差与近摄伸长量；现有 profile 没有实测逐光线角度。图中照度来自 CFV 100C 白板。技术表的照度曲线有各自的光圈、物距和归一化像高，没有混入测量。120AA 的标定光圈仍未知。
 
 运行上节的 `measure.py` 会在原图旁同时生成 `falloff-angle.png`。五组有参数的镜头均核对 L ≈ f′ × 瞳放大率（按表格精度允许 0.2 mm），并验证角度反算回原始像高；原图逐字节复核相同。功能提交 LCC-28-02 是 `14401cd2`。本节可独立回退，不影响软件资源。
+
+## TF-28-MAC · macOS 0.3.5 (12)
+
+从 `ef905ebe`（软件资源 `14401cd2`）运行 Release 构建、`scripts/testflight.py` 的 prepare/package，再运行 `xcodebuild -exportArchive -allowProvisioningUpdates`。使用 Photons Studio 主记录，2026-11-28 14:06:29 纽约时间 Xcode 返回 **Upload succeeded**。Apple 使用 Xcode 接收二进制，Codex 内置浏览器用于 TestFlight 状态与分组。[Apple 上传方式](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)
+
+归档的 arm64 主程序和三个 helper 都与对应 dSYM UUID 匹配，严格签名验证、Mac App Store 描述文件校验及 sandbox/全景 worker 诊断通过。七份标定的 SHA-256 与 LCC-28-02 清单逐项相同，归档不含测试 RAW。另组装同一 Release 二进制的本地版，逐字节验证标定并启动。运行中应用路径为 `local/out/studio-035-12-lens-profiles/Mac/Photons Studio.app`，主程序 UUID 与分发包同为 `E84F4DEE-9CC6-3970-B3AB-0B9565360285`，版本 0.3.5 (12)。该本地版沿用开发应用标识及用户资料目录。归档在 `.build/testflight-035-12/`，签名、哈希和上传日志在 `local/testflight-035-12/`。
+
+新增分发验收项 **TF-28-MAC-BETA**、**TF-28-IPAD-BETA**，分别依赖对应平台上传。用户已指定现有 Developer Beta 与 Private Beta，并授权按需提交外测审核。分组和审核状态另行记录。
