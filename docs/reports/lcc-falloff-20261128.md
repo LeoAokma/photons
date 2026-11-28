@@ -119,3 +119,9 @@ Mac 运行 `PHOTONS_PREVIOUS_LCC_BUNDLE=… swift test -c release --filter LCCPr
 归档的 arm64 主程序和三个 helper 都与对应 dSYM UUID 匹配，严格签名验证、Mac App Store 描述文件校验及 sandbox/全景 worker 诊断通过。七份标定的 SHA-256 与 LCC-28-02 清单逐项相同，归档不含测试 RAW。另组装同一 Release 二进制的本地版，逐字节验证标定并启动。运行中应用路径为 `local/out/studio-035-12-lens-profiles/Mac/Photons Studio.app`，主程序 UUID 与分发包同为 `E84F4DEE-9CC6-3970-B3AB-0B9565360285`，版本 0.3.5 (12)。该本地版沿用开发应用标识及用户资料目录。归档在 `.build/testflight-035-12/`，签名、哈希和上传日志在 `local/testflight-035-12/`。
 
 新增分发验收项 **TF-28-MAC-BETA**、**TF-28-IPAD-BETA**，分别依赖对应平台上传。用户已指定现有 Developer Beta 与 Private Beta，并授权按需提交外测审核。分组和审核状态另行记录。
+
+## TF-28-IPAD · iPadOS 0.3.5 (12)
+
+Mac 上传及本地启动记录为 `33eb6e1d`。iPad 从该提交归档，功能代码与 Mac 相同；使用 `Photons iPad Preview` scheme、`Apps/iPad/Studio.xcconfig`、Release 与 `PHOTONS_INCLUDE_BOSTON_SAMPLES=NO`。包标识为 `com.leoaokma.photons`，设备族为 iPad，最低 iPadOS 18。归档通过 `codesign --verify --deep --strict`。App Store 描述文件匹配标识且没有调试权限或设备列表；应用及 dSYM UUID 为 `38874D88-0475-3BF4-A311-9A9148085326`，七份标定逐项匹配上述 SHA-256，没有测试原片。此轮在 iPad 模拟器验证过配置，在设备签名归档中验证过资源；尚未在实体 iPad 上安装。
+
+2026-11-28 14:12:09 纽约时间，`xcodebuild -exportArchive -allowProvisioningUpdates` 返回 **Upload succeeded**。iPad 设备归档在 `.build/testflight-035-12/Photons-Studio-iPad-0.3.5-12.xcarchive`，Apple 后台的测试组与外测审核状态由 TF-28-IPAD-BETA 记录。
