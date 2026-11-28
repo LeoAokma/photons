@@ -125,3 +125,9 @@ Mac 运行 `PHOTONS_PREVIOUS_LCC_BUNDLE=… swift test -c release --filter LCCPr
 Mac 上传及本地启动记录为 `33eb6e1d`。iPad 从该提交归档，功能代码与 Mac 相同；使用 `Photons iPad Preview` scheme、`Apps/iPad/Studio.xcconfig`、Release 与 `PHOTONS_INCLUDE_BOSTON_SAMPLES=NO`。包标识为 `com.leoaokma.photons`，设备族为 iPad，最低 iPadOS 18。归档通过 `codesign --verify --deep --strict`。App Store 描述文件匹配标识且没有调试权限或设备列表；应用及 dSYM UUID 为 `38874D88-0475-3BF4-A311-9A9148085326`，七份标定逐项匹配上述 SHA-256，没有测试原片。此轮在 iPad 模拟器验证过配置，在设备签名归档中验证过资源；尚未在实体 iPad 上安装。
 
 2026-11-28 14:12:09 纽约时间，`xcodebuild -exportArchive -allowProvisioningUpdates` 返回 **Upload succeeded**。iPad 设备归档在 `.build/testflight-035-12/Photons-Studio-iPad-0.3.5-12.xcarchive`，Apple 后台的测试组与外测审核状态由 TF-28-IPAD-BETA 记录。
+
+## TF-28-MAC-BETA · Mac 内外测
+
+依赖 TF-28-MAC `33eb6e1d`。2026-11-28，Codex 内置浏览器在 Apple 完成处理后打开 Mac 0.3.5 (12)，将英中两段 What to Test 保存到该构建可用的 English (U.S.) 字段，核对留存的内容，再选中 Developer Beta 和 Private Beta，执行 **Submit for Review**。沿用页面已勾选的获批自动通知设置。随后在两个组各自的 Builds 清单读取同一个 build 12 的平台与状态，Mac 的 Developer Beta 为 **Testing**，Private Beta 为 **Waiting for Review**。核实时 Private Beta 现有测试者数为 0。本次未添加个人测试者。
+
+[Mac build 12](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/d9d4b7f0-00e7-4fe8-8cad-03cca4215ed7) · [Developer Beta 清单](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9/builds) · [Private Beta 清单](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624/builds)
