@@ -158,3 +158,58 @@ for name,(label,f) in lenses.items():
     y=curves[label][rr]
     a=minimize_scalar(lambda a:rms(loss(a)-y), bounds=(0,(1-1e-8)/deficit.max()),method="bounded").x
     print("linear deficit",label,round(a,3),round(rms(loss(a)-y),3))
+
+# Infinity-focus optical data: effective focal length, back focal distance,
+# signed axial position of exit pupil, and pupil magnification from each sheet.
+optics = {
+    "43XL + IIIC": (44.6, 2.3, -40.6, .961),
+    "43XL + 2i": (44.6, 2.3, -40.6, .961),
+    "60XL + 2i": (60.0, 3.5, -54.2, .962),
+    "80N": (80.3, 64.7, -17.9, 1.027),
+    "105 Sironar": (105.0, None, None, None),
+    "120AA": (123.6, 102.8, -18.0, .977),
+    "120N": (124.9, 104.0, -18.9, .984),
+}
+with plt.rc_context({"font.family": ["Arial Unicode MS", "DejaVu Sans"]}):
+    angle_figure, axes = plt.subplots(1, 2, figsize=(11.6, 5.75), sharey=True)
+    angle_figure.subplots_adjust(left=.069, right=.93, top=.76, bottom=.18, wspace=.085)
+    colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+    for i, (label, (focal, back, pupil, magnification)) in enumerate(optics.items()):
+        fraction = np.array([np.isfinite(fields[label][ring(k)]).mean() for k in r])
+        illumination = 100 * 2**-curves[label]
+        distances = [focal]
+        if pupil is not None:
+            exit_distance = back - pupil
+            # Three distances are tabulated to 0.1 mm and magnification to 0.001.
+            assert abs(exit_distance - focal * magnification) < .2
+            distances.append(exit_distance)
+        for ax_, distance in zip(axes, distances):
+            degrees = np.rad2deg(np.arctan(r / distance))
+            assert np.allclose(distance * np.tan(np.deg2rad(degrees)), r)
+            ax_.plot(degrees, np.where(fraction >= .10, illumination, np.nan),
+                     color=colors[i], lw=1.8, ls=":")
+            ax_.plot(degrees, np.where(fraction >= .50, illumination, np.nan),
+                     color=colors[i], lw=2.3, label=label)
+            print("angle 20 degrees", label, round(distance, 1),
+                  round(np.interp(distance*np.tan(np.deg2rad(20)),r,curves[label]),3))
+    angles = np.linspace(0,55,300)
+    for ax_ in axes:
+        ax_.plot(angles, 100*np.cos(np.deg2rad(angles))**4, color="#303030",
+                 lw=1.5, ls="--", label="理想 cos⁴")
+        ax_.set(xlim=(0,55), ylim=(-2,103), xticks=np.arange(0,56,10))
+        ax_.grid(alpha=.19)
+        ax_.spines[["top","right"]].set_visible(False)
+    axes[0].set(title="按物方视场半角比较", xlabel="视场半角  α（°）", ylabel="相对中心照度（%）")
+    axes[1].set(title="按像方主光线角比较", xlabel="估计入射角  θ（°）")
+    ev_axis = axes[1].twinx()
+    ticks = [0, .5, 1, 2, 3, 4]
+    ev_axis.set(ylim=axes[1].get_ylim(), yticks=100*2**(-np.array(ticks)),
+                yticklabels=[f"{x:g}" for x in ticks], ylabel="失光（EV）")
+    ev_axis.spines[["top","left"]].set_visible(False)
+    angle_figure.suptitle("CFV 100C 实测暗角与离轴角", y=.985, fontsize=18)
+    lines, names = axes[0].get_legend_handles_labels()
+    angle_figure.legend(lines, names, loc="upper center", bbox_to_anchor=(.5,.926),
+                        ncol=8, fontsize=9, frameon=False, columnspacing=1.15)
+    angle_figure.text(.07,.035,"实线为至少 50% 环带有测量；同色点线为 10–50%。"
+                      "  105 mm 缺少出瞳位置，仅列入左图。",fontsize=10,color=".25")
+    angle_figure.savefig(figure.with_name("falloff-angle.png"),dpi=170)

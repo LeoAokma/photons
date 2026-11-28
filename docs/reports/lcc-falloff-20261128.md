@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | LCC-28-01 | 七条暗角曲线、cos⁴ 拟合及 43XL 滤镜比较 | 本地用户标定及既有 LCC 解码、校正引擎 |
 | LCC-28-02 | 随 Mac、iPad 内置五份新增标定 | LCC-28-01 确认的输入文件 |
+| LCC-28-03 | 将实测像高按技术表换为物方视场半角和像方主光线角 | LCC-28-01 |
 | TF-28-MAC | Mac 归档、TestFlight 上传、打开本地成品 | LCC-28-02 |
 | TF-28-IPAD | iPad 归档和 TestFlight 上传 | LCC-28-02 |
 
@@ -86,3 +87,27 @@ python3 "$study/measure.py" "$work" "$work/falloff.png"
 11 英寸 iPad Pro 模拟器通过 `IPadEngineTests.testBundledProfilesUseMeasuredStopsOnIPad`，在引擎目录中查到原两组和五组新增标定，对应机身、张数及端位来源符合原始文件。
 
 Mac 运行 `PHOTONS_PREVIOUS_LCC_BUNDLE=… swift test -c release --filter LCCProfileTests`，8 项通过，重新生成标定的可选项跳过，0 项失败。覆盖干净目录安装、重复安装保留用户编辑、三个旧样例升级以及损坏文件拒绝。七份输入与共享 Release 资源哈希均一致。回退内置资源会影响后续归档，应用已安装的用户文件保留。
+
+## LCC-28-03 · 用技术表将移轴像高换算为角度
+
+![按视场半角和入射角比较实测照度](lcc-falloff-20261128/falloff-angle.png)
+
+每个格子的像高用 `r = hypot(shiftX + x, shiftY + y)` 计算。x、y 是该格子在后背上的位置。仅看后背中心时，r 才等于移轴距离。左图的无穷远物方视场半角估计为 α = atan(r/f′)，右图的像方主光线角估计为 θ = atan(r/L)，其中 L = s′F′ − s′AP，是从轴上出瞳到无穷远像面的距离。例如 43XL 从零点横移 25 mm，后背中心对应 α ≈ 29.3°、θ ≈ 30.2°。斜向移轴及四角都按各自的 r 换算。图上给的是相对于光轴的半角，左右整个视场的夹角还取决于画幅位置。
+
+| 标定 | 技术表有效焦距 f′ (mm) | 后焦距 s′F′ (mm) | 出瞳位置 s′AP (mm) | L (mm) | 20° 视场半角失光 | 20° 入射角失光 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 43XL + IIIC | 44.6 | 2.3 | −40.6 | 42.9 | 0.178 EV | 0.162 EV |
+| 43XL + 2i | 44.6 | 2.3 | −40.6 | 42.9 | 0.168 EV | 0.153 EV |
+| 60XL + 2i | 60.0 | 3.5 | −54.2 | 57.7 | 0.094 EV | 0.084 EV |
+| 80N | 80.3 | 64.7 | −17.9 | 82.6 | 0.443 EV | 0.468 EV |
+| 105 Sironar | 105（标称） | — | — | — | 0.487 EV | — |
+| 120AA，按 120 ASPH 对应 | 123.6 | 102.8 | −18.0 | 120.8 | 0.512 EV | 0.494 EV |
+| 120N | 124.9 | 104.0 | −18.9 | 122.9 | 0.493 EV | 0.480 EV |
+
+左图与右图都用 0–55° 及同一组实测相对照度；右图只纳入有出瞳参数的配置。实线要求至少半个环带有数据，10% 至 50% 的区间用点线表示。全图用理想 cos⁴ 作基准。在 20° 像方角，理想值为 0.359 EV；60XL + 2i 实测 0.084 EV，80N 为 0.468 EV。换算到像方后仍有明显差异。43XL 在 45 mm 处对应 α ≈ 45.3°、θ ≈ 46.4°，两个滤镜共用同一套镜头角度参数。
+
+参数由所给 `APO-Helvetar 43_5.6.pdf`、`APO-Digitar 80_4.pdf`、`APO-Digitar 120_5.6N.pdf`、`APO-Digitar ASPH 120_5.6.pdf` 第一页光学表逐项读出；同目录的 `APO-Digitar XL 43_5.6.pdf` 交叉核实了 43 mm 的对应关系，`APO-Digitar XL 60_5.6.pdf` 补足 60 mm 参数。120AA 按本次给出的 ASPH 表对应。Rodenstock 105 的产品资料列出标称焦距及法兰焦距，缺少出瞳位置。图中的标称参数仅用于物方换算。[Schneider 技术表符号说明](https://schneiderkreuznach.com/en/industrial-optics/knowledge-hub/read-optical-data-sheet) · [Rodenstock 数码镜头规格](https://www.rodenstock-photo.com/sites/default/files/2020-04/Objektive%20digitale%20Fotografie%20e.pdf)
+
+本图估算无穷远对焦的几何角度，忽略畸变、离轴瞳像差与近摄伸长量；现有 profile 没有实测逐光线角度。图中照度来自 CFV 100C 白板。技术表的照度曲线有各自的光圈、物距和归一化像高，没有混入测量。120AA 的标定光圈仍未知。
+
+运行上节的 `measure.py` 会在原图旁同时生成 `falloff-angle.png`。五组有参数的镜头均核对 L ≈ f′ × 瞳放大率（按表格精度允许 0.2 mm），并验证角度反算回原始像高；原图逐字节复核相同。功能提交 LCC-28-02 是 `14401cd2`。本节可独立回退，不影响软件资源。
