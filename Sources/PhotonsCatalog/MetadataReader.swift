@@ -2,6 +2,8 @@ import Foundation
 import ImageIO
 import CoreGraphics
 import CoreImage
+import PhotonsCore
+import PhotonsPanorama
 
 /// Everything M2 needs to know about one file, in the shape of the schema.
 public struct PhotoMetadata: Sendable {
@@ -28,6 +30,7 @@ public struct PhotoMetadata: Sendable {
     public var orientation: Int?
     public var exifJSON: String = "{}"
     public var xmpBlob: String?
+    public var panoramaCrop: CropRect?
     public var hadEmbeddedXMP = false
 }
 
@@ -71,6 +74,7 @@ public enum MetadataReader {
         let exif = (props[kCGImagePropertyExifDictionary as String] as? [String: Any]) ?? [:]
 
         let md = CGImageSourceCopyMetadataAtIndex(source, 0, nil)
+        if let md { meta.panoramaCrop = try? PanoramaManifest.read(from: md)?.initialCrop }
         if let md, let data = CGImageMetadataCreateXMPData(md, nil) as Data?,
            let text = String(data: data, encoding: .utf8), !text.isEmpty {
             meta.xmpBlob = text

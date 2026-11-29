@@ -1,4 +1,7 @@
 {
+  "panorama.coverage.missing": "About {0} of the panorama has no source coverage.",
+  "panorama.coverage.crop": "Crop uncovered areas",
+  "panorama.coverage.help": "The full panorama is saved. You can change or undo the crop in the editor.",
   "adjust.autoColor": "Auto Color",
   "adjust.rawDetail": "RAW detail",
   "adjust.autoCrop": "Auto Crop",

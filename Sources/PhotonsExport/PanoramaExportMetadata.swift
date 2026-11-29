@@ -40,6 +40,15 @@ public enum PanoramaExportMetadata {
         guard let packet else {return nil}
         var manifest=try JSONDecoder().decode(PanoramaManifest.self,from:packet)
         try manifest.validate()
+        if item.sourceURL != nil {
+            // An ordinary photo export renders the current edit, including a removed or changed crop.
+            manifest.initialCrop = nil
+        } else if let crop = manifest.initialCrop, trimX > 0, trimY > 0 {
+            // Some gain map layouts trim the last source column or row before encoding.
+            let adjusted = CropRect(left: crop.left / trimX, top: crop.top / trimY,
+                                    right: min(1, crop.right / trimX), bottom: min(1, crop.bottom / trimY))
+            manifest.initialCrop = adjusted.width >= 0.001 && adjusted.height >= 0.001 ? adjusted : nil
+        }
         var transform=identity
         if let edit=item.edit,let url=item.sourceURL {
             if let sourceSize {

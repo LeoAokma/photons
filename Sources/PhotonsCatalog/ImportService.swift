@@ -1,4 +1,6 @@
 import Foundation
+import PhotonsCore
+import PhotonsLocalization
 import PhotonsFileAccess
 import GRDB
 
@@ -268,7 +270,7 @@ public final class ImportService: @unchecked Sendable {
             relPath = try relativePath(of: url, under: root.pathHint)
         }
 
-        let asset = Asset(sourceRootId: root.id,
+        var asset = Asset(sourceRootId: root.id,
                           relPath: relPath,
                           filename: (relPath as NSString).lastPathComponent,
                           ext: url.pathExtension.lowercased(),
@@ -299,12 +301,26 @@ public final class ImportService: @unchecked Sendable {
                                      shutter: meta.shutter,
                                      orientation: meta.orientation)
 
+        let initialJSON = asset.developJson
+        if let crop = meta.panoramaCrop {
+            var edit = EditModel.neutral
+            edit.geometry.cropRect = crop
+            asset.developJson = try Catalog.encode(edit)
+            asset.developVersion += 1
+            asset.historyEnd = 2
+            asset.editTime = ISO8601.now()
+        }
+
         // 5. One transaction: asset + metadata + first history entry + keywords + ledger + counter.
         try catalog.dbQueue.write { db in
             try asset.insert(db)
             try metadata.insert(db)
-            try AssetHistory(assetId: asset.id, seq: 1, developJson: asset.developJson,
+            try AssetHistory(assetId: asset.id, seq: 1, developJson: initialJSON,
                              label: "import", createdAt: ISO8601.now()).insert(db)
+            if let time = asset.editTime, meta.panoramaCrop != nil {
+                try AssetHistory(assetId: asset.id, seq: 2, developJson: asset.developJson,
+                                 label: L10n.tr("panorama.coverage.crop"), createdAt: time).insert(db)
+            }
             for name in meta.keywords {
                 let keywordID = try Self.keywordID(db, name: name)
                 try db.execute(sql: "INSERT OR IGNORE INTO photo_keywords(asset_id, keyword_id) VALUES(?, ?)",

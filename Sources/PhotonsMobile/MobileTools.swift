@@ -167,6 +167,7 @@ struct MobileProfilesSheet: View {
 struct MobileExportSheet: View {
     @Environment(\.locale) private var interfaceLocale
     @ObservedObject var model: MobileWorkspaceModel
+    var cropUncovered = false
     var onExport: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var settings = MobileExportSettings()
@@ -243,7 +244,9 @@ struct MobileExportSheet: View {
                 } else {
                     Button(L10n.tr("ipad.bf930788929a")) {
                         exportError = nil
-                        model.export(settings, onFailure: { exportError = $0 }, onSaved: { onExport(); dismiss() })
+                        var request = settings
+                        request.cropUncovered = cropUncovered
+                        model.export(request, onFailure: { exportError = $0 }, onSaved: { onExport(); dismiss() })
                     }.accessibilityIdentifier("confirm-export")
                 }
             }

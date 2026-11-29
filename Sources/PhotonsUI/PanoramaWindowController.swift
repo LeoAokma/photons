@@ -58,6 +58,7 @@ final class PanoramaWindowModel: ObservableObject {
     @Published var selectedLensProfileID = UserDefaults.standard.string(forKey:"Photons.panorama.lensProfileID") ?? LCCLensProfile.builtInID.uuidString
     @Published var profileStatus = L10n.tr("b3ef060e30d6")
     @Published var lccEnabled=false
+    @Published var cropUncovered = false
     @Published var cropToLCC=false
     @Published private(set) var hasManualLCCPosition = false
     @Published var lccOffset=CGPoint.zero
@@ -412,7 +413,8 @@ final class PanoramaWindowModel: ObservableObject {
     }
     func stitch() {
         guard let plan, let window, canStitch else { return }
-        let manifest=exportManifest(for:plan)
+        var manifest=exportManifest(for:plan)
+        if cropUncovered { manifest.initialCrop = plan.coverage?.editableCrop }
         let controller=PanoramaExportController(plan:plan,manifest:manifest)
         controller.onExported=onExported
         controller.onQueued={ [weak self] in self?.exportWindow=nil;self?.window?.close() }
@@ -487,6 +489,10 @@ private struct PanoramaWorkspace: View {
                         }
                         if model.busy { VStack { Spacer(); ProgressView(model.status).padding(16).background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)) }.padding(20) }
                     }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    if let coverage = model.plan?.coverage {
+                        PanoramaCoverageControls(coverage, crop: $model.cropUncovered)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+                    }
                     if model.plan?.isRegistered == true { brightnessControls }
                 }
                 Divider()

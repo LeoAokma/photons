@@ -1,6 +1,7 @@
 import PhotonsLocalization
 import Foundation
 import CoreGraphics
+import PhotonsCore
 import ImageIO
 import CoreImage
 
@@ -47,6 +48,8 @@ public struct PanoramaManifest: Codable {
     /// Missing in legacy manifests, whose physical model remains the shift workflow.
     public var registrationMode: PanoramaRegistrationMode? = nil
     public var canvas: CGSize
+    /// Optional, unapplied editor crop in normalized coordinates of the exported file.
+    public var initialCrop: CropRect? = nil
     public var crop: CGRect
     public var frames: [Frame]
     public var profileID: UUID?
@@ -135,13 +138,18 @@ public struct PanoramaManifest: Codable {
     }
     public static func read(from url:URL) throws -> Self? {
         guard let source=CGImageSourceCreateWithURL(url as CFURL,nil),
-              let metadata=CGImageSourceCopyMetadataAtIndex(source,0,nil),
+              let metadata=CGImageSourceCopyMetadataAtIndex(source,0,nil) else { return nil }
+        return try read(from: metadata)
+    }
+    public static func read(from metadata: CGImageMetadata) throws -> Self? {
+        guard
               let value=CGImageMetadataCopyStringValueWithPath(metadata,nil,"photonsPano:Manifest" as CFString) as String? else {return nil}
         guard let data=PanoramaMetadataPacket.data(value) else {throw PanoramaFailure(L10n.tr("fa397c8d29a6"))}
         let result=try JSONDecoder().decode(Self.self,from:data)
         try result.validate();return result
     }
     public func validate() throws {
+        guard initialCrop.map({ $0.width >= 0.001 && $0.height >= 0.001 && $0.left >= 0 && $0.top >= 0 && $0.right <= 1 && $0.bottom <= 1 }) ?? true else { throw PanoramaFailure(L10n.tr("43898da0de51")) }
         guard tone?.isValid ?? true else { throw PanoramaFailure("Invalid panorama brightness settings.") }
         guard (version==1 && projection=="translation" || version==2 && projection=="projective"),(1...16).contains(frames.count),
               canvas.width.isFinite,canvas.height.isFinite,canvas.width>0,canvas.height>0,

@@ -1,4 +1,7 @@
 {
+  "panorama.coverage.missing": "约 {0} 的全景画面没有原片覆盖。",
+  "panorama.coverage.crop": "裁切未覆盖区域",
+  "panorama.coverage.help": "导出保留完整全景，可在照片编辑器中调整或撤销裁切。",
   "adjust.autoColor": "自动颜色",
   "adjust.rawDetail": "RAW 解码细节",
   "adjust.autoCrop": "自动裁切",

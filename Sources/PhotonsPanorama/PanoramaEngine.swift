@@ -177,7 +177,8 @@ public final class PanoramaEngine {
         return plan
     }
 
-    func renderPreview(_ plan:inout PanoramaPlan) {
+    func renderPreview(_ plan:inout PanoramaPlan, updateCoverage: Bool = true) {
+        if updateCoverage { plan.coverage = PanoramaCoverage.measure(plan) }
         let scale=min(1,1800/max(plan.size.width,plan.size.height))
         // Highlight protection is a pixel-local shoulder in composite(), not an exposure chosen
         // from the brightest 0.5% of the scene. Bright windows must not darken the foreground.
@@ -195,7 +196,7 @@ public final class PanoramaEngine {
         guard settings.isValid else { throw PanoramaFailure("Invalid panorama brightness settings.") }
         try cancellation.check()
         var plan = original; plan.tone = settings
-        renderPreview(&plan)
+        renderPreview(&plan, updateCoverage: false)
         try cancellation.check()
         return plan
     }

@@ -79,6 +79,7 @@ struct MobilePanoramaWorkspace: View {
     @State private var exportSaved = false
     @State private var profileID: UUID?
     @State private var cropToLCC = false
+    @State private var cropUncovered = false
     private var layout: MobilePanoramaLayout {
         .init(positions: positions, hints: hints, resolvedHints: activeHints, body: bodyType, orientation: orientation, sensorWidth: sensorWidth,
               sensorHeight: sensorHeight, manualSensor: manualSensor, guided: guided)
@@ -156,7 +157,7 @@ struct MobilePanoramaWorkspace: View {
             if exportSaved { dismiss() }
         }) {
             NavigationStack {
-                MobileExportSheet(model: model, onExport: { exportSaved = true })
+                MobileExportSheet(model: model, cropUncovered: cropUncovered, onExport: { exportSaved = true })
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("3fd47edce45b")) { export = false }.disabled(model.busy) } }
             }.preferredColorScheme(.dark)
         }
@@ -222,6 +223,9 @@ struct MobilePanoramaWorkspace: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if let coverage = model.plan?.coverage {
+                    PanoramaCoverageControls(coverage, crop: $cropUncovered)
+                }
                 if mode == .shift {
                 VStack(alignment: .leading,spacing: 12) {
                 Text(L10n.tr("ipad.1d5e10d2cfa8")).font(.headline)

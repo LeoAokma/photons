@@ -2,6 +2,7 @@ import XCTest
 import CoreImage
 import ImageIO
 import PhotonsCore
+import PhotonsCatalog
 import PhotonsExport
 import PhotonsPanorama
 @testable import PhotonsJobs
@@ -86,7 +87,11 @@ final class PanoramaJobTests:XCTestCase {
         let composite=try PanoramaEngine().renderComposite(plan)
         let rendered=try PanoramaPixelRenderer.render(scene:composite,preset:ExportPreset(colorSpace:.sRGB))
         XCTAssertGreaterThan(Float(try XCTUnwrap(rendered.linear).rgba[0]),2,"Reimporting a linear DNG must preserve HDR headroom")
-        let snapshot=try PanoramaSnapshot(plan:plan),manifest=PanoramaManifest(plan:plan)
+        let snapshot = try PanoramaSnapshot(plan: plan)
+        var manifest = PanoramaManifest(plan: plan)
+        let initialCrop = CropRect(left: 0.2, top: 0.1, right: 0.8, bottom: 1)
+        manifest.initialCrop = initialCrop
+        let catalog = try Catalog.create(at: folder.appendingPathComponent("test.photonslibrary"))
         #if DEBUG
         let configuration = "debug"
         #else
@@ -124,7 +129,21 @@ final class PanoramaJobTests:XCTestCase {
             let output=try XCTUnwrap(events.last?.result,String(decoding:stdout,as:UTF8.self))
             XCTAssertEqual(output.deletingLastPathComponent().lastPathComponent,preset.subfolder)
             XCTAssertEqual(output.deletingPathExtension().lastPathComponent,"B001_pano")
-            XCTAssertNotNil(try PanoramaManifest.read(from:output))
+            XCTAssertEqual(try PanoramaManifest.read(from: output)?.initialCrop, initialCrop)
+            let imported = try ImportService(catalog: catalog).run(sources: [output], options: .init(mode: .reference))
+            let id = try XCTUnwrap(imported.addedAssetIDs.first)
+            XCTAssertEqual(try PanoramaSource(url: output).size, source.size)
+            let edit = try catalog.develop(forAsset: id)
+            XCTAssertEqual(edit.geometry.cropRect.left, initialCrop.left, accuracy: 1e-8)
+            var history = try catalog.editHistory(forAsset: id)
+            let reset = try XCTUnwrap(history.undo())
+            XCTAssertEqual(reset.geometry.cropRect, .full)
+            _ = try catalog.saveDevelop(reset, history: history, forAsset: id)
+            _ = try ImportService(catalog: catalog).run(sources: [output], options: .init(mode: .reference))
+            XCTAssertEqual(try catalog.develop(forAsset: id).geometry.cropRect, .full)
+            let copy = ExportItem(id: id, name: "copy", edit: edit, sourceURL: output)
+            let packet = try XCTUnwrap(PanoramaExportMetadata.data(for: copy, source: SourceMetadata.read(from: output), trimX: 1, trimY: 1))
+            XCTAssertNil(try JSONDecoder().decode(PanoramaManifest.self, from: packet).initialCrop)
             XCTAssertFalse(FileManager.default.fileExists(atPath:stage.path))
             let read=try XCTUnwrap(CGImageSourceCreateWithURL(output as CFURL,nil))
             if #available(macOS 15.0,*), !dng {

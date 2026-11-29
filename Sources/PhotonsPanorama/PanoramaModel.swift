@@ -166,6 +166,7 @@ public struct PanoramaPlan {
     public let registrationScores: [Double]
     public let whiteBalance: (Float, Float)?
     public var gains: [Double]
+    public internal(set) var coverage: PanoramaCoverage? = nil
     public var ownership: [Int16]
     public var blendMasks: [Data] = []
     /// Smooth residual overlap photometry, in full-resolution source coordinates.

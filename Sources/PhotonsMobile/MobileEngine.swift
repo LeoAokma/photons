@@ -33,6 +33,7 @@ struct MobileFrame: @unchecked Sendable {
     var rawControls: MobileRAWControls? = nil
 }
 struct MobileExportSettings: Sendable {
+    var cropUncovered = false
     var format = "heic"
     var hdr = true
     var longEdge = 4096
@@ -516,7 +517,9 @@ actor MobileEngine {
             let work = PanoramaExportProgress(report: progress)
             let scene = try PanoramaEngine().renderComposite(plan, cancellation: cancellation, outputLongEdge: settings.longEdge > 0 ? settings.longEdge : nil,
                                                              didDecode: work.decoded)
-            let packet = try (manifest ?? PanoramaManifest(plan: plan)).encoded()
+            var outputManifest = manifest ?? PanoramaManifest(plan: plan)
+            if settings.cropUncovered { outputManifest.initialCrop = plan.coverage?.editableCrop }
+            let packet = try outputManifest.encoded()
             if settings.format == "dng" {
                 try LinearDNGWriter.write(image: scene, context: context, to: temporary, manifest: packet, primaries: preset.colorSpace,
                                           cancellation: cancellation, didWriteTiles: work.wroteTiles)

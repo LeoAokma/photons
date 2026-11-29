@@ -24,6 +24,45 @@ final class PanoramaProvenanceTests:XCTestCase {
         return PanoramaPlan(sources:[source,source],origins:[.zero,CGPoint(x:32,y:0)],size:CGSize(width:96,height:32),registrationScores:[1,1],whiteBalance:nil,
             gains:[1,1],ownership:[0,1],maskWidth:2,maskHeight:1,optical:.init(center:nil,confidence:0,explanation:"",occludedEdges:[]),options:.init(),previewScale:1,previewImages:[image,image],preview:nil)
     }
+    func testUncoveredCellsYieldAnInsetEditableRectangle() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var plan = try fixture(folder)
+        plan.maskWidth = 12
+        plan.maskHeight = 8
+        plan.ownership = Array(repeating: 0, count: 96)
+        XCTAssertNil(PanoramaCoverage.measure(plan))
+        for y in 0..<3 { for x in 0..<4 { plan.ownership[y * 12 + x] = -1 } }
+        let coverage = try XCTUnwrap(PanoramaCoverage.measure(plan))
+        XCTAssertEqual(coverage.missingFraction, 12.0 / 96.0, accuracy: 1e-8)
+        let crop = try XCTUnwrap(coverage.editableCrop)
+        XCTAssertEqual(crop.left, 5.0 / 12.0, accuracy: 1e-8)
+        XCTAssertEqual(crop.top, 0)
+        XCTAssertEqual(crop.bottom, 1)
+        plan.ownership = Array(repeating: -1, count: 96)
+        XCTAssertNil(PanoramaCoverage.measure(plan)?.editableCrop)
+    }
+
+    func testRealFourFrameCoverage() throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_NYC_COVERAGE"] else {
+            throw XCTSkip("Set PHOTONS_NYC_COVERAGE to the directory containing 1168–1171")
+        }
+        let urls = (1168...1171).map { URL(fileURLWithPath: path).appendingPathComponent(String(format: "B%07d.3FR", $0)) }
+        let engine = PanoramaEngine(), plan = try engine.analyze(urls: urls)
+        let coverage = try XCTUnwrap(plan.coverage), crop = try XCTUnwrap(coverage.editableCrop)
+        let image = try engine.renderComposite(plan, outputLongEdge: 1200)
+        let w = Int(image.extent.width), h = Int(image.extent.height)
+        var alpha = [UInt8](repeating: 0, count: w * h)
+        CIContext().render(image, toBitmap: &alpha, rowBytes: w, bounds: image.extent, format: .A8, colorSpace: nil)
+        XCTAssertTrue(alpha.contains(0))
+        for y in Int(ceil(crop.top * Double(h)))..<Int(floor(crop.bottom * Double(h))) {
+            let start = y * w + Int(ceil(crop.left * Double(w))), end = y * w + Int(floor(crop.right * Double(w)))
+            XCTAssertFalse(alpha[start..<end].contains(0), "Empty pixels inside crop on row \(y)")
+        }
+        print("NYC_COVERAGE canvas=\(plan.size) missing=\(coverage.missingFraction) crop=\(crop) raster=\(w)x\(h)")
+    }
+
     func testProjectiveGeometrySurvivesWorkerAndDNGMetadata() throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
