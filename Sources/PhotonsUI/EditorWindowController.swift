@@ -621,6 +621,7 @@ public final class EditorWindowController: NSWindowController {
             item.state = rootView.loupeController.showOriginal ? .on : .off
             item.title = rootView.loupeController.showOriginal ? L10n.tr("c4ae9e6bc483") : L10n.tr("c4507a67622d")
             return session.mode == .loupe && session.anchorID != nil
+                && !rootView.loupeController.isTransformModeActive
         case #selector(toggleCompareAction(_:)):
             item.state = rootView.loupeController.compareSplit == nil ? .off : .on
             if let split = rootView.loupeController.compareSplit {

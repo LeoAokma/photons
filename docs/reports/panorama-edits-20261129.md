@@ -78,3 +78,9 @@ Mac Release 直接运行 PostDenoise566Tests 10/10、DetailDenoiseTests 6/6、De
 ## UP-COMPARE
 
 移植 746e44cb（#546）。桌面前后分屏的两侧使用同一裁切、旋转和透视坐标，左／上侧清零显影参数，单独显示原图仍可查看完整解码画面。涉及 LoupeController、BeforeAfter、RenderGraph；与 UP-GEOMETRY 可独立回退。以仓库 hdr-bracket-b.dng 与合成图运行 Release 的 BeforeAfterTests、BeforeAfterUITests、CompareOriginalKeepsGeometry546Tests，17/17。旧测试的十个固定画布像素有四个落在两侧相同的留白；现从实际图片内部取十个位置，保留原来的差异数量阈值，并校验两种分屏方向。
+
+用户确认采用上游已经更新的解码方式。新增 UP-RAW（#554／555／559／561），包括解码版本选择、图库偏好、保留旧文档手动选择、降噪 DNG 的经典解码及预览／导出一致性。桌面 1920／整幅二选一预览与解码版本是两个独立需求。验证时发现旧 iPad 测试仍要求 43XL 的备注非空；a7af2588 已按要求删除这条备注，另按 QA-PROFILE 校验实际内置文件与回读元数据。
+
+## UP-ORIGINAL
+
+85ac2737、e9635ea3（#547）。Mac 显示原图时在原有画布状态条中增加「修改前／Before」；进入变换会关闭原图，离开后可再次切换。维持原有状态条尺寸规范及按钮样式。涉及 LoupeStatusChip、LoupeController、菜单及双语资源。Mac Release 的 OriginalBadge547Tests 在中、英文各 2/2，实际检查控件文字、间距、菜单状态和快捷键入口，可独立回退。
