@@ -72,6 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
+        if !args.has("--thumb-probe"), args.value("--seconds") == nil { controller.showFirstLaunchGuide() }
+
         if args.has("--thumb-probe") {
             let after = Double(args.value("--seconds") ?? "5") ?? 5
             DispatchQueue.main.asyncAfter(deadline: .now() + after) {

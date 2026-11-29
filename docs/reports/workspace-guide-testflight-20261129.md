@@ -1,0 +1,15 @@
+# Photons Studio 0.3.5（14）首次教程与双平台 TestFlight
+
+| 追踪项 | 验收 | 依赖 |
+| --- | --- | --- |
+| MAC-TOUR | 首次正常启动按本构建展示可前进、返回、跳过的桌面高亮教程 | 既有工作区 |
+| MAC-HELP | 从 Mac 设置／帮助菜单重新进入教程 | MAC-TOUR |
+| IPAD-HELP | iPad 设置也可直接重看首启教程 | 既有 iPad 教程 |
+| TF-MAC、TF-IPAD | 各自签名归档、核验、上传 0.3.5（14） | 上述功能 |
+| TF-GROUPS | 核对 Developer Beta 与 Private Beta 的两个平台版本 | Apple 处理完成 |
+
+## MAC-TOUR
+
+Mac 工作区以本构建独立记录「跳过／完成」。正常启动时在原窗口内指向真实的打开、导入、视图切换、检查器、全景选片区域及导出控件。尚未创建图库也能阅读。关闭程序但未结束教程，下次还可看到。启动遇到图库权限提示时等待原对话框结束。使用 AppKit、动态外观、双语资源及键盘 ← / → / ↩ / Esc，沿用 iPad 按构建记录的交互习惯。
+
+范围为 PhotonsApp、EditorWindowController、WorkspaceRootView、WorkspaceGuide 和本地化。没有数据迁移。Mac Release 构建成功；WorkspaceGuideTests 实际验证六个目标、前进返回、完成与按构建区分。另在真实编辑器窗口遍历六步检验卡片和文字都在可见范围，检查中文截图，最终两项验收通过，未出现布局约束冲突。未用实体 VoiceOver 完成听读。

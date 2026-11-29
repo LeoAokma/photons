@@ -113,6 +113,16 @@ public final class TopBarView: NSView {
     /// 排序按钮（`新→旧 / 旧→新`）。One click flips the order the grid, the browser and the strip read.
     public var onToggleSort: (() -> Void)?
 
+    func guideTarget(for step: WorkspaceGuideStep) -> NSView {
+        switch step {
+        case .library: return openButton
+        case .importing: return importButton
+        case .browse: return modeControl
+        case .export: return exportButton
+        default: return self
+        }
+    }
+
     private let tasksButton = BackgroundTaskButton()
     private let openButton = ToolButton(title: L10n.tr("c771248e511f"), symbol: "folder")
     private let importButton = ToolButton(title: L10n.tr("576d81bb0631"), symbol: "square.and.arrow.down")
@@ -368,6 +378,25 @@ final class WorkspaceDivider: NSView {
 public final class WorkspaceRootView: NSView {
 
     public let session: CatalogSession
+    private(set) weak var workspaceGuide: WorkspaceGuide?
+
+    func guideTarget(for step: WorkspaceGuideStep) -> NSView {
+        switch step {
+        case .edit: return inspectorHost
+        case .panorama: return canvasHost
+        default: return topBar.guideTarget(for: step)
+        }
+    }
+
+    func showGuide(history: WorkspaceGuideHistory) {
+        workspaceGuide?.removeFromSuperview()
+        layoutSubtreeIfNeeded()
+        let overlay = WorkspaceGuide(workspace: self, history: history)
+        addSubview(overlay, positioned: .above, relativeTo: nil)
+        workspaceGuide = overlay
+        window?.makeFirstResponder(overlay)
+    }
+
     public let topBar = TopBarView()
     public let browserPane: BrowserPaneController
     public let gridController: AssetGridController
@@ -870,6 +899,7 @@ public final class WorkspaceRootView: NSView {
                                            height: ForwardCompatNotice.lineHeight)
         topBar.needsLayout = true
         topBar.needsDisplay = true
+        workspaceGuide?.needsLayout = true
     }
 
     /// Distance from the window's top edge to the traffic-light centre, measured live (§2b item 1).

@@ -7,6 +7,16 @@ import PhotonsFileAccess
 /// Route plain photo arrows before NSTableView or the zoom canvas consumes them.
 private final class PhotoEditorWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, attachedSheet == nil,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           let guide = (contentView as? WorkspaceRootView)?.workspaceGuide {
+            switch event.keyCode {
+            case 53: guide.finish(); return
+            case 123: guide.retreat(); return
+            case 124, 36, 76: guide.advance(); return
+            default: break
+            }
+        }
         if event.type == .keyDown, event.keyCode == 123 || event.keyCode == 124,
            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
            attachedSheet == nil, let root = contentView as? WorkspaceRootView,
@@ -22,6 +32,22 @@ private final class PhotoEditorWindow: NSWindow {
 /// No `NSToolbar` (§2b item 1) and no storyboard/XIB anywhere: the window, its content and its
 /// menus are built in code, which is what every surviving editor in the survey does.
 public final class EditorWindowController: NSWindowController {
+
+    public func showFirstLaunchGuide() {
+        let history = WorkspaceGuideHistory()
+        guard !history.hasSeen, let window else { return }
+        if window.attachedSheet != nil {
+            NotificationCenter.default.addObserver(self, selector: #selector(resumeFirstLaunchGuide(_:)),
+                name: NSWindow.didEndSheetNotification, object: window)
+        } else {
+            rootView.showGuide(history: history)
+        }
+    }
+
+    @objc private func resumeFirstLaunchGuide(_ note: Notification) {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didEndSheetNotification, object: window)
+        DispatchQueue.main.async { [weak self] in self?.showFirstLaunchGuide() }
+    }
 
     public let session = CatalogSession()
     public private(set) var rootView: WorkspaceRootView!
