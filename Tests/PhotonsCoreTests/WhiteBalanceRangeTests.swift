@@ -48,21 +48,14 @@ final class WhiteBalanceRangeTests: XCTestCase {
         print("242 ② monotonic: fraction strictly increases over 200 points")
     }
 
-    // MARK: - ③ equal mired steps
-
-    func testAdjacentMiredStepsHaveTheSameFractionSpacing() {
-        let expected = 1 / (TemperatureScale.miredMax - TemperatureScale.miredMin)
-        var worstRelative = 0.0
-        for mired in stride(from: 100.0, through: 400.0, by: 7) {
-            let warm = TemperatureScale.fraction(forKelvin: 1_000_000 / mired)
-            let cool = TemperatureScale.fraction(forKelvin: 1_000_000 / (mired + 1))
-            let delta = warm - cool
-            worstRelative = max(worstRelative, abs(delta - expected) / expected)
-            XCTAssertEqual(delta, expected, accuracy: expected * 0.001,
-                           "mired \(mired) → \(mired + 1) moved \(delta), expected \(expected)")
-        }
-        print(String(format: "242 ③ equal mired steps: worst relative error %.6f%%",
-                     worstRelative * 100))
+    func testCommonKelvinRangeGetsMoreThanHalfOfSliderTravel() {
+        let start = TemperatureScale.fraction(forKelvin: 3000)
+        let end = TemperatureScale.fraction(forKelvin: 7000)
+        XCTAssertEqual(end - start, 0.582, accuracy: 0.002)
+        XCTAssertGreaterThan(start, 0.2)
+        XCTAssertGreaterThan(1 - end, 0.1)
+        XCTAssertEqual(TemperatureScale.kelvin(forFraction: .nan), 800)
+        XCTAssertEqual(TemperatureScale.fraction(forKelvin: .nan), 0)
     }
 
     func testAdjustmentRangeAndDecoderClampingAgree() {
@@ -73,7 +66,7 @@ final class WhiteBalanceRangeTests: XCTestCase {
         XCTAssertNil(WhiteBalance.asShot.clamped().temperature)
         XCTAssertEqual(TemperatureScale.fraction(forKelvin: 800),0)
         XCTAssertEqual(TemperatureScale.fraction(forKelvin: 14000),1)
-        XCTAssertEqual(TemperatureScale.fraction(forKelvin: 5000),0.8909,accuracy: 0.001)
+        XCTAssertEqual(TemperatureScale.fraction(forKelvin: 5000),0.6544,accuracy: 0.001)
     }
 
     // MARK: - ⑤ quantization

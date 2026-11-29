@@ -22,3 +22,11 @@ Mac Release 定向套件实际通过 3 项，未启用 Boston 外部样片的 2 
 - 依据 867b21a0 上的导出入口实现，涉及 PhotonsPanorama、PhotonsExport、PhotonsCatalog、两端工作区和中英文资源。回退不涉及数据库迁移，已经存入的裁切仍是标准照片编辑。
 - 本次 Release 的 PanoramaProvenanceTests 7 项和 PanoramaJobTests.testWorkerDNGHDRAndSDRExportProvenanceAndSourceSubfolder 1 项通过。真实 worker 覆盖线性 DNG、HDR HEIC 和 SDR TIFF 的画幅、初始裁切、撤销、重复导入和再次导出。iPad 模拟器的缩放导出与元数据集成测试通过。
 - B0001168–B0001171 的移轴配准画幅 18,544 × 12,724，采样未覆盖 0.7191%。建议裁切左边界 0.023976，其余三边保留。实拍长边 1,200 的输出有 6,939 个透明像素，裁切框内为 0。覆盖采样长边约 1,000 格，面积和边界为估计。合成测试另覆盖完整画布、缺角及全部无效。
+
+## WB-SCALE
+
+Mac 原先把整个 800–14,000 K 按倒色温均分，3000–7000 K 只占 16.2% 行程；iPad 原先等距分配开尔文，同一区间占 30.3%。两端现在都先转换成 mired（百万分之一倒数开尔文），再以 5000 K 为中心对两端平滑压缩。公式为 `asinh((10⁶/T − 200)/25)`，在两端归一化，逆变换使用 sinh。该映射借用了摄影白平衡对黑体轨迹的倒色温近似，5000 K 中心和 25 mired 宽度是为操作手感选择的参数。
+
+3000 / 5000 / 7000 K 分别位于 30.4% / 65.4% / 88.6%，常用区间共占 58.2%。沿用原有 800–14,000 K 范围和桌面倒色温取整；iPad 拖动也使用同一取整方式。数值框、历史与文档仍以 K 表示。该项是本仓库实现，可单独回退。
+
+用 swiftc 直接编译共享映射，检查了 800 至 14,000 K 的全部 13,201 个整数值，严格单调，最大往返误差 2.37 × 10⁻¹¹ K。iPad 模拟器的 IPadUITests.testDoubleTapExposureTrackAndTitleResetOnlyExposureAndUndoRestoresIt 通过，实际拖到 30% 后核对数值框约 3000 K，再验证编辑和撤销曝光均保留色温。未在实体屏幕上做主观察者颜色匹配实验。物理量定义见 [CIE 色温与倒色温](https://cie.co.at/eilv/231)。

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Shared white-balance control range. Documents continue to store Kelvin; the desktop slider
-/// maps its travel to reciprocal temperature (mired) and snaps changes to one-mired steps.
+/// Photographic white balance uses reciprocal megakelvin (mired) to approximate perceptual
+/// changes along the blackbody locus. Both controls emphasize the region around daylight.
 public enum TemperatureScale {
 
     /// The document's temperature range — the decoder's usable range, not Apple's header maximum.
@@ -23,24 +23,25 @@ public enum TemperatureScale {
     /// The mired value at the right end (14000 K → 71.43).
     public static var miredMin: Double { mired(kelvinRange.upperBound) }
 
-    /// Kelvin → slider fraction, clamped to the travel.
-    ///
-    ///     fraction = (miredMax − 10⁶/T) / (miredMax − miredMin)
+    // A smooth compression of the reciprocal-temperature tails keeps 3000–7000 K on
+    // 58% of the track. The center and width are interaction choices in mired.
+    private static let center = 200.0     // 5000 K
+    private static let width = 25.0
+    private static let warmEnd = asinh((miredMax - center) / width)
+    private static let coolEnd = asinh((miredMin - center) / width)
+
     public static func fraction(forKelvin kelvin: Double) -> Double {
-        guard kelvin.isFinite else { return 0 }
-        let t = min(max(kelvin, kelvinRange.lowerBound), kelvinRange.upperBound)
-        let span = miredMax - miredMin
-        guard span > 0 else { return 0 }
-        return min(max((miredMax - mired(t)) / span, 0), 1)
+        guard kelvin.isFinite, kelvin > kelvinRange.lowerBound else { return 0 }
+        guard kelvin < kelvinRange.upperBound else { return 1 }
+        let coordinate = asinh((mired(kelvin) - center) / width)
+        return (warmEnd - coordinate) / (warmEnd - coolEnd)
     }
 
-    /// Slider fraction → Kelvin, clamped to the travel. The inverse of `fraction(forKelvin:)`.
     public static func kelvin(forFraction fraction: Double) -> Double {
-        guard fraction.isFinite else { return kelvinRange.lowerBound }
-        let f = min(max(fraction, fractionRange.lowerBound), fractionRange.upperBound)
-        let m = miredMax - f * (miredMax - miredMin)
-        guard m > 0 else { return kelvinRange.upperBound }
-        return min(max(1_000_000 / m, kelvinRange.lowerBound), kelvinRange.upperBound)
+        guard fraction.isFinite, fraction > 0 else { return kelvinRange.lowerBound }
+        guard fraction < 1 else { return kelvinRange.upperBound }
+        let coordinate = warmEnd - fraction * (warmEnd - coolEnd)
+        return 1_000_000 / (center + width * sinh(coordinate))
     }
 
     /// Snap a Kelvin value onto the mired grid, then clamp it. The result is a whole Kelvin value so

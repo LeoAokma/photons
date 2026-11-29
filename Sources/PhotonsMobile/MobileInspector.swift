@@ -123,7 +123,7 @@ struct MobileInspector: View {
     private var adjustments: some View {
         Group {
             Section(L10n.tr("ipad.5631553e4ddc")) {
-                MobileSlider(title: L10n.tr("84ac609620e5"), value: Binding(get: { model.edit.light.temperature ?? model.frame?.rawControls?.asShot.temperature ?? 6500 }, set: { model.edit.light.temperature = min(TemperatureScale.kelvinRange.upperBound, max(TemperatureScale.kelvinRange.lowerBound, $0.isFinite ? $0 : 6500)); model.render() }), range: TemperatureScale.kelvinRange, step: 50,
+                MobileSlider(title: L10n.tr("84ac609620e5"), value: Binding(get: { model.edit.light.temperature ?? model.frame?.rawControls?.asShot.temperature ?? 6500 }, set: { model.edit.light.temperature = min(TemperatureScale.kelvinRange.upperBound, max(TemperatureScale.kelvinRange.lowerBound, $0.isFinite ? $0 : 6500)); model.render() }), range: TemperatureScale.kelvinRange, usesTemperatureScale: true,
                              reset: { model.mutate(L10n.tr("84ac609620e5")) { $0.light.temperature = nil } }) { model.commit(L10n.tr("ipad.5631553e4ddc")) }
                 MobileSlider(title: L10n.tr("5bddf6a1c0f5"), value: Binding(get: { model.edit.light.tint ?? model.frame?.rawControls?.asShot.tint ?? 0 }, set: { model.edit.light.tint = $0; model.render() }), range: -150...150,
                              reset: { model.mutate(L10n.tr("5bddf6a1c0f5")) { $0.light.tint = nil } }) { model.commit(L10n.tr("5bddf6a1c0f5")) }
@@ -277,6 +277,7 @@ struct MobileSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double = 0.1
+    var usesTemperatureScale = false
     var reset: () -> Void
     var commit: () -> Void
     var body: some View {
@@ -291,7 +292,26 @@ struct MobileSlider: View {
                     .font(.caption.monospacedDigit()).multilineTextAlignment(.trailing).frame(width: 72)
                     .keyboardType(.numbersAndPunctuation).onSubmit { value = min(range.upperBound, max(range.lowerBound, value.isFinite ? value : 0)); commit() }
             }
-            Slider(value: $value, in: range, step: step, onEditingChanged: { editing in if !editing { commit() } })
+            Group {
+                if usesTemperatureScale {
+                    Slider(value: Binding(get: { TemperatureScale.fraction(forKelvin: value) }, set: {
+                        value = TemperatureScale.quantizedKelvin(TemperatureScale.kelvin(forFraction: $0))
+                    }), in: TemperatureScale.fractionRange, onEditingChanged: { if !$0 { commit() } })
+                    .accessibilityValue(Text("\(Int(value.rounded())) K"))
+                    .accessibilityAdjustableAction { direction in
+                        let delta: Double
+                        switch direction {
+                        case .increment: delta = -1
+                        case .decrement: delta = 1
+                        @unknown default: return
+                        }
+                        value = TemperatureScale.quantizedKelvin(1_000_000 / (TemperatureScale.mired(value) + delta))
+                        commit()
+                    }
+                } else {
+                    Slider(value: $value, in: range, step: step, onEditingChanged: { if !$0 { commit() } })
+                }
+            }
                 .highPriorityGesture(TapGesture(count: 2).onEnded { reset() })
                 .accessibilityLabel(title)
                 .accessibilityAction(named: Text(L10n.tr("panorama.tone.reset")), reset)

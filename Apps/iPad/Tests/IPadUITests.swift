@@ -249,6 +249,9 @@ final class IPadUITests: XCTestCase {
         let initial = try XCTUnwrap(field.value as? String)
         let temperature = app.sliders["Temperature"]
         temperature.adjust(toNormalizedSliderPosition: 0.3)
+        let temperatureField = app.textFields["Temperature"]
+        let displayed = try XCTUnwrap(temperatureField.value as? String).replacingOccurrences(of: ",", with: "")
+        XCTAssertEqual(try XCTUnwrap(Double(displayed)), 3000, accuracy: 350, "30% of travel should land around 3000 K")
         let whiteBalance = temperature.value as? String
         slider.adjust(toNormalizedSliderPosition: 0.65)
         let edited = try XCTUnwrap(field.value as? String)

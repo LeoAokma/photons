@@ -2293,8 +2293,7 @@ public struct InspectorView: View {
         /// 类别归 `SliderShape` 一处表达，行视图照着上色，不写死一个颜色。
         public var shape: SliderShape = .bar
 
-        /// 242: the slider's travel. 色温 is **not** linear Kelvin — it is uniform in mired, with
-        /// 2000 K at the left end and 50000 K at the right. Tint stays the row's own numeric range.
+        /// The shared temperature curve emphasizes 3000–7000 K. Tint uses its numeric range.
         public var sliderRange: ClosedRange<Double> {
             isTemperature ? TemperatureScale.fractionRange : range
         }
