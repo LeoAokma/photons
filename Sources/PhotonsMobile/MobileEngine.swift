@@ -186,7 +186,7 @@ actor MobileEngine {
         let data = try encoder.encode(edit), source = try sourceSignature(photo.url)
         // Persisted display pixels must follow shared decoder and render algorithm upgrades,
         // even when the source file and the user's edit values are unchanged.
-        let generation = "\(DecodeRecipe.current):\(StageAlgorithmVersion.graphVersion)"
+        let generation = "\(DecodeRecipe.current):\(StageAlgorithmVersion.graphVersion)" + edit.effects.postDenoiseKeyString
         return SHA256.hash(data: Data("ipad-v5-pair:\(generation):\(photo.id):\(source):\(edge):".utf8) + data)
             .map { String(format: "%02x", $0) }.joined()
     }

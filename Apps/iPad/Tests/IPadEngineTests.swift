@@ -488,6 +488,7 @@ final class IPadEngineTests: XCTestCase {
         let photo = MobilePhoto(id: "detail",name: "detail",url: urls[0],rating: 0,width: 768,height: 512)
         var edit = EditModel.neutral
         edit.light.exposure = 0.6; edit.geometry.quarterTurns = 1
+        edit.effects.nonBayerLuminanceNR = 50; edit.effects.nonBayerColorNR = 35
         edit.geometry.crop = .init(x: 0.125,y: 0.125,width: 0.75,height: 0.75)
         let full = try await engine.frame(photo,edit: edit,hdr: true,edge: 0)
         let request = MobileDetailRequest(rect: CGRect(x: 0.25,y: 0.25,width: 0.5,height: 0.5),scale: 1)
