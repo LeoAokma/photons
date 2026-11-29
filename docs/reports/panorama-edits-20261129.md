@@ -68,3 +68,9 @@ Mac Release 直接运行 PostDenoise566Tests 10/10、DetailDenoiseTests 6/6、De
 移植 07cacd2c（#508）。Mac 变换面板双击「引导线」可在同一个撤销步骤清空引导线和水平／垂直透视；剪切、宽高比、原有单击与单独清线按钮保持各自功能。涉及 CropToolController、TransformPanel、中英文词条。回退仅移除该交互。iPad 上没有相同的画线面板。
 
 以当前 Release 的 PhotonsUI 对象运行 GuideLines508Tests 5/5，通过真实单击及双击、一次撤销、已有裁切草稿和空操作验证。
+
+## UP-GEOMETRY
+
+合入 57681da7（#545）的顺逆时针透视轴符号修正，变换草稿、文档和绘制的引导线随镜像／旋转一起更新。共用 PhotonsCore 的重映射，桌面保留原有草稿和撤销入口。使用本次 Release 的对象运行 GeometryRemap489Tests 9/9、GeometryOrder545Tests 8/8，覆盖可见四角、裁切、蒙版、翻转和菜单入口。单轴剪切在四分之一转后无法用同一个单轴参数精确表示，仍沿用模型既有约定。独立于引导线复位，回退只影响随后执行的重映射。
+
+后续桌面行为按 UP-COMPARE（对比分屏保留几何）、UP-ORIGINAL（原图状态提示）、UP-WB-MENU（手动白平衡选择）分别验收。
