@@ -29,3 +29,23 @@ Mac 工作区以本构建独立记录「跳过／完成」。正常启动时在�
 ## TF-MAC
 
 由同一功能提交 `c6e12a1a` 构建 Release、签名并归档。通过严格签名校验、分发描述文件、主程序及三个辅助程序的 dSYM UUID、沙盒内接片工作进程实测、七份镜头配置的 SHA-256 及无样片 RAW 检查。`xcodebuild -exportArchive` 在纽约时间 2026-11-29 01:24:08 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。iPad 上传记录见 `e6edc6a4`。同源码的本地 Mac 应用已启动；独立复制上轮接片测试图库，用 SQLite 在线备份生成副本。实际窗口通过辅助功能读到了跳过、上一步和下一步。此项没有从 TestFlight 另行下载安装；服务端分组状态见下节。
+
+## TF-GROUPS
+
+在 Codex 内置浏览器打开 App Store Connect 的两个构建详情，为每个平台保存对应的中英文测试说明，选择 Developer Beta 与 Private Beta 并提交外测审核。提交后回读每个构建的两条组关联，并独立刷新两个组的 Builds 清单，按平台核对同一版本 0.3.5（14）的结果。
+
+| 构建 | Developer Beta（内测） | Private Beta（外测） |
+| --- | --- | --- |
+| [macOS build 14](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/9040bdb0-4ea4-4cd5-8127-111d8cdfc31d) | Testing | Waiting for Review |
+| [iPad build 14](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/24785ca5-ec27-4936-8d96-72d0a010fcdf) | Testing | Testing |
+
+状态以 2026-11-29 提交后的回读为准。Mac 外测由 Apple 审核，已启用获批自动通知。核对时 Private Beta 有 0 名现有测试者。[Developer Beta 构建](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9/builds) · [Private Beta 构建](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624/builds)
+
+| 追踪编号 | Git 提交 |
+| --- | --- |
+| MAC-TOUR | `04c01090` |
+| MAC-HELP | `59034216` |
+| IPAD-HELP | `c6e12a1a` |
+| TF-IPAD | `e6edc6a4` |
+| TF-MAC | `bf8ee2d4` |
+| TF-GROUPS | 本节所在提交，可用 `git log -1 --grep='^TF-GROUPS:'` 定位 |
