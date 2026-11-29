@@ -21,3 +21,7 @@ Mac 工作区以本构建独立记录「跳过／完成」。正常启动时在�
 ## IPAD-HELP
 
 依赖 MAC-HELP `59034216` 的共用中英文文案，沿用 iPad 已有的入门教程。设置的常规页新增「帮助 → 重新查看入门教程」，回到工作区后从欢迎页开始。工具栏问号仍提供针对当前视图的指引。范围为 MobileSettingsWorkspace、MobileSettingsView、MobileWorkspaceView 及 IPadUITests。iPad Pro 模拟器实际运行 `testQuickStartAppearsOnceForEachBuildAndHelpCanReplay`；覆盖首启、同一构建重开、问号、设置重播及新构建首启，1 项通过。未在实体 iPad 上安装。
+
+## TF-IPAD
+
+功能源码为 IPAD-HELP `c6e12a1a`，包含 MAC-TOUR、MAC-HELP 以及上一轮全景及 RAW 改动。使用 Studio.xcconfig 手动分发签名，iPadOS Release 归档（仅 iPad、最低 iPadOS 18）。`verify.py ios` 核实包名、版本 0.3.5（14）、分发描述文件、严格签名、dSYM UUID 以及七份内置 .photonslcc 的 SHA-256，归档未包含样片 RAW。使用 `xcodebuild -exportArchive` 上传；纽约时间 2026-11-29 01:22:57，Xcode 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。未使用实体 iPad 安装测试。Apple 的测试组分配另见 TF-GROUPS，回退代码不会撤销上传。
