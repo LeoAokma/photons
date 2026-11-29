@@ -1,4 +1,6 @@
 {
+  "adjust.resetGuides": "Reset guides and perspective",
+  "adjust.resetGuides.help": "Double-click to clear the guides and reset horizontal and vertical perspective.",
   "panorama.coverage.missing": "About {0} of the panorama has no source coverage.",
   "panorama.coverage.crop": "Crop uncovered areas",
   "panorama.coverage.help": "The full panorama is saved. You can change or undo the crop in the editor.",

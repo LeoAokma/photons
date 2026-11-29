@@ -62,3 +62,9 @@ Mac Release 直接运行 PostDenoise566Tests 10/10、DetailDenoiseTests 6/6、De
 源仓库 f62ae409 和 9dc66bf3（#520、#522）的精确最大矩形求解接入两端已有的「自动裁切」。旋转及透视后按有效四边形计算；有比例锁时用实际转正后的像素画幅求解。该功能操作普通照片的变换草稿，与 PANO-COVERAGE 的拼接遮罩独立。保留旧求解器作为无比例限制时的数值退路。
 
 使用这次实现源码运行 AutoCropSolver489Tests、MaxInscribedRect520Tests、MaxInscribedRectAspect522Tests 共 10/10。包含穷举对照、旋转后非方形图片的锁定比例以及重复执行。Mac 与 iPad 共用 GeometryGroup.autoCropped。回退不会修改已保存的裁切框。
+
+## UP-GUIDES
+
+移植 07cacd2c（#508）。Mac 变换面板双击「引导线」可在同一个撤销步骤清空引导线和水平／垂直透视；剪切、宽高比、原有单击与单独清线按钮保持各自功能。涉及 CropToolController、TransformPanel、中英文词条。回退仅移除该交互。iPad 上没有相同的画线面板。
+
+以当前 Release 的 PhotonsUI 对象运行 GuideLines508Tests 5/5，通过真实单击及双击、一次撤销、已有裁切草稿和空操作验证。

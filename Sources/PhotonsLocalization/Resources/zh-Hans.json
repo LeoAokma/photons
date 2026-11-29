@@ -1,4 +1,6 @@
 {
+  "adjust.resetGuides": "清除引导线与透视",
+  "adjust.resetGuides.help": "双击清除全部引导线，并将水平和垂直透视归零。",
   "panorama.coverage.missing": "约 {0} 的全景画面没有原片覆盖。",
   "panorama.coverage.crop": "裁切未覆盖区域",
   "panorama.coverage.help": "导出保留完整全景，可在照片编辑器中调整或撤销裁切。",
