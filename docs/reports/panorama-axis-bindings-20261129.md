@@ -6,6 +6,7 @@
 | PANO-BIND-02 | Mac 与 iPad 的移轴接片可建立、撤销绑定，改动后重新配准 | PANO-BIND-01 |
 | PANO-BIND-01b | 在仅知道分组时恢复弱重叠，混合方向的独立组可各自生成条带 | PANO-BIND-01 |
 | PANO-BIND-03 | 用 B0001180–B0001172 的九张原片复核并导出，在本机提供新版 | PANO-BIND-01、02 |
+| PANO-BIND-04 | 在移轴拼接的位置图和现有照片列表直接编组 | PANO-BIND-02 |
 
 ## PANO-BIND-01
 
@@ -36,3 +37,12 @@ Release 构建成功；本次直接运行 XCTest 的 PanoramaAxisBindingTests（
 在 Mac 安装并启动本地 0.3.5（15），另建只引用这九张原片的 NYC-nine 验证图库。用实际界面仅设置三组同高，完全不填毫米数；界面显示 24,947 × 17,967、448.2 MP、9 张，已生成预览。先前运行的 build 14 及其接片窗口仍可继续使用。本次 iPad 模拟器界面测试成功。此构建仅本地安装。
 
 [完整 DNG](../../local/pano-bind-1129/B0001172-1180-panorama.dng) · [JPEG 预览](../../local/pano-bind-1129/B0001172-1180-panorama.jpg) · [Mac 验证截图](../../local/pano-bind-1129/Photons-build15-panorama.png)
+
+
+## PANO-BIND-04
+
+接替 `d7fd0639` 的独立绑定弹窗。Mac 和 iPad 在选片、选择拼接模式之后，才在移轴工作区的位置图旁显示「照片绑定」。点击后可以混用图上的编号和已有文件列表多选照片，点击「水平绑定（同高）」或「竖直绑定（同列）」立即成组，接着可建立下一组。「完成」结束多选，已建组的成员仍可见。可展开解除单组，再重新配准。普通移轴拖动及单帧读数编辑在结束多选后可继续使用。共享控件为 PanoramaBindingEditor，接入 PanoramaWindowController、CapturePositionDiagram 和 MobilePanoramaWorkspace。
+
+macOS 的重新配准按钮、失败提示及 iPad 工作区帮助均说明可以只用分组。
+
+本次 `swift build -c release` 通过，iPad Pro 模拟器的 `testBindPhotosInlineInThePanoramaWorkspace` 通过（1 项，0 失败）。验证覆盖模式选择页、在位置图和文件行多选、建立和解除约束、结束后重新展开，以及待配准时的导出可用性。iPad 使用模拟器。之前九张原片的引擎验证与 DNG 记录见 PANO-BIND-03（`8a81c331`）。本项只改变交互，依赖 PANO-BIND-01（`b4680fe8`）与 02，条带匹配增强见 PANO-BIND-01b（`30ace946`）。

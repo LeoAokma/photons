@@ -25,18 +25,16 @@ struct MobilePanoramaFlow: View {
     @ObservedObject var model: MobileWorkspaceModel
     @Environment(\.dismiss) private var dismiss
     @State private var mode: PanoramaRegistrationMode?
-    @State private var bindings = PanoramaAxisBindings()
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         Group {
-            if let mode { MobilePanoramaWorkspace(model: model, mode: mode, bindings: bindings) }
+            if let mode { MobilePanoramaWorkspace(model: model, mode: mode) }
             else {
                 NavigationStack {
                     VStack(alignment: .leading, spacing: 24) {
                         Text(L10n.tr("ipad.5751afd037c5")).font(.largeTitle.weight(.semibold))
                         Text(L10n.tr("ipad.261d16b51159")).foregroundStyle(.secondary)
                         choice(.shift, title: L10n.tr("ipad.b71c15ebb55f"), icon: "arrow.up.and.down.and.arrow.left.and.right", detail: L10n.tr("ipad.02328ac07839"))
-                        PanoramaBindingEditor(bindings: $bindings, names: model.selectedPhotos.map(\.name))
                         choice(.perspective, title: L10n.tr("ipad.7899ba345db2"), icon: "perspective", detail: L10n.tr("ipad.407b4cb69332"))
                         Spacer()
                     }.frame(maxWidth: 760).padding(36).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -67,7 +65,8 @@ struct MobilePanoramaWorkspace: View {
     @State private var sources: [PanoramaSource] = []
     @State private var positions: [Int: CGPoint] = [:]
     @State private var hints: [Int: PanoramaShiftHint] = [:]
-    @State private var bindings: PanoramaAxisBindings
+    @State private var bindings = PanoramaAxisBindings()
+    @State private var bindingSelection = PanoramaBindingSelection()
     @State private var selectedFrame = 0
     @State private var bodyType = PanoramaCameraBody.alpa12Max
     @State private var orientation = PanoramaBodyOrientation.degrees0
@@ -95,11 +94,10 @@ struct MobilePanoramaWorkspace: View {
     private var sensor: SensorSize { .init(width: sensorWidth, height: sensorHeight, source: manualSensor ? "Manual" : "Source metadata") }
     private var validSensor: Bool { sensorWidth.isFinite && sensorHeight.isFinite && sensorWidth > 0 && sensorHeight > 0 && sensorWidth < 200 && sensorHeight < 200 }
 
-    init(model: MobileWorkspaceModel, mode: PanoramaRegistrationMode, bindings: PanoramaAxisBindings = .init()) {
+    init(model: MobileWorkspaceModel, mode: PanoramaRegistrationMode) {
         self.model = model
         self.mode = mode
         photos = model.selectedPhotos
-        _bindings = State(initialValue: mode == .shift ? bindings : .init())
     }
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
@@ -251,10 +249,10 @@ struct MobilePanoramaWorkspace: View {
                         .accessibilityHint(L10n.tr("ipad.c6c279a60a1f"))
                         .accessibilityIdentifier("revert-panorama-layout")
                 }
-                PanoramaBindingEditor(bindings: $bindings, names: photos.map(\.name))
+                PanoramaBindingEditor(bindings: $bindings, selection: $bindingSelection)
                 if validSensor {
                     MobileDraggablePositions(names: photos.map(\.name), sensor: sensor, travel: bodyType.travel(at: orientation),
-                        positions: $positions, selected: $selectedFrame, changed: { index, start, end in
+                        positions: $positions, selected: $selectedFrame, bindingSelection: $bindingSelection, changed: { index, start, end in
                             var hint = hints[index] ?? .init()
                             hint.recordDrag(from: start, to: end)
                             hints[index] = hint
@@ -262,12 +260,13 @@ struct MobilePanoramaWorkspace: View {
                         })
                         .frame(height: 310)
                 }
-                Text(L10n.tr("ipad.e8b944b7ea4c"))
-                    .font(.caption).foregroundStyle(.secondary)
+                if !bindingSelection.active {
+                    Text(L10n.tr("ipad.e8b944b7ea4c")).font(.caption).foregroundStyle(.secondary)
+                }
                 }.id("panorama.positions").mobileGuideTarget("panorama.positions",in: guide)
                 VStack(alignment: .leading,spacing: 12) {
                 ForEach(Array(photos.enumerated()), id: \.offset) { i,photo in
-                    Button { selectedFrame = i } label: {
+                    Button { if bindingSelection.active { bindingSelection.toggle(i) } else { selectedFrame = i } } label: {
                         HStack {
                             if let image = model.thumbnails[photo.id]?.image { MobileThumbnail(image: image,hdr: model.hdr).frame(width: 42, height: 40) }
                             VStack(alignment: .leading) {
@@ -275,11 +274,11 @@ struct MobilePanoramaWorkspace: View {
                                 let point = positions[i] ?? .zero
                                 Text(String(format: L10n.tr("ipad.9126f1282784"), point.x, point.y)).font(.caption.monospacedDigit())
                             }
-                            Spacer(); if selectedFrame == i { Image(systemName: "checkmark.circle.fill") }
-                        }.padding(8).background(selectedFrame == i ? Color.orange.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            Spacer(); if bindingSelection.active ? bindingSelection.frames.contains(i) : selectedFrame == i { Image(systemName: "checkmark.circle.fill") }
+                        }.padding(8).background((bindingSelection.active ? bindingSelection.frames.contains(i) : selectedFrame == i) ? Color.orange.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 8))
                     }.buttonStyle(.plain).accessibilityIdentifier("select-frame-\(i)")
                 }
-                if photos.indices.contains(selectedFrame) {
+                if !bindingSelection.active && photos.indices.contains(selectedFrame) {
                     Text(L10n.tr("ipad.03ccf7f28574")).font(.caption.weight(.semibold))
                     PanoramaShiftHintEditor(hint: Binding(get: { hints[selectedFrame] ?? .init() }, set: { hint in
                         hints[selectedFrame] = hint == PanoramaShiftHint() ? nil : hint
@@ -423,6 +422,7 @@ struct MobileDraggablePositions: View {
     let travel: PanoramaShiftRange
     @Binding var positions: [Int: CGPoint]
     @Binding var selected: Int
+    var bindingSelection: Binding<PanoramaBindingSelection> = .constant(.init())
     let changed: (Int, CGPoint, CGPoint) -> Void
     @Namespace private var canvasSpace
     var body: some View {
@@ -445,7 +445,7 @@ struct MobileDraggablePositions: View {
                 ForEach(names.indices, id: \.self) { i in
                     MobileDraggableFrame(name: names[i], index: i, sensor: sensor, travel: travel,
                         position: Binding(get: { positions[i] ?? .zero }, set: { positions[i] = $0 }),
-                        selected: $selected, scale: scale, zero: CGPoint(x: x0, y: y0),
+                        selected: $selected, bindingSelection: bindingSelection, scale: scale, zero: CGPoint(x: x0, y: y0),
                         coordinateSpace: canvasSpace, changed: changed)
                         .zIndex(selected == i ? 2 : 1)
                 }
@@ -463,6 +463,7 @@ private struct MobileDraggableFrame: View {
     let travel: PanoramaShiftRange
     @Binding var position: CGPoint
     @Binding var selected: Int
+    @Binding var bindingSelection: PanoramaBindingSelection
     let scale: Double
     let zero: CGPoint
     let coordinateSpace: Namespace.ID
@@ -473,11 +474,13 @@ private struct MobileDraggableFrame: View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         let center = translation == .zero ? position : travel.dragged(position, translation: translation, pointsPerMM: scale)
         let color = travel.contains(center, tolerance: 0.1) ? [Color.cyan, .purple, .green, .pink][index % 4] : .orange
-        Rectangle().fill(color.opacity(selected == index ? 0.25 : 0.1))
-            .overlay(Rectangle().stroke(color, lineWidth: selected == index ? 2.5 : 1))
+        let marked = bindingSelection.active ? bindingSelection.frames.contains(index) : selected == index
+        Rectangle().fill(color.opacity(marked ? 0.25 : 0.1))
+            .overlay(Rectangle().stroke(color, lineWidth: marked ? 2.5 : 1))
             .overlay(Text(name).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.5).padding(4), alignment: .top)
             .overlay {
-                if selected == index { Image(systemName: "plus").font(.system(size: 11)).foregroundStyle(color).accessibilityHidden(true) }
+                if bindingSelection.active { Text(String(index + 1)).font(.caption.bold()).foregroundStyle(.white) }
+                else if selected == index { Image(systemName: "plus").font(.system(size: 11)).foregroundStyle(color).accessibilityHidden(true) }
             }
             .frame(width: sensor.width * scale, height: sensor.height * scale)
             .contentShape(Rectangle())
@@ -494,13 +497,17 @@ private struct MobileDraggableFrame: View {
                         position = moved
                         changed(index, start, moved)
                     }
-                })
-            .onTapGesture { selected = index }
+                }, including: bindingSelection.active ? .none : .all)
+            .onTapGesture { select() }
             .position(x: zero.x + center.x * scale, y: zero.y - center.y * scale)
             .accessibilityElement(children: .ignore).accessibilityLabel(name)
-            .accessibilityAddTraits(.isButton).accessibilityAction { selected = index }
+            .accessibilityAddTraits(.isButton).accessibilityAddTraits(marked ? .isSelected : []).accessibilityAction { select() }
             .accessibilityValue(String(format: L10n.tr("ipad.95fedff80e4b"), center.x, center.y))
             .accessibilityIdentifier("shift-frame-\(index)")
+    }
+
+    private func select() {
+        if bindingSelection.active { bindingSelection.toggle(index) } else { selected = index }
     }
 }
 

@@ -429,11 +429,15 @@ final class PanoramaWindowModel: ObservableObject {
 
 private struct PanoramaWorkspace: View {
     @ObservedObject var model: PanoramaWindowModel
+    @State private var bindingSelection = PanoramaBindingSelection()
     @ObservedObject private var profileLibrary = LCCProfileLibraryModel.shared
     var body: some View {
         Group {
             if model.choosingMode { modeSelection }
             else { workspace }
+        }
+        .onChange(of: model.choosingMode) { _, choosing in
+            if choosing { bindingSelection = PanoramaBindingSelection() }
         }
         .onReceive(profileLibrary.$profiles) { profiles in
             model.lensProfiles=profiles;model.selectLensProfile()
@@ -462,7 +466,6 @@ private struct PanoramaWorkspace: View {
             VStack(alignment:.leading,spacing:12) {
                 Label { Text(L10n.tr("e0a7acc067fd")) } icon: { PanoramaModeIcon() }.font(.title2.bold())
                 Text(L10n.tr("f6ec5765c5b6"))
-                PanoramaBindingEditor(bindings: $model.axisBindings, names: model.urls.map(\.lastPathComponent))
                 Button(L10n.tr("0f638e919d73")) { model.prepare(mode:.shift) }.buttonStyle(.borderedProminent).controlSize(.large)
                     .accessibilityIdentifier("panorama.mode.shift")
             }.padding(24).frame(maxWidth:.infinity,alignment:.leading).background(.quaternary,in:RoundedRectangle(cornerRadius:14))
@@ -580,6 +583,19 @@ private struct PanoramaWorkspace: View {
         .onChange(of:model.sensorWidth) {_,_ in model.selectLensProfile();if model.lccEnabled {model.changeLCC()}}
         .onChange(of:model.sensorHeight) {_,_ in model.selectLensProfile();if model.lccEnabled {model.changeLCC()}}
     }
+    private func positionDiagram(_ plan: PanoramaPlan) -> PanoramaPositionOverview {
+        let move: ((Int, CGPoint, CGPoint) -> Void)? = bindingSelection.active ? nil : { index, start, end in
+            model.moveFrame(index, from: start, to: end)
+        }
+        return PanoramaPositionOverview(plan: plan, sensor: model.sensor, reference: model.overviewReference,
+            cameraBody: model.cameraBody, bodyOrientation: model.bodyOrientation,
+            hints: model.shiftHints, resolved: model.resolvedHints, bindingSelection: bindingSelection,
+            hasBindings: !model.axisBindings.isEmpty, onMove: move, onSelect: { index in
+                if bindingSelection.active { bindingSelection.toggle(index) }
+                else { model.editingPosition = index }
+            })
+    }
+
     @ViewBuilder private var shiftControls:some View {
             VStack(alignment:.leading,spacing:6) {
                 Text(L10n.tr("dcd3ee9cec9b")).font(.headline)
@@ -587,11 +603,9 @@ private struct PanoramaWorkspace: View {
                 PanoramaBodyOrientationPicker(cameraBody:model.cameraBody,selection:Binding(get:{model.bodyOrientation},set:{model.setBodyOrientation($0)}))
                 Text(model.cameraBody.travel(at:model.bodyOrientation).summary).font(.caption).foregroundStyle(.secondary)
             }
-            PanoramaBindingEditor(bindings: $model.axisBindings, names: model.urls.map(\.lastPathComponent))
             if let plan = model.plan {
-                PanoramaPositionOverview(plan: plan, sensor: model.sensor, reference: model.overviewReference,
-                    cameraBody: model.cameraBody, bodyOrientation: model.bodyOrientation,
-                    hints: model.shiftHints, resolved: model.resolvedHints, onMove: model.moveFrame) { model.editingPosition = $0 }
+                PanoramaBindingEditor(bindings: $model.axisBindings, selection: $bindingSelection)
+                positionDiagram(plan)
                 if plan.isRegistered && model.shiftHints.isEmpty {
                     Text(model.overviewReference != nil ? L10n.tr("a1d86877af02") : L10n.tr("92edb20a3dbc"))
                         .font(.caption).foregroundStyle(.secondary)
@@ -600,6 +614,7 @@ private struct PanoramaWorkspace: View {
                 Text(L10n.tr("5e76d67d4617" , String(describing: (model.shiftHints.count)))).font(.caption).foregroundStyle(.secondary)
                 if model.shiftHints.count>1 || model.alignmentNeedsUpdate || !plan.isRegistered {
                     Button(L10n.tr("03b1a13cf2c0")) {model.prepare()}
+                        .accessibilityIdentifier("panorama.workspace.realign")
                     if model.alignmentNeedsUpdate {Text(L10n.tr("a41d4452a74e")).font(.caption).foregroundStyle(.orange)}
                 }
             }
@@ -735,6 +750,8 @@ struct PanoramaPositionOverview: View {
     let bodyOrientation: PanoramaBodyOrientation
     let hints: [Int: PanoramaShiftHint]
     let resolved: [Int: PanoramaShiftPosition]
+    var bindingSelection = PanoramaBindingSelection()
+    var hasBindings = false
     var onMove: ((Int, CGPoint, CGPoint) -> Void)?
     let onSelect: (Int) -> Void
 
@@ -777,10 +794,10 @@ struct PanoramaPositionOverview: View {
 
     var body: some View {
         let frames = frames
-        let numbered = !hints.isEmpty || !plan.isRegistered
+        let numbered = bindingSelection.active || hasBindings || !hints.isEmpty || !plan.isRegistered
         VStack(alignment: .leading, spacing: 4) {
             CapturePositionDiagram(frames: frames, cameraBody: cameraBody, orientation: bodyOrientation,
-                absolute: reference != nil, selected: reference?.sourceIndex, showsTravel: sensor != nil,
+                absolute: reference != nil, selected: bindingSelection.active ? nil : reference?.sourceIndex, marked: bindingSelection.frames, showsTravel: sensor != nil,
                 numbered: numbered, anchoredX: sensor != nil && resolved.values.contains { $0.x != nil },
                 anchoredY: sensor != nil && resolved.values.contains { $0.y != nil },
                 onMove: sensor == nil ? nil : onMove, onSelect: onSelect)
@@ -793,12 +810,17 @@ struct PanoramaPositionOverview: View {
                 ForEach(frames.indices, id: \.self) { i in
                     Button { onSelect(i) } label: {
                         HStack {
+                            if bindingSelection.active {
+                                Image(systemName: bindingSelection.frames.contains(i) ? "checkmark.square.fill" : "square")
+                            }
                             Text(String(i + 1)).fontWeight(.bold).foregroundStyle(CapturePositionDiagram.color(i))
                             Text(frames[i].name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
                             Text(readingText(i)).monospacedDigit()
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).font(.caption)
+                    .accessibilityAddTraits(bindingSelection.frames.contains(i) ? .isSelected : [])
+                    .accessibilityIdentifier("panorama.position.frame.\(i)")
                 }
             }
         }

@@ -16,6 +16,7 @@ struct CapturePositionDiagram:View {
     let orientation:PanoramaBodyOrientation
     let absolute:Bool
     var selected:Int?
+    var marked = Set<Int>()
     var showsTravel=true
     var numbered = false
     var anchoredX = false
@@ -125,8 +126,8 @@ struct CapturePositionDiagram:View {
                     let rect=photos[i],frame=frames[i],color=Self.color(i)
                     let center = drag?.index == i ? (drag?.end ?? frame.center) : frame.center
                     let outside=absolute && showsTravel && !cameraBody.travel(at:orientation).contains(center)
-                    context.fill(Path(rect),with:.color(color.opacity(0.14)))
-                    context.stroke(Path(rect),with:.color(outside ? .orange:color),lineWidth:selected==(frame.sourceIndex ?? i) || drag?.index == i ? 2.5:1.2)
+                    context.fill(Path(rect),with:.color(color.opacity(marked.contains(i) ? 0.32 : 0.14)))
+                    context.stroke(Path(rect),with:.color(outside ? .orange:color),lineWidth:marked.contains(i) || selected==(frame.sourceIndex ?? i) || drag?.index == i ? 2.5:1.2)
                     if numbered { continue }
                     context.draw(Text(frame.name).font(.system(size:10,weight:.medium)),at:CGPoint(x:rect.midX,y:rect.midY))
                     if showsTravel {
@@ -135,6 +136,9 @@ struct CapturePositionDiagram:View {
                     }
                 }
                 for (i, p) in badges.enumerated() {
+                    if marked.contains(i) {
+                        context.stroke(Path(ellipseIn: CGRect(x:p.x-11,y:p.y-11,width:22,height:22)), with:.color(.primary), lineWidth:2)
+                    }
                     context.fill(Path(ellipseIn: CGRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18)), with: .color(Self.color(i)))
                     context.draw(Text(String(i+1)).font(.system(size:10,weight:.bold)).foregroundColor(.black), at: p)
                 }
