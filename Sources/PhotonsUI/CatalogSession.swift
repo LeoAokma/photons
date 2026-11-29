@@ -384,6 +384,23 @@ public final class CatalogSession {
     /// What the last decode actually used — v9 or a silent v8 downgrade (§11.1).
     public private(set) var capabilities: DecoderCapabilities?
 
+    // MARK: 555 Phase 3 — the document's resolved decoder spelling
+
+    /// The one `CIRAWFilter` reading of the **open** file: versions, ISO, crop. Reused when the
+    /// 解码偏好 changes, so switching the setting does not pay for a second probe.
+    public private(set) var decoderFacts: DecoderVersionPreference.DocumentFacts?
+    private var decoderFactsAssetID: String?
+
+    /// The last live resolution (diagnostics / `--ui-smoke`); `nil` for a hand-picked or legacy
+    /// document, which does not read the table.
+    public private(set) var lastDecoderResolution: DecoderVersionPreference.DocumentResolution?
+
+    /// Successful `Catalog.recordResolvedDecoderVersion` writes. Stays at 1 when the same decode is
+    /// answered three times, which is the idempotence reading the acceptance asks for.
+    public private(set) var decoderResolutionWrites = 0
+
+    private nonisolated(unsafe) var decoderSettingObserver: NSObjectProtocol?
+
     private var catalog: Catalog?
 
     /// Where the filter bar's state is remembered (043). Injectable so a test runs against its own
@@ -408,6 +425,11 @@ public final class CatalogSession {
         // Restored before the first `open()`, so a session's very first query already lands in the
         // order the user chose last time — there is no "restore after the first paint" flicker.
         sortOrder = PhotoSortPreferences.recall(from: sortPreferenceStore)
+        decoderSettingObserver = NotificationCenter.default.addObserver(
+            forName: DecoderVersionPreference.settingDidChangeNotification,
+            object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.decoderPreferenceDidChange() }
+            }
         history.setMaxDepthPreservingCurrent(preferences.historyDepth)
         historyPreferenceObserver = NotificationCenter.default.addObserver(forName:.photonsPreferencesDidChange,object:preferences,queue:.main) { [weak self] note in
             guard note.userInfo?["key"] as? String == ApplicationPreferences.Key.historyDepth else {return}
@@ -415,7 +437,10 @@ public final class CatalogSession {
         }
     }
 
-    deinit {if let historyPreferenceObserver {NotificationCenter.default.removeObserver(historyPreferenceObserver)}}
+    deinit {
+        if let historyPreferenceObserver { NotificationCenter.default.removeObserver(historyPreferenceObserver) }
+        if let decoderSettingObserver { NotificationCenter.default.removeObserver(decoderSettingObserver) }
+    }
 
     // MARK: lifecycle
 
@@ -1200,26 +1225,26 @@ public final class CatalogSession {
 
     /// §395 / §396 — 那唯一一条「产物带着原图编辑」历史行的 label。
     ///
-    /// 396 之后它同时**包住三项覆写**（解码器 v9.dng、两根降噪归零），因为整件事是一个 payload
+    /// 396 之后它同时**包住三项覆写**（首选解码器版本、两根降噪归零），因为整件事是一个 payload
     /// 一次 `appendDevelop`。改这个名字等于改两单的验收（395 的 ④ 与 396 的 ⑥ 都按字符串断言），
     /// 所以 396 沿用它而不是新起一条 —— 用户看到的是「产物的编辑 = 原图编辑 + 三项调整」一个步骤。
     nonisolated static let denoiseInheritLabel = L10n.tr("284118e67705")
 
-    /// §396 B — 这个产物文件**自己**认不认 `"9.dng"`。
+    /// §554 — 这个产物文件应该自动选哪个解码器拼写。
     ///
-    /// 这是**文件能力**的问题，不是运行时行为：`EditModel.decoderVersion` 只接受该文件
-    /// `supportedDecoderVersions` 里的一项，而裸 `"9"` 不在 SL3 的列表里、赋上去会静默读回
-    /// `8`（`EditModel.swift:165-172` 的实测注释：`8`→`08193a35…`、`8.dng`→`a15055fa…`、
-    /// `9.dng`→`f4d7e53b…`）。所以入口是 `RAWDecoder.availableVersions(for:)` —— 它建一个
-    /// 临时 `CIRAWFilter` 读 `supportedDecoderVersions`，与解码路径用的是同一个来源。
+    /// 顺序是用户口径 `9 > 9.dng > 8 > 8.dng > 其他`，并且**赋值后回读**：Apple 对文件不认的
+    /// 拼写是静默忽略的（`DecoderCapabilities` 头注释），所以「写进去」不等于「生效」。
+    /// `DecoderVersionPreference` 是唯一的选择逻辑，395/396 的继承段只调用它，不再自己挑版本。
     ///
-    /// **不做「试写再读回」**：那测的是这台机器此刻的行为（`RAWDecoder.decodeDetailed` 的
-    /// read-back 才是那件事），而这里要问的是文件允不允许。
-    ///
-    /// 读不出来（不是 RAW、文件坏了、`CIRAWFilter` 为 nil）一律回答 `false` —— 调用方因此
-    /// 留 `nil`（= 跟随 Apple），既不会写入一个读回会变的值，也不会因为这一项把降噪判失败。
-    nonisolated static func supportsV9(at url: URL) -> Bool {
-        ((try? RAWDecoder.availableVersions(for: url)) ?? []).contains("9.dng")
+    /// 读不出来（不是 RAW、文件坏了、`CIRAWFilter` 为 nil）时 `selected == nil`，调用方因此
+    /// 不覆写继承来的值；这个加分项也绝不会把降噪判失败。
+    nonisolated static func preferredDecoderVersion(at url: URL) -> String? {
+        let resolution = DecoderVersionPreference.resolve(for: url)
+        // 「首选 X 被回读成 Y」/「全部改写」必须留下读数，否则线上只能看到最后写了什么。
+        for note in resolution.notes {
+            NSLog("photons: 解码器版本 %@（%@）", note, url.lastPathComponent)
+        }
+        return resolution.selected
     }
 
     /// 阻塞的那一半。**不在主线程**（由 `ranOffMain` 断言）。
@@ -1280,13 +1305,8 @@ public final class CatalogSession {
                 let current = try catalog.develop(forAsset: importedID)
                 var payload = inherited.applied(to: current)
 
-                // 396 B — 产物默认走 **v9.dng**（用户的取舍：v9 下 Apple 的三根 no-op 滑杆关掉，
-                // 让模型降噪的结果不被解码器二次处理）。**只有文件自己列了这个版本才写**：裸
-                // "9" 或文件不支持的版本会被静默读回 v8（`EditModel.swift:165-172` 的实测注释），
-                // 所以先问文件的能力，问不到就留 nil（= 跟随 Apple 默认），绝不硬写、也不用
-                // 「试写再读回」冒充能力判断（那是运行时行为）。
-                if Self.supportsV9(at: outcome.output) {
-                    payload.decoderVersion = "9.dng"
+                if let version = Self.preferredDecoderVersion(at: outcome.output) {
+                    payload.decoderVersion = version
                 }
 
                 // 396 C — 降噪归零。v9 下 `colorNR` 是无效写（`DecoderCapabilities.swift:17`：
@@ -2229,6 +2249,7 @@ public final class CatalogSession {
         }
         // The overlay is view state: a stored document that carries one is stale by definition.
         model = MaskViewState.documentOnly(model)
+        resolveDecoderVersionAtOpen(asset: a, model: &model)
         edit = model
         if let stack, !stack.isEmpty {
             history = stack
@@ -2237,6 +2258,8 @@ public final class CatalogSession {
         }
         importedEdit = catalog.flatMap {try? $0.importedDevelop(forAsset:a.id)} ?? (stack == nil || stack?.isEmpty == true ? model:nil)
         loadedEditAssetID = a.id
+        history.setResolvedDecoderVersion(model.resolvedDecoderVersion)
+        persistResolvedDecoderVersion(model.resolvedDecoderVersion)
         selectedMaskID = edit.masks.first?.id
         maskTool = .off
         // A document change retires the pending shape and the previous photo's histogram: both
@@ -2295,11 +2318,142 @@ public final class CatalogSession {
         return true
     }
 
+    // MARK: 555 Phase 3 — resolving the document's decoder spelling
+
+    /// 555 Phase 3 — the **pure** half: apply the 解码偏好 table to a document and install the answer.
+    ///
+    /// `available` / `iso` / `cropFactor` are the file's facts (from a probe, from the last frame's
+    /// capabilities, or from a test). An 自动 document with no hand pick gets `resolvedDecoderVersion`
+    /// set *before* the next identity chain is built; a legacy document (`decoderVersion` set, no
+    /// resolved) and a hand pick (`.v8` / `.v9`) are left exactly as they are.
+    ///
+    /// Returns the spelling now in force — for a hand-picked document, its own spelling.
+    @discardableResult
+    public func adoptDecoderResolution(available: [String], iso: Int?,
+                                       cropFactor: Double = 1,
+                                       denoised: Bool = false,
+                                       effectiveDefault: String? = nil,
+                                       preference: DecoderVersionPreference.Preference = DecoderVersionPreference.setting)
+        -> String? {
+        guard edit.decoderVersionPolicy == .auto, edit.decoderVersion == nil else {
+            return edit.decodeInputs.decoderVersion
+        }
+        // 559 的标记事实由调用方随文件事实一起传入（`facts.denoisedProduct`）；不能从 `available`
+        // 自己猜 —— 同一个列表既可能来自降噪产物，也可能来自原始文件。
+        let resolution = DecoderVersionPreference.resolve(
+            policy: .auto, preference: preference, iso: iso, cropFactor: cropFactor,
+            stored: nil, resolved: edit.resolvedDecoderVersion, denoised: denoised,
+            in: available) { $0 }
+        let spelling = resolution.selected ?? effectiveDefault
+        installResolvedDecoderVersion(spelling)
+        return spelling
+    }
+
+    /// Install the resolved spelling as a **decode fact**: no snapshot, no `edit_time`, no history
+    /// row. The document's identity chain moves (`editRevision`), which is what re-renders the frame
+    /// with the new `ver=`; the stored blob is only stamped when the photo already has a develop row.
+    private func installResolvedDecoderVersion(_ spelling: String?) {
+        guard edit.decoderVersionPolicy == .auto, edit.decoderVersion == nil else { return }
+        if edit.resolvedDecoderVersion != spelling {
+            edit.resolvedDecoderVersion = spelling
+            editRevision &+= 1
+            lastEditChangedAt = CFAbsoluteTimeGetCurrent()
+            history.setResolvedDecoderVersion(spelling)
+            notifyEditObservers(assetID: editedAssetID)
+        }
+        persistResolvedDecoderVersion(spelling)
+    }
+
+    private func persistResolvedDecoderVersion(_ spelling: String?) {
+        guard let catalog, let id = loadedEditAssetID else { return }
+        guard let record = try? catalog.recordResolvedDecoderVersion(spelling, forAsset: id) else {
+            return
+        }
+        guard record.changed else { return }
+        decoderResolutionWrites += 1
+        if let index = assets.firstIndex(where: { $0.id == id }) {
+            assets[index].developJson = record.developJSON
+            assets[index].developVersion = record.developVersion
+            assets[index].historyEnd = record.historySeq
+        }
+    }
+
+    /// Called at document load, while the file's `available` list is at hand. Only a new 自动
+    /// document (policy `.auto`, no stored spelling) is resolved: that is the shape Phase 2 left
+    /// spelling the key `auto`.
+    private func resolveDecoderVersionAtOpen(asset: Asset, model: inout EditModel) {
+        decoderFacts = nil
+        decoderFactsAssetID = asset.id
+        lastDecoderResolution = nil
+        guard model.decoderVersionPolicy == .auto, model.decoderVersion == nil else { return }
+        guard let url = fileURL(for: asset),
+              FileManager.default.isReadableFile(atPath: url.path),
+              let facts = DecoderVersionPreference.facts(for: url) else { return }
+        decoderFacts = facts
+        let live = resolution(from: facts, resolved: model.resolvedDecoderVersion)
+        lastDecoderResolution = live
+        if let spelling = live.spelling {
+            model.resolvedDecoderVersion = spelling
+        }
+    }
+
+    /// The pure table over one file's facts. No candidate is assigned here: the open path must not
+    /// pay v9's ML cold start a second time before the development that will actually use it. The
+    /// decode path still assigns and reads back; `recordCapabilities` stamps the **effective**
+    /// spelling afterwards, so a silent rewrite moves the key instead of leaving a prediction.
+    private func resolution(from facts: DecoderVersionPreference.DocumentFacts,
+                            resolved: String?) -> DecoderVersionPreference.DocumentResolution {
+        // 559 的标记事实随 `facts` 一起来（`facts.denoisedProduct`，文件名判定）；不能从 `available`
+        // 自己猜。少了这一项，打开路径会把降噪产物预测成 `9`，而解码端实际按文件名走 `8`。
+        let resolution = DecoderVersionPreference.resolve(
+            policy: .auto, preference: DecoderVersionPreference.setting,
+            iso: facts.iso, cropFactor: facts.cropFactor,
+            stored: nil, resolved: resolved, denoised: facts.denoisedProduct,
+            in: facts.available) { $0 }
+        return DecoderVersionPreference.DocumentResolution(resolution: resolution, facts: facts)
+    }
+
+    /// 设置 → 解码偏好 moved. Re-resolve the open 自动 document so the next `ver=` is the new
+    /// answer; the `editRevision` bump is what makes the loupe draw it.
+    private func decoderPreferenceDidChange() {
+        guard edit.decoderVersionPolicy == .auto, edit.decoderVersion == nil else { return }
+        if let facts = decoderFacts, decoderFactsAssetID == anchorAsset?.id {
+            let live = resolution(from: facts, resolved: edit.resolvedDecoderVersion)
+            lastDecoderResolution = live
+            installResolvedDecoderVersion(live.spelling)
+            return
+        }
+        guard let asset = anchorAsset, let url = fileURL(for: asset),
+              FileManager.default.isReadableFile(atPath: url.path),
+              let fresh = DecoderVersionPreference.facts(for: url) else { return }
+        decoderFacts = fresh
+        decoderFactsAssetID = asset.id
+        let live = resolution(from: fresh, resolved: edit.resolvedDecoderVersion)
+        lastDecoderResolution = live
+        installResolvedDecoderVersion(live.spelling)
+    }
+
     public func recordCapabilities(_ c: DecoderCapabilities) {
         // Equality-guarded: every presented frame reports the same facts, and an unconditional write
         // would re-render the SwiftUI inspector once per slider frame for no information.
         guard capabilities != c else { return }
         capabilities = c
+        // 555 Phase 3 — the frame's read-back is the strongest fact there is: whatever the resolver
+        // predicted, these pixels were shaped by `effectiveVersion`. Stamping it makes a silent
+        // downgrade move the key instead of leaving it naming a spelling no buffer had.
+        if edit.decoderVersionPolicy == .auto, edit.decoderVersion == nil,
+           !c.effectiveVersion.isEmpty,
+           DecoderCapabilities.knownVersions.contains(c.effectiveVersion) {
+            if var facts = decoderFacts, decoderFactsAssetID == loadedEditAssetID {
+                facts = DecoderVersionPreference.DocumentFacts(
+                    available: c.supportedVersions.isEmpty ? facts.available : c.supportedVersions,
+                    iso: facts.iso, cropFactor: facts.cropFactor,
+                    defaultVersion: facts.defaultVersion, denoisedProduct: facts.denoisedProduct)
+                decoderFacts = facts
+            }
+            installResolvedDecoderVersion(c.effectiveVersion)
+        }
+
     }
 
     // MARK: measured facts — the histogram and the clipping warning

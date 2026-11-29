@@ -338,6 +338,13 @@ extension EditHistory {
             add("decoderVersion", .detail,
                 .text(before.decoderVersion ?? L10n.tr("844b8cc8dff7")), .text(after.decoderVersion ?? L10n.tr("844b8cc8dff7")))
         }
+        // 555 — 自动 vs 手选 is a document state of its own: switching the picker to 自动 writes no
+        // spelling, so without this row the change would be invisible in the timeline.
+        if before.decoderVersionPolicy != after.decoderVersionPolicy {
+            add("decoderVersionPolicy", .detail,
+                .text(before.decoderVersionPolicy.rawValue),
+                .text(after.decoderVersionPolicy.rawValue))
+        }
 
         // S3 — Effects.
         num("effects.vignetteAmount", .effects,
@@ -690,6 +697,7 @@ extension EditHistory {
         "detailSettings.detail": L10n.tr("5ce4ed5694c3"),
         "detailSettings.moire": L10n.tr("c6b72ac37f82"),
         "decoderVersion": L10n.tr("5b047f4716b6"),
+        "decoderVersionPolicy": L10n.tr("decoder.policy"),
         "effects.vignetteAmount": L10n.tr("da89443e202b"),
         "effects.vignetteMidpoint": L10n.tr("6d0d9fcc7f37"),
         "effects.vignetteFeather": L10n.tr("a3382c24d9e9"),

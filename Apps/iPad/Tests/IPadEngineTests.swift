@@ -458,6 +458,28 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(renders, 0)
     }
 
+    func testDecoderPreferenceRefreshesCachedRAWAndKeepsMarkedProductsClassic() async throws {
+        let previous = DecoderVersionPreference.setting
+        defer { DecoderVersionPreference.setSetting(previous) }
+        let worker = engine()
+        let url = try makeFlat(name: "decoder-controls.dng", exposure: 1)
+        let marked = url.deletingLastPathComponent().appendingPathComponent("decoder-controls-denoised.dng")
+        try FileManager.default.copyItem(at: url, to: marked)
+        let raw = MobilePhoto(id: "raw", name: "raw", url: url, rating: 0, width: 320, height: 240)
+        let product = MobilePhoto(id: "product", name: "product", url: marked, rating: 0, width: 320, height: 240)
+        for preference in [DecoderVersionPreference.Preference.preferV8, .preferV9] {
+            DecoderVersionPreference.setSetting(preference)
+            for photo in [raw, product] {
+                let reference = try RAWDecoder().decodeDetailed(photo.url, options: .init(decoderVersionPreference: preference, scale: 0.5))
+                let frame = try await worker.frame(photo, edit: .neutral, hdr: true, edge: 160)
+                XCTAssertEqual(frame.rawControls?.effectiveVersion, reference.capabilities.effectiveVersion)
+                XCTAssertFalse(photo.id == "product" && reference.capabilities.effectiveVersion.hasPrefix("9"))
+            }
+        }
+        let count = await worker.renderCount
+        XCTAssertEqual(count, 4)
+    }
+
     func testPortraitRAWFitUsesUprightEditedDimensionsIncludingCachedPreviews() async throws {
         let worker = engine()
         for orientation in [1, 5, 6, 7, 8] {

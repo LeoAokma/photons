@@ -877,6 +877,17 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
     /// spellings can name one model. Normalising to an `Int` here would silently turn `"9.dng"` into
     /// `"9"` and lose the round trip.
     public var decoderVersion: String?
+    /// 442 — `decoderVersion`'s default is `nil` (跟随 Apple), so the state needs its own field.
+    /// `true` = the source was 自动 and a paste writes `nil` back; `false` = `decoderVersion` holds
+    /// the model; `nil` = a legacy payload, which keeps the destination's decoder.
+    public var decoderVersionAuto: Bool?
+    /// 555 — the source document's 解码模型 policy (自动 / 手选 v8 / 手选 v9). `nil` = a payload
+    /// written before the policy existed; its meaning is the pre-555 one (`decoderVersionAuto`).
+    ///
+    /// Carried because the picker's new 自动 row is a *document state*, not a spelling: a paste of
+    /// 「解码器版本」 must be able to put the destination back on 自动 (and clear its resolved
+    /// spelling) instead of pinning the source's resolved `9.dng` forever.
+    public var decoderVersionPolicy: DecoderVersionPolicy?
 
     public init() {
         self.schemaVersion = EditSnapshot.currentSchemaVersion
@@ -892,7 +903,6 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
     /// setting; only the cross-photo anchoring degrades to "copy the fractions".
     public static func capture(_ edit: EditModel, frameAspect: Double? = nil) -> EditSnapshot {
         var s = EditSnapshot()
-
 
         var geometry = GeometryPatch()
         if differs(edit.geometry.crop.x, NormalizedRect.full.x) { geometry.cropX = edit.geometry.crop.x }
@@ -1002,7 +1012,10 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         // 319 — 解码器版本. `nil` is the document's default (「跟随 Apple」), so only an explicit model
         // travels; and this is the one line in `capture` that makes 开发's copy able to move a decoder
         // at all. Before it, 「复制开发卡」 was five render-side leaves and a v9 request stayed behind.
-        if let version = edit.decoderVersion { s.decoderVersion = version }
+        s.decoderVersion = edit.decoderVersion
+        // This fork's copy command captures non-default edits. A library-derived automatic
+        // result belongs to its source photo and leaves the destination decoder alone.
+        if edit.decoderVersionPolicy != .auto { s.decoderVersionPolicy = edit.decoderVersionPolicy }
 
         // 156: 校正 — the two lateral-CA ratios. 0 is the neutral ratio, so only a real correction
         // travels (「只带非默认字段」); the document stores α, not the panel's −100…+100 position.
@@ -1075,11 +1088,11 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
     /// Does the payload name a decoder model? Split out because it is the one leaf that is not a
     /// slider: `fieldCount` (the "1 slider = 1 field" arithmetic) does not count it, exactly as it
     /// does not count masks, so the 95-leaf full-document denominator keeps its meaning.
-    public var carriesDecoderVersion: Bool { decoderVersion != nil }
+    public var carriesDecoderVersion: Bool { decoderVersion != nil || decoderVersionAuto == true || decoderVersionPolicy != nil }
 
     /// Empty means "a paste changes nothing". A copy of 开发 narrowed to 解码器版本 alone is **not**
     /// empty: it moves the one thing that decides which buffer everything else is read through.
-    public var isEmpty: Bool { fieldCount == 0 && maskCount == 0 && decoderVersion == nil }
+    public var isEmpty: Bool { fieldCount == 0 && maskCount == 0 && !carriesDecoderVersion }
 
 
     /// Leaves a full `EditModel` carries — the denominator `fieldCount` is compared against.
@@ -1140,7 +1153,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         if detail != nil { out.insert(.detail) }
         // 319: the decoder model IS 开发's card — a payload carrying only the version must report
         // 开发, or the sheet would show a copy that names no card at all.
-        if decoderVersion != nil { out.insert(.detail) }
+        if carriesDecoderVersion { out.insert(.detail) }
         if calibration != nil { out.insert(.calibration) }
         if optics != nil { out.insert(.correction) }
         if let e = effects {
@@ -1306,7 +1319,12 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         }
         // 319: the decoder model is a leaf of 开发 like any other, so a copy of 开发 narrowed to
         // 锐化 alone carries no version — and a copy narrowed to 解码器版本 alone carries nothing else.
-        if sections.contains(.detail), on(.decoderVersion) { out.decoderVersion = decoderVersion }
+        // Its 「自动」 companion travels with it; one without the other cannot round-trip.
+        if sections.contains(.detail), on(.decoderVersion) {
+            out.decoderVersion = decoderVersion
+            out.decoderVersionAuto = decoderVersionAuto
+            out.decoderVersionPolicy = decoderVersionPolicy
+        }
 
         // 179: 校准 is one card and seven numbers, so checking it copies all seven — there is no
         // child row to narrow (a hue without its saturation is a different look, not a finer copy).
@@ -1481,9 +1499,24 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
             if let v = p.lensCorrections { out.detail.lensCorrections = v }
         }
 
-        // 319 — the decoder model. Written last of the document-shaping fields because it is the one
-        // that changes *which buffer* every other leaf is read through.
-        if let v = decoderVersion { out.decoderVersion = v }
+        // 319/442 — the decoder state. Written last of the document-shaping fields because it is the
+        // one that changes *which buffer* every other leaf is read through. An explicit 「自动」 is a
+        // written value too: it clears a destination's pinned model.
+        if decoderVersionAuto == true {
+            out.decoderVersion = nil
+            out.resolvedDecoderVersion = nil
+        } else if let v = decoderVersion {
+            out.decoderVersion = v
+            // 555 — the resolved fact belonged to the **source** photo/file; the destination must
+            // resolve for itself (or use the explicit pin above).
+            out.resolvedDecoderVersion = nil
+        }
+        if let policy = decoderVersionPolicy {
+            out.decoderVersionPolicy = policy
+        } else if decoderVersionAuto == true || decoderVersion != nil {
+            // A pre-policy payload that says 「自动」 still means 自动 on the new field.
+            out.decoderVersionPolicy = .auto
+        }
 
         if let p = optics {
             if let v = p.caRed { out.optics.caRed = v }
@@ -1560,6 +1593,12 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         // 319: absent in every payload written before 开发 could carry the decoder model — absent
         // means "keep the destination's decoder", which is exactly what those copies did.
         self.decoderVersion = c.val("decoderVersion", String?.none)
+        // 442: absent in every pre-442 payload; its absence keeps the old "don't touch the decoder"
+        // meaning. No schema bump — the key is additive and optional.
+        self.decoderVersionAuto = c.val("decoderVersionAuto", Bool?.none)
+        // 555 — absent in every pre-555 payload; its absence keeps the old `decoderVersionAuto`
+        // meaning. Additive and optional, so no clipboard schema bump.
+        self.decoderVersionPolicy = c.val("decoderVersionPolicy", DecoderVersionPolicy?.none)
 
     }
 

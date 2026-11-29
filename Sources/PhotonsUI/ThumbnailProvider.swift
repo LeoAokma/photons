@@ -1012,7 +1012,9 @@ public final class ThumbnailProvider: @unchecked Sendable {
         let inputs = document.decodeInputs
         let decodeStart = CACurrentMediaTime()
         let decoded = try decoder.decode(source, options: DecodeOptions(
-            decoderVersion: inputs.decoderVersion,
+            decoderVersion: inputs.decoderVersion, decoderVersionPolicy: inputs.decoderVersionPolicy,
+            decoderStoredVersion: inputs.decoderStoredVersion, decoderResolvedVersion: inputs.decoderResolvedVersion,
+            decoderVersionPreference: DecoderVersionPreference.setting,
             scale: Float(decodeScale),
             whiteBalance: inputs.whiteBalance,
             detail: inputs.detail))

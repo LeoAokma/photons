@@ -215,6 +215,7 @@ public enum ThumbRecipe {
         var material = "\(stageKeys)|\(versionSegment)|\(spec.rawValue)"
             + "|sv\(spec.schemaVersion)"
         let inputs = document.decodeInputs
+        material += "|" + DecodeRecipe.current + document.decoderCachePreference
         if let version = inputs.versionComponent { material += "|\(version)" }
         if let detail = inputs.detailComponent { material += "|\(detail)" }
         return material

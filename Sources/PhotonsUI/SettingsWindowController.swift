@@ -54,6 +54,7 @@ struct SettingsView: View {
     @State private var page: SettingsPage = .general
     @State private var generalTab: GeneralSettingsTab
     @Bindable private var preferences = ApplicationPreferences.shared
+    @State private var decoderPreference = DecoderVersionPreference.setting
     @State private var backdrop = CanvasBackdrop.current
     @State private var concurrency = ProcessingPreferences.thumbnailConcurrency
     private let deviceName = MTLCreateSystemDefaultDevice()?.name
@@ -140,6 +141,16 @@ struct SettingsView: View {
                 Text(L10n.tr("4eaa632ed776")).tag("zh-Hans");Text("English").tag("en")
             }.accessibilityIdentifier("settings.language")
             Text(L10n.tr("ee45ba7af403")).settingsHint()
+        }
+        group(L10n.tr("decoder.title")) {
+            Picker(L10n.tr("decoder.preference"), selection: Binding(get: { decoderPreference }, set: {
+                decoderPreference = $0
+                DecoderVersionPreference.setSetting($0)
+            })) {
+                ForEach(DecoderVersionPreference.Preference.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented).accessibilityIdentifier("settings.decoderPreference")
+            SettingsSecondaryNote(text: L10n.tr("decoder.cost"), identifier: "settings.decoderPreference.note")
+                .frame(height: 18)
         }
         group(L10n.tr("5467922dce50")) {
             Picker(L10n.tr("settings.historyDepth"),selection:$preferences.historyDepth) {
@@ -229,5 +240,29 @@ private extension View {
     func settingsHint() -> some View {
         font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .lineSpacing(3)
+    }
+}
+
+struct SettingsSecondaryNote: NSViewRepresentable {
+    let text: String
+    let identifier: String
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(labelWithString: text)
+        field.font = .systemFont(ofSize: 11)
+        field.textColor = .secondaryLabelColor
+        field.lineBreakMode = .byWordWrapping
+        field.maximumNumberOfLines = 2
+        field.setAccessibilityIdentifier(identifier)
+        field.identifier = NSUserInterfaceItemIdentifier(identifier)
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        if field.stringValue != text { field.stringValue = text }
+        field.font = .systemFont(ofSize: 11)
+        field.textColor = .secondaryLabelColor
+        field.setAccessibilityIdentifier(identifier)
+        field.identifier = NSUserInterfaceItemIdentifier(identifier)
     }
 }

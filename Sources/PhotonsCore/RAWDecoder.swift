@@ -102,6 +102,18 @@ public struct DecodeOptions: Sendable {
     /// value, so `RAWDecoder` reads the version back and reports the effective one
     /// (`DecoderCapabilities`, docs/architecture-decisions.md §11.1 / D2′).
     public var decoderVersion: String?
+    /// 555 — the document's 解码模型 policy. `.auto` follows the 解码偏好 table; `.v8` / `.v9` pin a
+    /// family. Only used when `decoderVersion` is not a deliberate CLI pin (callers that pass a bare
+    /// spelling leave this `.auto`, and the resolver then treats that spelling as the hand pick).
+    public var decoderVersionPolicy: DecoderVersionPolicy
+    /// 555 — the document's stored hand pick, for `DecoderVersionPreference.resolve`. `nil` with
+    /// `decoderResolvedVersion == nil` is the automatic case.
+    public var decoderStoredVersion: String?
+    /// 555 — the document's last resolved spelling. Non-`nil` marks a new automatic document (as
+    /// opposed to a pre-555 hand pick, which has a stored spelling but no resolved one).
+    public var decoderResolvedVersion: String?
+    /// 555 — 设置 → 解码偏好. Phase 2 ships the default; the settings row arrives in Phase 3.
+    public var decoderVersionPreference: DecoderVersionPreference.Preference
     public var exposureEV: Float
     public var scale: Float
     public var draft: Bool
@@ -123,6 +135,10 @@ public struct DecodeOptions: Sendable {
     public var detail: DetailSettings
 
     public init(decoderVersion: String? = nil,
+                decoderVersionPolicy: DecoderVersionPolicy = .auto,
+                decoderStoredVersion: String? = nil,
+                decoderResolvedVersion: String? = nil,
+                decoderVersionPreference: DecoderVersionPreference.Preference = .auto,
                 exposureEV: Float = 0,
                 scale: Float = 1,
                 draft: Bool = false,
@@ -130,6 +146,10 @@ public struct DecodeOptions: Sendable {
                 whiteBalance: WhiteBalance = .asShot,
                 detail: DetailSettings = .identity) {
         self.decoderVersion = decoderVersion
+        self.decoderVersionPolicy = decoderVersionPolicy
+        self.decoderStoredVersion = decoderStoredVersion
+        self.decoderResolvedVersion = decoderResolvedVersion
+        self.decoderVersionPreference = decoderVersionPreference
         self.exposureEV = exposureEV
         self.scale = scale
         self.draft = draft
@@ -341,8 +361,9 @@ public struct RAWProbe: Sendable {
     /// (`FocalLenIn35mmFilm / FocalLength`). `nil` when the file does not carry one.
     public let focalLength: Double?
     public let focalLength35mm: Double?
-    /// 409 — the crop factor this file is decoded at, or `nil` when the EXIF cannot answer (the caller
-    /// then treats it as full frame, per the user's rule). `DecoderAutoVersion.cropFactor`.
+    /// 409/555 — the crop factor this file is decoded at, or `nil` when the EXIF cannot answer (the
+    /// caller then treats it as full frame, per the user's rule).
+    /// `DecoderVersionPreference.cropFactor`.
     public let cropFactor: Double?
     /// 409 — what the automatic rule would ask this file for, i.e. what a document with
     /// `decoderVersion == nil` gets **today**. `nil` = Apple's default (the pre-409 decode).
@@ -351,6 +372,9 @@ public struct RAWProbe: Sendable {
     /// offered and the EXIF decides whether it is wanted. `photonsctl info` prints it, and it is what
     /// makes 「这台机器上没有高 ISO 文件」 checkable instead of merely believed.
     public let autoVersion: String?
+    /// 559 — the file name carries the denoise marker, so the automatic answer never uses v9.
+    /// `photonsctl info` prints it beside `autoVersion`.
+    public let denoisedProduct: Bool
     /// §11.3: lens correction is a **per-file** fact, never a per-camera one — the EOS R5 + Sigma
     /// 50/1.4 CR3 body reports the switch as unavailable while RW2/RAF from the same era honour it.
     /// So this is `isLensCorrectionSupported` *and* a successful toggle-and-read-back on this very
@@ -532,7 +556,7 @@ public final class RAWDecoder {
 
     public static func versionString(_ v: CIRAWDecoderVersion) -> String { v.rawValue }
 
-    /// 409 — the three EXIF facts the automatic version rule reads, taken from a **live filter's own**
+    /// 409/555 — the three EXIF facts the automatic version rule reads, taken from a **live filter's own**
     /// `properties` (measured on this machine: `L1030433.dng` reports `FocalLength = 50`,
     /// `FocalLenIn35mmFilm = 50`, `ISOSpeedRatings = [100]` right here, so the rule needs neither a
     /// second `CIRAWFilter` nor an ImageIO scan on the decode path).
@@ -587,8 +611,9 @@ public final class RAWDecoder {
         let tiff = (props[kCGImagePropertyTIFFDictionary as String] as? [String: Any])
             ?? (props["{TIFF}"] as? [String: Any])
         let facts = Self.exifFacts(from: props)
-        let crop = DecoderAutoVersion.cropFactor(focalLength: facts.focalLength,
-                                                 focalLength35mm: facts.focalLength35mm)
+        let crop = DecoderVersionPreference.cropFactor(focalLength: facts.focalLength,
+                                                       focalLength35mm: facts.focalLength35mm)
+        let denoised = DecoderVersionPreference.isDenoisedProduct(name: url.lastPathComponent)
 
         return RAWProbe(supportedVersions: versions,
                         defaultVersion: Self.versionString(filter.decoderVersion),
@@ -600,10 +625,14 @@ public final class RAWDecoder {
                         focalLength: facts.focalLength,
                         focalLength35mm: facts.focalLength35mm,
                         cropFactor: crop,
-                        autoVersion: DecoderAutoVersion.requestedVersion(
-                            explicit: nil, iso: facts.iso,
-                            focalLength: facts.focalLength, focalLength35mm: facts.focalLength35mm,
-                            offered: versions),
+                        // §555 — the probe reports the file's **automatic** answer under the default
+                        // 解码偏好 (自动). It is computed by the one resolver, not by a second rule.
+                        // 559 — a denoised product skips v9 even here.
+                        autoVersion: DecoderVersionPreference.candidates(
+                            policy: .auto, preference: .auto, iso: facts.iso,
+                            cropFactor: crop ?? 1, stored: nil, resolved: nil,
+                            denoised: denoised, in: versions).first,
+                        denoisedProduct: denoised,
                         lensCorrectionSupported: Self.probeLensCorrection(filter),
                         lensCorrectionEnabled: filter.isLensCorrectionEnabled,
                         asShotTemperature: Self.saneTemperature(filter.neutralTemperature),
@@ -899,43 +928,73 @@ public final class RAWDecoder {
         let offered = filter.supportedDecoderVersions.map { Self.versionString($0) }
         let filterDefault = Self.versionString(filter.decoderVersion)
 
-        // ── 409: the automatic version, from THIS filter's own facts ─────────────────────────
+        // ── 555: the one automatic version resolver, from THIS filter's own facts ─────────────
         // The rule needs three things: ISO, the crop factor and the file's version list. All three
         // are already in hand here — `offered` above, and `filter.properties` (the same EXIF
-        // dictionary `probe` reads) — so the automatic choice costs **no second filter** and no
-        // ImageIO scan. That is the timing constraint the brief names: v9 冷启 4.86 s.
+        // dictionary `probe` reads) — so the choice costs **no second filter** and no ImageIO scan.
+        // That is the timing constraint the brief names: v9 冷启 4.86 s.
         //
-        // Only a document that asks for nothing is eligible; an explicit `decoderVersion` is the
-        // user's choice and is never second-guessed (`DecoderAutoVersion.requestedVersion`).
-        // A measurement decode keeps today's recipe: its whole point is a fixed, comparable decode,
-        // and a version that follows the EXIF would make the black-level numbers depend on the
-        // threshold.
+        // 409's `requestedVersion` / `availableV9` are gone: this is the repository's only
+        // automatic-version entry point, and `probe` calls the same table.
+        //
+        // 425: the rule's answer for a document that asks for nothing is computed once and
+        // unconditionally — `measurement` and an explicit document request decide what this decode
+        // *requests*, never what the picker must show on an untouched document.
+        let exif = Self.exifFacts(from: filter)
+        let sensorCrop = DecoderVersionPreference.cropFactor(
+            orFullFrame: exif.focalLength, exif.focalLength35mm)
+        // 559 — the denoise marker lives in the file name, and this is the only decode entry point
+        // that sees the URL. Passing it here is what pulls a denoised product's automatic decode
+        // back to the classic family; an explicit `decoderVersion` still bypasses the resolver below.
+        let denoised = DecoderVersionPreference.isDenoisedProduct(name: url.lastPathComponent)
+        let autoVersion = DecoderVersionPreference.candidates(
+            policy: .auto, preference: options.decoderVersionPreference,
+            iso: exif.iso, cropFactor: sensorCrop, stored: nil, resolved: nil,
+            denoised: denoised, in: offered).first
+
+        // A bare `DecodeOptions(decoderVersion:)` is a caller's **exact** request (photonsctl
+        // `--version`, the detail probe, a test): it must be assigned verbatim and report the D2′
+        // fallback, exactly as before 555. A document's request travels with its policy/stored/
+        // resolved fields and goes through the resolver.
+        let isExactRequest = options.decoderStoredVersion == nil
+            && options.decoderResolvedVersion == nil
+            && options.decoderVersion != nil
+        var resolution = DecoderVersionPreference.Resolution(
+            available: offered, selected: options.decoderVersion, readBacks: [], notes: [])
         var resolvedRequest = options.decoderVersion
-        if !measurement, options.decoderVersion == nil {
-            let exif = Self.exifFacts(from: filter)
-            resolvedRequest = DecoderAutoVersion.requestedVersion(
-                explicit: nil,
-                iso: exif.iso,
-                focalLength: exif.focalLength,
-                focalLength35mm: exif.focalLength35mm,
-                offered: offered)
+        if !measurement, !isExactRequest {
+            resolution = DecoderVersionPreference.resolve(
+                policy: options.decoderVersionPolicy,
+                preference: options.decoderVersionPreference,
+                iso: exif.iso, cropFactor: sensorCrop,
+                stored: options.decoderStoredVersion,
+                resolved: options.decoderResolvedVersion,
+                denoised: denoised,
+                in: offered) { candidate in
+                    guard DecoderCapabilities.knownVersions.contains(candidate) else { return nil }
+                    filter.decoderVersion = CIRAWDecoderVersion(rawValue: candidate)
+                    return Self.versionString(filter.decoderVersion)
+                }
+            resolvedRequest = resolution.selected
         }
 
         // ── 前置 ① D2′: v8 default + read-back assert ────────────────────────────────────────
         // Assign, then read back. A body that does not whitelist the request keeps the old value
         // (measurably: v9 on an SL3 stays v8), so the read-back — not the assignment — is the
-        // truth. On a mismatch we pin the D2′ default and report `effectiveVersion`.
+        // truth. The resolver has already assigned its candidates; this branch covers the exact
+        // caller request and the measurement decode, and verifies the resolver's answer too.
         var effective = filterDefault
         if let wanted = resolvedRequest {
             guard DecoderCapabilities.knownVersions.contains(wanted) else {
                 throw DecodeError.unsupportedVersion(requested: wanted, available: offered)
             }
-            // The document holds one item of this file's own `supportedDecoderVersions`, assigned
-            // verbatim. A value this file does not offer (a document written on another body, or a bare
-            // `9` where only `9.dng` exists) is **not** rewritten into something that works: it is
-            // assigned, it reads back as whatever the filter kept, and both the inspector and
-            // `DecoderCapabilities.downgraded` report that fallback.
-            filter.decoderVersion = CIRAWDecoderVersion(rawValue: wanted)
+            if isExactRequest || measurement
+                || filter.decoderVersion.rawValue != wanted {
+                // The exact-request / measurement / thumbnail pin path keeps the pre-555 rule: assign
+                // verbatim, read back, and pin the D2′ default on a refusal. A resolver answer was
+                // already read back while it was chosen; re-assigning it is a no-op.
+                filter.decoderVersion = CIRAWDecoderVersion(rawValue: wanted)
+            }
             effective = Self.versionString(filter.decoderVersion)
             if effective != wanted {
                 // Downgrade explicitly, then re-read: reporting the *requested* version here is
@@ -944,6 +1003,12 @@ public final class RAWDecoder {
                     rawValue: DecoderCapabilities.preferredDefault(offered: offered, filterDefault: filterDefault))
                 effective = Self.versionString(filter.decoderVersion)
             }
+        } else if !measurement, !resolution.readBacks.isEmpty {
+            // Every candidate was silently rewritten: the old contract is the D2′ default, not
+            // whatever the last rejected assignment left behind.
+            filter.decoderVersion = CIRAWDecoderVersion(
+                rawValue: DecoderCapabilities.preferredDefault(offered: offered, filterDefault: filterDefault))
+            effective = Self.versionString(filter.decoderVersion)
         }
 
         // ── 前置 ② explicit linear ──────────────────────────────────────────────────────────
@@ -989,7 +1054,7 @@ public final class RAWDecoder {
         let capabilities = DecoderCapabilities(requestedVersion: resolvedRequest,
                                                effectiveVersion: effective,
                                                defaultVersion: filterDefault,
-                                               supportedVersions: offered,
+                                               supportedVersions: offered, autoVersion: autoVersion,
                                                detailAxes: detailAxes,
                                                asShotTemperature: asShot.temperature,
                                                asShotTint: asShot.tint)
@@ -1021,7 +1086,18 @@ public final class RAWDecoder {
                                                  axes: axes)
         }
 
-        guard let output = filter.outputImage else { throw DecodeError.renderFailed }
+        guard let output = filter.outputImage else {
+            // Some files advertise v9 and accept the assignment, then return no image.
+            // An automatic preference can still render the photograph with the classic decoder.
+            if !measurement, !isExactRequest, options.decoderVersionPolicy == .auto,
+               options.decoderStoredVersion == nil, options.decoderVersionPreference != .preferV8,
+               effective.hasPrefix("9"), offered.contains(where: { $0 == "8" || $0 == "8.dng" }) {
+                var fallback = options
+                fallback.decoderVersionPreference = .preferV8
+                return try decodeDetailed(url, options: fallback, measurement: false)
+            }
+            throw DecodeError.renderFailed
+        }
         ph.prepare = (CACurrentMediaTime() - cursor) * 1000
         cursor = CACurrentMediaTime()
         let extent = output.extent.integral

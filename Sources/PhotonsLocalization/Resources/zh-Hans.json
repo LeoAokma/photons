@@ -1,4 +1,10 @@
 {
+  "decoder.title": "解码",
+  "decoder.preference": "解码偏好",
+  "decoder.policy": "解码版本策略",
+  "decoder.prefer9": "优先 v9",
+  "decoder.prefer8": "优先 v8",
+  "decoder.cost": "解码版本 9 使用机器学习降噪算法，处理时长慢 5–10 倍",
   "wb.customSelection": "自定义 · {0}",
   "loupe.before": "修改前",
   "adjust.resetGuides": "清除引导线与透视",

@@ -1,4 +1,10 @@
 {
+  "decoder.title": "Decoding",
+  "decoder.preference": "Decoder preference",
+  "decoder.policy": "Decoder version policy",
+  "decoder.prefer9": "Prefer v9",
+  "decoder.prefer8": "Prefer v8",
+  "decoder.cost": "Decoder v9 uses machine-learning noise reduction. Processing can take 5–10 times longer.",
   "wb.customSelection": "Custom · {0}",
   "loupe.before": "Before",
   "adjust.resetGuides": "Reset guides and perspective",

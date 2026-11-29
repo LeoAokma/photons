@@ -259,6 +259,7 @@ struct MobileSettingsView: View {
     @ObservedObject var model: MobileWorkspaceModel
     @AppStorage("photons.mobile.skipDuplicates") private var skipDuplicates = true
     @AppStorage("photons.historyDepth") private var historyDepth = 20
+    @State private var decoderPreference = DecoderVersionPreference.setting
     @AppStorage("photons.language") private var language = "system"
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
@@ -279,6 +280,14 @@ struct MobileSettingsView: View {
                 Picker(L10n.tr("settings.historyDepth"), selection: $historyDepth) { ForEach([10,20,50,100], id: \.self) { Text("\($0)").tag($0) } }
                 Text(L10n.tr("ipad.44b0de3df4ee")).font(.caption).foregroundStyle(.secondary)
                 Toggle(L10n.tr("ipad.cfdca5c797a2"), isOn: Binding(get: { model.hdr }, set: { if $0 != model.hdr { model.toggleHDR() } }))
+                Picker(L10n.tr("decoder.preference"), selection: Binding(get: { decoderPreference }, set: {
+                    decoderPreference = $0
+                    DecoderVersionPreference.setSetting($0)
+                    model.render()
+                    model.warmThumbnails(refreshExisting: true)
+                })) {
+                    ForEach(DecoderVersionPreference.Preference.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.accessibilityIdentifier("settings.decoderPreference")
                 LabeledContent(L10n.tr("ipad.renderingBackend"), value: "Metal GPU")
             }
             Section(L10n.tr("ipad.78f0c369e5d9")) { Text(L10n.tr("ipad.51e00fe1586d")) }

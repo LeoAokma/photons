@@ -158,6 +158,21 @@ struct MobileInspector: View {
     }
     private func rawDetail(_ raw: MobileRAWControls) -> some View {
         Section(L10n.tr("adjust.rawDetail")) {
+            if let versions = raw.decoderVersions, !versions.isEmpty {
+                let title = L10n.tr("1f2ad22d94bc")
+                Picker(title, selection: Binding(get: { model.edit.decoderVersion ?? "" }, set: { spelling in
+                    model.mutate(title) { edit in
+                        edit.decoderVersion = spelling.isEmpty ? nil : spelling
+                        edit.decoderVersionPolicy = DecoderVersionPolicy.pinning(spelling) ?? .auto
+                        edit.resolvedDecoderVersion = nil
+                        edit.detailSettings = .identity
+                    }
+                })) {
+                    let automatic = L10n.tr("7eb336e42cb5")
+                    Text(model.edit.decoderVersion == nil ? [automatic, raw.effectiveVersion].compactMap { $0 }.joined(separator: " · ") : automatic).tag("")
+                    ForEach(versions, id: \.self) { Text($0).tag($0) }
+                }.accessibilityIdentifier("raw-decoder-version")
+            }
             ForEach(DetailAxis.panelOrder, id: \.self) { axis in
                 MobileSlider(title: axis.title, value: Binding(get: {
                     model.edit.detailSettings.position(axis, in: raw.baseline)

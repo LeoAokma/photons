@@ -25,6 +25,8 @@ struct MobileRAWControls: Codable, Equatable, Sendable {
     let axes: DetailAxes
     let baseline: DetailBaseline
     let asShot: WhiteBalance
+    var decoderVersions: [String]? = nil
+    var effectiveVersion: String? = nil
 }
 struct MobileFrame: @unchecked Sendable {
     var image: CGImage
@@ -187,7 +189,8 @@ actor MobileEngine {
         // Persisted display pixels must follow shared decoder and render algorithm upgrades,
         // even when the source file and the user's edit values are unchanged.
         let generation = "\(DecodeRecipe.current):\(StageAlgorithmVersion.graphVersion)" + edit.effects.postDenoiseKeyString
-        return SHA256.hash(data: Data("ipad-v5-pair:\(generation):\(photo.id):\(source):\(edge):".utf8) + data)
+        let decoderPolicy = edit.decoderCachePreference
+        return SHA256.hash(data: Data("ipad-v6-pair:\(DecodeRecipe.current):\(decoderPolicy):\(generation):\(photo.id):\(source):\(edge):".utf8) + data)
             .map { String(format: "%02x", $0) }.joined()
     }
     func frame(_ photo: MobilePhoto, edit: EditModel, hdr: Bool, edge: Int = 1600) throws -> MobileFrame {
@@ -245,7 +248,7 @@ actor MobileEngine {
         sourceSizes[url] = size
         let scale = edge > 0 ? min(1, Float(edge) / Float(max(size.width, size.height))) : 1
         let inputs = edit.decodeInputs
-        let key = signature + inputs.key + ":\(scale)"
+        let key = signature + inputs.key + edit.decoderCachePreference + ":\(scale)"
         if graphKey == key, let graph { return graph }
         graph = nil
         graphRAWControls = nil
@@ -253,8 +256,11 @@ actor MobileEngine {
         let input: RenderInput
         if ImageSourceDecoder.isRAW(url) {
             let result = try RAWDecoder().decodeDetailed(url, options: .init(decoderVersion: inputs.decoderVersion,
+                decoderVersionPolicy: inputs.decoderVersionPolicy, decoderStoredVersion: inputs.decoderStoredVersion,
+                decoderResolvedVersion: inputs.decoderResolvedVersion, decoderVersionPreference: DecoderVersionPreference.setting,
                 scale: scale, whiteBalance: inputs.whiteBalance, detail: inputs.detail))
-            graphRAWControls = MobileRAWControls(axes: result.capabilities.detailAxes, baseline: result.detailBaseline, asShot: result.asShotWhiteBalance)
+            graphRAWControls = MobileRAWControls(axes: result.capabilities.detailAxes, baseline: result.detailBaseline, asShot: result.asShotWhiteBalance,
+                decoderVersions: result.capabilities.supportedVersions, effectiveVersion: result.capabilities.effectiveVersion)
             image = result.image
             input = RenderInput(image: image, identity: key, sourceURL: url, lensProfile: result.lensProfile,
                                 whiteBalance: inputs.whiteBalance, asShotPair: result.asShotWhiteBalance)
@@ -308,7 +314,7 @@ actor MobileEngine {
         guard let device = MTLCreateSystemDefaultDevice() else { throw RenderError.noMetalDevice }
         let size = try ImageSourceDecoder.size(at: photo.url)
         let output = CropGeometry(geometry: edit.geometry,source: size).canvas
-        let sourceKey = try sourceSignature(photo.url) + edit.decodeInputs.key + ":"
+        let sourceKey = try sourceSignature(photo.url) + edit.decodeInputs.key + edit.decoderCachePreference + ":"
         // The source array/texture are already resident when panning the same decode.
         let reusableBytes = graph != nil && graphKey.hasPrefix(sourceKey)
             ? Double(graphSize.width) * Double(graphSize.height) * 16 : 0
