@@ -11,6 +11,7 @@ public enum LinearDNGWriter {
     public static func write(image: CIImage, context: CIContext, to url: URL,
                              manifest: Data? = nil, primaries: OutputPrimaries = .rec2020,
                              cancellation: PanoramaCancellation = .init(),
+                             didWriteTiles: (Int, Int) -> Void = { _, _ in },
                              progress: PanoramaEngine.Progress = { _ in }) throws {
         // Linear DNG has RGB samples and no alpha. Never encode premultiplied RGB: partial
         // coverage at resampled joins would become permanent dark lines in the RAW samples.
@@ -141,6 +142,11 @@ public enum LinearDNGWriter {
             guard position+UInt64(blob.count)<UInt64(UInt32.max) else { throw PanoramaFailure(L10n.tr("45b5f91bb4eb")) }
             offsets[ty*nx+tx] = UInt32(position); sizes[ty*nx+tx] = UInt32(blob.count)
             try file.write(contentsOf:Data(blob))
+            let written = ty * nx + tx + 1
+            // Bound UI/IPC traffic on very large panoramas; always publish the last tile.
+            if written % max(1, nx * ny / 150) == 0 || written == nx * ny {
+                didWriteTiles(written, nx * ny)
+            }
         }}
         try file.seek(toOffset:0); try file.write(contentsOf:header()); try file.synchronize()
     }

@@ -32,18 +32,9 @@ public struct PanoramaJob: Codable {
             if url.startAccessingSecurityScopedResource() {access.append(url)}
         }
         let plan=try snapshot.plan(),engine=PanoramaEngine()
-        let report:PanoramaEngine.Progress = {message in
-            var fraction:Double?
-            if let re=try? NSRegularExpression(pattern:"([0-9]+)/([0-9]+)"),
-               let m=re.firstMatch(in:message,range:NSRange(message.startIndex...,in:message)),
-               let a=Range(m.range(at:1),in:message),let b=Range(m.range(at:2),in:message),
-               let n=Double(message[a]),let total=Double(message[b]),total>0 {
-                fraction=message.contains("DNG") ? 0.5+0.46*n/total : 0.05+0.4*(n-1)/total
-            }
-            progress(message,fraction)
-        }
-        progress(L10n.tr("21ce6456ecdb"),0.03)
-        let scene=try engine.renderComposite(plan,progress:report)
+        let work = PanoramaExportProgress(report: progress)
+        progress(L10n.tr("21ce6456ecdb"), 0)
+        let scene = try engine.renderComposite(plan, didDecode: work.decoded)
         var item=ExportItem(id:"panorama",name:PanoramaManifest.defaultName(snapshot.sourceURLs),cameraKey:plan.sources.first?.camera)
         item.panoramaMetadata=try manifest.encoded()
         let root = Self.outputRoot(for: snapshot.sourceURLs, destination: preset.destination, chosenDirectory: outputDirectory)
@@ -64,7 +55,7 @@ public struct PanoramaJob: Codable {
             let resized=scene.transformed(by:CGAffineTransform(scaleX:scale,y:scale))
             let context=CIContext(options:[.workingColorSpace:PanoramaEngine.linearSpace,.cacheIntermediates:false])
             defer {context.clearCaches()}
-            try LinearDNGWriter.write(image:resized,context:context,to:temporary,manifest:item.panoramaMetadata,primaries:preset.colorSpace,progress:report)
+            try LinearDNGWriter.write(image:resized,context:context,to:temporary,manifest:item.panoramaMetadata,primaries:preset.colorSpace,didWriteTiles:work.wroteTiles)
         } else {
         var stagedPreset=preset
         stagedPreset.destination = .chosenFolder;stagedPreset.subfolder="";stagedPreset.nameTemplate="{name}";stagedPreset.conflict = .overwrite
@@ -103,6 +94,20 @@ public struct PanoramaJob: Codable {
     }
 }
 
+/// Fractions describe completed units within each export phase, including slow RAW frames.
+public struct PanoramaExportProgress {
+    private let report: (String, Double?) -> Void
+    public init(report: @escaping (String, Double?) -> Void) { self.report = report }
+
+    public func decoded(_ count: Int, _ total: Int) {
+        report(L10n.tr("dcc5db9b7e00", String(count), String(total)), 0.45 * Double(count) / Double(total))
+    }
+
+    public func wroteTiles(_ count: Int, _ total: Int) {
+        report(L10n.tr("726b933bf36a", String(count), String(total)), 0.45 + 0.49 * Double(count) / Double(total))
+    }
+}
+
 public enum PanoramaPixelRenderer {
     public static func render(scene:CIImage,preset:ExportPreset,progress:(String,Double?)->Void = {_,_ in}) throws->DisplayImage {
         let content=ImageSize(width:Int(scene.extent.width),height:Int(scene.extent.height))
@@ -124,7 +129,7 @@ public enum PanoramaPixelRenderer {
             }
         }
         let linear=LinearPixels(width:size.width,height:size.height,rgba:pixels,primaries:preset.colorSpace)
-        progress(L10n.tr("81d95bbdad66"),nil)
+        progress(L10n.tr("81d95bbdad66"),0.75)
         return linear.displaySDR(bitDepth:preset.effectiveBitDepth,toneMap:preset.isHDR ? .global:(preset.sdrToneMapping == .standard ? .standard:(preset.appliesSDRToneMap ? .global:nil)))
     }
 }

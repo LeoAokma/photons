@@ -88,13 +88,20 @@ final class BackgroundTasks:ObservableObject {
                 try process.run()
                 DispatchQueue.main.async {task.process=process;if token.isCancelled {process.terminate()}}
                 var pending=Data(),last:PanoramaWorkerEvent?
-                while let bytes=try pipe.fileHandleForReading.read(upToCount:8192),!bytes.isEmpty {
+                while true {
+                    // availableData returns as soon as the worker writes, even for short JSON lines.
+                    let bytes = pipe.fileHandleForReading.availableData
+                    if bytes.isEmpty { break }
                     pending.append(bytes)
                     while let end=pending.firstIndex(of:10) {
                         let line=pending.prefix(upTo:end);pending.removeSubrange(...end)
                         guard let event=try? JSONDecoder().decode(PanoramaWorkerEvent.self,from:line) else {continue}
                         last=event
-                        DispatchQueue.main.async {task.message=event.message;task.fraction=event.fraction;self.changed()}
+                        DispatchQueue.main.async {
+                            task.message = event.message
+                            if let fraction = event.fraction, !event.finished { task.fraction = fraction }
+                            self.changed()
+                        }
                     }
                 }
                 process.waitUntilExit()
@@ -105,7 +112,7 @@ final class BackgroundTasks:ObservableObject {
                 DispatchQueue.main.async {
                     task.process=nil;task.output=last?.result
                     if let url=last?.result {
-                        task.message=L10n.tr("9d399493510f");task.fraction=nil;self.changed()
+                        task.message=L10n.tr("9d399493510f");task.fraction=0.95;self.changed()
                         completion(url) {error in
                             task.message=error.map {L10n.tr("88f90bbd656e" , String(describing: ($0)))} ?? L10n.tr("36202891817c")
                             task.state=error == nil ? .finished:.failed;task.fraction=1;self.changed()

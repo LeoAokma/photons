@@ -271,6 +271,7 @@ public final class PanoramaEngine {
     /// The UI adapts these linear pixels to PhotonsExport; this module has no Core/UI dependency.
     public func renderComposite(_ plan: PanoramaPlan, cancellation: PanoramaCancellation = .init(),
                                 outputLongEdge: Int? = nil,
+                                didDecode: (Int, Int) -> Void = { _, _ in },
                                 progress: Progress = { _ in }) throws -> CIImage {
         guard plan.isRegistered else {throw PanoramaFailure(L10n.tr("57119ed82d7a"))}
         guard plan.tone.isValid else { throw PanoramaFailure("Invalid panorama brightness settings.") }
@@ -296,6 +297,7 @@ public final class PanoramaEngine {
                     images.append(materialize(applyGain(image,gain:lcc.gainImages[i],scale:scale)))
                 }
             } else {images.append(try materialize(decoded(source,scale:scale,whiteBalance:plan.whiteBalance)))}
+            didDecode(i + 1, plan.sources.count)
         }
         try cancellation.check()
         return composite(plan,images:images,imageScale:scale,outputScale:scale)

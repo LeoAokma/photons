@@ -36,6 +36,8 @@ import PhotonsPanorama
         let stage=folder.appendingPathComponent(".photons-job-\(task.id.uuidString)")
         for _ in 0..<200 where !FileManager.default.fileExists(atPath:stage.appendingPathComponent("partial.heic").path) {try await Task.sleep(nanoseconds:25_000_000)}
         XCTAssertTrue(FileManager.default.fileExists(atPath:stage.path))
+        for _ in 0..<100 where task.fraction != 0.5 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(task.fraction, 0.5, "A short progress event must reach the UI while the worker is still running")
         task.cancel()
         for _ in 0..<200 where task.active {try await Task.sleep(nanoseconds:25_000_000)}
         XCTAssertEqual(task.state,.cancelled)

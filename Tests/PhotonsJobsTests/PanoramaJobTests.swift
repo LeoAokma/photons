@@ -87,7 +87,13 @@ final class PanoramaJobTests:XCTestCase {
         let rendered=try PanoramaPixelRenderer.render(scene:composite,preset:ExportPreset(colorSpace:.sRGB))
         XCTAssertGreaterThan(Float(try XCTUnwrap(rendered.linear).rgba[0]),2,"Reimporting a linear DNG must preserve HDR headroom")
         let snapshot=try PanoramaSnapshot(plan:plan),manifest=PanoramaManifest(plan:plan)
-        let executable=URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent(".build/debug/photons-panorama-worker")
+        #if DEBUG
+        let configuration = "debug"
+        #else
+        let configuration = "release"
+        #endif
+        let executable = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/\(configuration)/photons-panorama-worker")
         guard FileManager.default.isExecutableFile(atPath:executable.path) else {throw XCTSkip("Build worker before integration test")}
         // A competing exporter claims the final name after this job reserved it.
         var racePreset=ExportPreset(format:.heic,colorSpace:.sRGB,hdr:HDRExport(enabled:false),nameTemplate:"{name}")
@@ -111,6 +117,10 @@ final class PanoramaJobTests:XCTestCase {
             try process.run();let stdout=pipe.fileHandleForReading.readDataToEndOfFile();process.waitUntilExit()
             XCTAssertEqual(process.terminationStatus,0,String(decoding:stdout,as:UTF8.self))
             let events=stdout.split(separator:10).compactMap {try? JSONDecoder().decode(PanoramaWorkerEvent.self,from:Data($0))}
+            let fractions = events.compactMap(\.fraction)
+            XCTAssertEqual(fractions, fractions.sorted())
+            XCTAssertTrue(fractions.contains { $0 > 0 && $0 < 1 })
+            if dng { XCTAssertTrue(fractions.contains { $0 > 0.45 && $0 < 0.94 }) }
             let output=try XCTUnwrap(events.last?.result,String(decoding:stdout,as:UTF8.self))
             XCTAssertEqual(output.deletingLastPathComponent().lastPathComponent,preset.subfolder)
             XCTAssertEqual(output.deletingPathExtension().lastPathComponent,"B001_pano")

@@ -353,7 +353,14 @@ final class MobileWorkspaceModel: ObservableObject {
         }
     }
     private var report: @Sendable (String, Double?) -> Void {
-        { [weak self] text,fraction in Task { @MainActor in self?.status = text; self?.progress = fraction } }
+        let operation = cancellation
+        return { [weak self] text, fraction in
+            DispatchQueue.main.async {
+                guard let self, self.busy, self.cancellation === operation, (try? operation.check()) != nil else { return }
+                self.status = text
+                self.progress = fraction
+            }
+        }
     }
     private func run(_ title: String, onFailure: ((String) -> Void)? = nil, work: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
