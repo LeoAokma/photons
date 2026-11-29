@@ -74,3 +74,7 @@ Mac Release 直接运行 PostDenoise566Tests 10/10、DetailDenoiseTests 6/6、De
 合入 57681da7（#545）的顺逆时针透视轴符号修正，变换草稿、文档和绘制的引导线随镜像／旋转一起更新。共用 PhotonsCore 的重映射，桌面保留原有草稿和撤销入口。使用本次 Release 的对象运行 GeometryRemap489Tests 9/9、GeometryOrder545Tests 8/8，覆盖可见四角、裁切、蒙版、翻转和菜单入口。单轴剪切在四分之一转后无法用同一个单轴参数精确表示，仍沿用模型既有约定。独立于引导线复位，回退只影响随后执行的重映射。
 
 后续桌面行为按 UP-COMPARE（对比分屏保留几何）、UP-ORIGINAL（原图状态提示）、UP-WB-MENU（手动白平衡选择）分别验收。
+
+## UP-COMPARE
+
+移植 746e44cb（#546）。桌面前后分屏的两侧使用同一裁切、旋转和透视坐标，左／上侧清零显影参数，单独显示原图仍可查看完整解码画面。涉及 LoupeController、BeforeAfter、RenderGraph；与 UP-GEOMETRY 可独立回退。以仓库 hdr-bracket-b.dng 与合成图运行 Release 的 BeforeAfterTests、BeforeAfterUITests、CompareOriginalKeepsGeometry546Tests，17/17。旧测试的十个固定画布像素有四个落在两侧相同的留白；现从实际图片内部取十个位置，保留原来的差异数量阈值，并校验两种分屏方向。

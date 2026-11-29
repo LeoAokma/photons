@@ -150,7 +150,10 @@ final class BeforeAfterUITests: XCTestCase {
         let doc = editedDocument()
 
         let edited = try frame(loupe, url, doc)
-        let original = try frame(loupe, url, doc, mode: .original)
+        // 546 — 对比's original side is the document with its **parameters cleared and its geometry
+        // kept**, not `\`'s whole decode. The two spellings are different pictures on this document
+        // (it has a crop and a 6° turn), so the reference frame has to be the cleared one.
+        let original = try frame(loupe, url, doc.disregardingParameters)
 
         loupe.setCompare(true)
         let split = try XCTUnwrap(loupe.compareSplit)
@@ -169,9 +172,12 @@ final class BeforeAfterUITests: XCTestCase {
         print("LOUPE compare divider column \(divider) of \(canvas.width) (line \(CompareSplit.lineWidth) px)")
         XCTAssertEqual(canvas, Self.viewport)
 
-        // Ten samples, five on each side and none on the painted line.
-        let points = [(40, 60), (180, 300), (360, 120), (520, 700), (620, 400),
-                      (660, 90), (780, 640), (940, 260), (1100, 520), (1250, 770)]
+        // Sample the shared picture interior. The letterbox is identical on both sides.
+        let photo = composed.photoRect
+        let points = (0..<10).map { i in
+            (photo.x + photo.width * (2 * i + 1) / 20,
+             photo.y + photo.height * (3 + i % 5) / 10)
+        }
         var differing = 0
         for (i, p) in points.enumerated() {
             let side = split.side(x: p.0, y: p.1, canvas: canvas)
@@ -183,7 +189,7 @@ final class BeforeAfterUITests: XCTestCase {
             print("  #\(i + 1) (\(p.0),\(p.1)) side=\(side.rawValue) composite=\(fromComposite.map { String(format: "%.4f", $0) })")
             switch side {
             case .original:
-                XCTAssertEqual(fromComposite, fromOriginal, "#\(i + 1) must be the decode")
+                XCTAssertEqual(fromComposite, fromOriginal, "#\(i + 1) must be the parameters-cleared frame")
             case .edited:
                 XCTAssertEqual(fromComposite, fromEdited, "#\(i + 1) must be the edited frame")
             case .divider:
@@ -228,7 +234,7 @@ final class BeforeAfterUITests: XCTestCase {
         XCTAssertEqual(horizontal.side(x: above.x, y: above.y, canvas: canvas), .original)
         XCTAssertEqual(codes(horizontalFrame.texture, x: above.x, y: above.y),
                        codes(original.texture, x: above.x, y: above.y),
-                       "上下分屏的上半边 is the decode")
+                       "上下分屏的上半边 is the parameters-cleared frame")
         print("LOUPE horizontal split at 30 %: divider row \(horizontal.dividerPixel(canvas: canvas))")
     }
 
