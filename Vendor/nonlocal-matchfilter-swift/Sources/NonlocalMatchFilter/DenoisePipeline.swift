@@ -36,6 +36,70 @@ public struct DenoiseRequest {
     /// `NLMFStrength` — the same value cannot suit ISO 800 and ISO 3200. The
     /// report says which value was used.
     public var strength: Double?
+    /// How much of the blend weight to give up at the top of the tonal range.
+    ///
+    /// `strength` is one number per frame, which is as far as a frame-level
+    /// noise comparison can justify — but the detail the network takes away is
+    /// not spread evenly over the frame: it concentrates where the signal is
+    /// strong. `strengthTaper = q > 0` scales the blend by
+    /// `1 − q·smoothstep(0.18, 0.60, x)`, so shadows keep the whole `strength`
+    /// and highlights keep `strength·(1 − q)`.
+    ///
+    /// The smoothstep is pinned to exactly 0 below its lower knee, so a pixel at
+    /// or under 18 % brightness is blended with the unaltered `strength` —
+    /// bit for bit, not approximately. `0` (the default) is the historical
+    /// behaviour.
+    public var strengthTaper: Double
+    /// Where `strengthTaper` starts and finishes, in normalised linear RAW
+    /// brightness. Below `taperLow` the blend weight is untouched (bit for bit);
+    /// above `taperHigh` it is `strength·(1 − strengthTaper)`.
+    ///
+    /// Both are linear scene values, which is *not* what the eye calls "bright":
+    /// a tone curve lifts the shadows 2–4×, so 0.18 here reads as ~0.46 on
+    /// screen. A dark frame (a museum interior, say) can put its gold highlights
+    /// below 0.18 and then the taper never acts — measure the frame's own
+    /// histogram before choosing these.
+    public var taperLow: Double
+    public var taperHigh: Double
+    /// The mirror of `strengthTaper` at the bottom of the range: how much blend
+    /// weight to give up where the signal is at the floor.
+    ///
+    /// A pixel whose value is comparable to its own noise (x ≈ σ(x)) carries no
+    /// detail the network can separate from grain — but the network still
+    /// flattens it, and since it *is* the picture there, the result is mush.
+    /// `shadowTaper = q` scales the blend by
+    /// `1 − q·(1 − smoothstep(shadowLow, shadowHigh, x))`: at or below
+    /// `shadowLow` it keeps `strength·(1 − q)`, and at or above `shadowHigh` the
+    /// weight is the unmodified `strength` — bit for bit.
+    ///
+    /// Measured on L1030479 (a 13-stop-underexposed church interior, 79 % of its
+    /// area at x ≈ 0.0007): keeping 26 % of the block high-frequency content at
+    /// full strength, 61 % with the blend at 0.40 and the same σ. Halving σ
+    /// instead bought 28 %, which is why this is a weight knob and not a noise
+    /// knob.
+    public var shadowTaper: Double
+    public var shadowLow: Double
+    public var shadowHigh: Double
+    /// Coherence gate on the residual's finest band — see `DetailGate`.
+    ///
+    /// `detailGate` is `wMax`: the maximum fraction of the fine band the network
+    /// is allowed to remove. `0` disables it and reproduces the historical blend
+    /// exactly. `detailKneeLow/High` are the smoothstep knees on the coherence
+    /// envelope normalised by the frame's own per-brightness grain floor (the
+    /// white wall sits at about 1.0), `detailSigma` is the Gaussian sigma in
+    /// **plane** pixels, and `detailBox` is the coherence box **half-width** in
+    /// plane pixels (window = 2·box+1). The default is
+    /// 0.35 / 1.00–1.40 / 1.5 px / 16 px, measured on L1040080: a mild gate that
+    /// lifts the fine band without becoming a visible patch.
+    public var detailGate: Double
+    public var detailKneeLow: Double
+    public var detailKneeHigh: Double
+    public var detailSigma: Double
+    public var detailBox: Int
+    /// `--dump-gate <prefix>`: write the per-pixel gate weight as
+    /// `<prefix>.f32` (mosaic size, row-major) plus a `width height` sidecar.
+    /// `nil` disables the dump.
+    public var detailGateDump: URL?
     /// Unreliable border to discard from each tile, in **plane** pixels.
     ///
     /// The network's edge pixels disagree with a differently-anchored grid
@@ -60,6 +124,13 @@ public struct DenoiseRequest {
 
     public init(input: URL, output: URL, mlpackage: String,
                 a: [Double], b: [Double], strength: Double? = nil,
+                strengthTaper: Double = 0,
+                taperLow: Double = 0.18, taperHigh: Double = 0.60,
+                shadowTaper: Double = 0, shadowLow: Double = 0.002, shadowHigh: Double = 0.02,
+                detailGate: Double = 0.35,
+                detailKneeLow: Double = 1.00, detailKneeHigh: Double = 1.40,
+                detailSigma: Double = 1.5, detailBox: Int = 16,
+                detailGateDump: URL? = nil,
                 crop: Int = 0, estimateNoise: Bool = false,
                 checkerboardNoise: Bool = false, dualRaw: Bool = false) {
         self.input = input
@@ -68,6 +139,18 @@ public struct DenoiseRequest {
         self.a = a
         self.b = b
         self.strength = strength
+        self.strengthTaper = strengthTaper
+        self.taperLow = taperLow
+        self.taperHigh = taperHigh
+        self.shadowTaper = shadowTaper
+        self.shadowLow = shadowLow
+        self.shadowHigh = shadowHigh
+        self.detailGate = detailGate
+        self.detailKneeLow = detailKneeLow
+        self.detailKneeHigh = detailKneeHigh
+        self.detailSigma = detailSigma
+        self.detailBox = detailBox
+        self.detailGateDump = detailGateDump
         self.crop = crop
         self.estimateNoise = estimateNoise
         self.checkerboardNoise = checkerboardNoise
@@ -91,8 +174,16 @@ public struct DenoiseReport: Sendable {
     public let outputBytes: Int
     /// Strength actually applied: the caller's, or the value `NLMFStrength` chose.
     public let strength: Double
+    /// Blend weight at the highlight end of the taper (`strength·(1 − q)`);
+    /// equal to `strength` when `strengthTaper` is 0.
+    public let strengthHighlight: Double
+    /// Blend weight at the floor (`strength·(1 − q)` of `shadowTaper`); equal to
+    /// `strength` when `shadowTaper` is 0.
+    public let strengthShadow: Double
     /// Green-plane σ at 5 % brightness that the strength was derived from.
     public let sigma: Double
+    /// Mean `DetailGate` weight over the frame; 0 when the gate is off.
+    public let detailMeanWeight: Double
     public let writerTiles: Int
     /// True when the output carries both the original (IFD0) and the denoised
     /// (SubIFD) mosaic.
@@ -191,6 +282,18 @@ public enum DenoisePipeline {
         let strength = request.strength ?? NLMFStrength.strength(forSigma: sigma)
         progress?(String(format: "strength %.2f (σ(0.05)=%.5f%@)", strength, sigma,
                          request.strength == nil ? ", derived from the frame" : ""))
+        let strengthHighlight = strength * (1 - max(0, request.strengthTaper))
+        let strengthShadow = strength * (1 - max(0, request.shadowTaper))
+        if request.strengthTaper > 0 {
+            progress?(String(format: "  blend tapers %.2f → %.2f over raw %.2f–%.2f (q=%.2f)",
+                             strength, strengthHighlight, request.taperLow, request.taperHigh,
+                             request.strengthTaper))
+        }
+        if request.shadowTaper > 0 {
+            progress?(String(format: "  blend holds back to %.2f below raw %.3f, full again at %.3f (q=%.2f)",
+                             strengthShadow, request.shadowLow, request.shadowHigh,
+                             request.shadowTaper))
+        }
 
         // 4. denoise, tile by tile
         let den: CoreMLDenoiser
@@ -343,17 +446,139 @@ public enum DenoisePipeline {
         // sample back toward the *input* mosaic (`i + s·(d − i)`). The blend has
         // to read the input, not the destination buffer, or a partial strength
         // drags the frame toward black.
-        var out = [Float](repeating: 0, count: width * height)
+        var out = [Float](repeating: 0, count: n)
         out.withUnsafeMutableBufferPointer { outPtr in
             mosaic.withUnsafeBufferPointer { mosaicPtr in
-                let s = Float(strength)
                 for i in 0..<n {
                     let w = wsum[i]
                     // No tile reached this pixel (only possible when `crop` pushes
                     // the kept windows apart): keep the source sample.
                     var d = w > 0 ? acc[i] / w : mosaicPtr[i]
                     if d < 0 { d = 0 } else if d > 1 { d = 1 }
-                    outPtr[i] = s == 1 ? d : mosaicPtr[i] + s * (d - mosaicPtr[i])
+                    outPtr[i] = d
+                }
+            }
+        }
+
+        // Per-pixel blend weight: the frame-wide `strength`, optionally reduced
+        // towards the highlights and towards the floor. The closure is shared by
+        // both the gated and the historical path so they cannot drift.
+        let sBase = Float(strength)
+        let taperQ = Float(max(0, request.strengthTaper))
+        let k0 = Float(request.taperLow)
+        let k1 = Float(max(request.taperHigh, request.taperLow + 1e-6))
+        let shadowQ = Float(max(0, request.shadowTaper))
+        let s0 = Float(request.shadowLow)
+        let s1 = Float(max(request.shadowHigh, request.shadowLow + 1e-6))
+        @inline(__always) func smoothstep(_ x: Float, _ a: Float, _ b: Float) -> Float {
+            var t = (x - a) / (b - a)
+            t = t < 0 ? 0 : (t > 1 ? 1 : t)
+            return t * t * (3 - 2 * t)
+        }
+        let strengthAt: (Float) -> Float = { inputValue in
+            var s = sBase
+            if taperQ > 0 || shadowQ > 0 {
+                var factor: Float = 1
+                if taperQ > 0 { factor *= 1 - taperQ * smoothstep(inputValue, k0, k1) }
+                if shadowQ > 0 { factor *= 1 - shadowQ * (1 - smoothstep(inputValue, s0, s1)) }
+                s = sBase * factor
+            }
+            return s
+        }
+
+        // The gate runs on one CFA plane at a time. Filtering the interleaved
+        // mosaic would mix colours into its own 2-px pattern, which reads as
+        // perfectly coherent and opens the gate everywhere; a plane also matches
+        // the packAndSigma split the network conditions on. The coherence floor
+        // is computed per plane and per brightness, so it does not need sigma.
+        let parameters = DetailGate.Parameters(gate: request.detailGate,
+                                               kneeLow: request.detailKneeLow,
+                                               kneeHigh: request.detailKneeHigh,
+                                               sigma: request.detailSigma,
+                                               box: request.detailBox)
+        var detailMeanWeight = 0.0
+        if parameters.isActive {
+            let gateStart = Date()
+            var sumWeight = 0.0
+            // Only allocate the mosaic-sized weight field when it will be
+            // written; it is 240 MB at 60 MP.
+            let dumping = request.detailGateDump != nil
+            var gateField = dumping ? [Float](repeating: 0, count: n) : []
+            for p in 0..<4 {
+                let (dy, dx) = layout.offsets[p]
+                let pw = (width - dx + 1) / 2
+                let ph = (height - dy + 1) / 2
+                guard pw > 0, ph > 0 else { continue }
+                var planeInput = [Float](repeating: 0, count: pw * ph)
+                var planeResult = [Float](repeating: 0, count: pw * ph)
+                for y in 0..<ph {
+                    let srcRow = (2 * y + dy) * width + dx
+                    let dstRow = y * pw
+                    for x in 0..<pw {
+                        let src = srcRow + 2 * x
+                        planeInput[dstRow + x] = mosaic[src]
+                        planeResult[dstRow + x] = out[src]
+                    }
+                }
+                let mean: Double
+                if dumping {
+                    let recorded = DetailGate.blendRecordingWeights(
+                        input: planeInput, denoised: &planeResult,
+                        width: pw, height: ph,
+                        strength: strengthAt,
+                        parameters: parameters)
+                    mean = recorded.meanWeight
+                    for y in 0..<ph {
+                        let dstRow = (2 * y + dy) * width + dx
+                        let srcRow = y * pw
+                        for x in 0..<pw {
+                            gateField[dstRow + 2 * x] = recorded.weights[srcRow + x]
+                        }
+                    }
+                } else {
+                    mean = DetailGate.blend(
+                        input: planeInput, denoised: &planeResult,
+                        width: pw, height: ph,
+                        strength: strengthAt,
+                        parameters: parameters)
+                }
+                for y in 0..<ph {
+                    let dstRow = (2 * y + dy) * width + dx
+                    let srcRow = y * pw
+                    for x in 0..<pw {
+                        out[dstRow + 2 * x] = planeResult[srcRow + x]
+                    }
+                }
+                sumWeight += mean * Double(pw * ph)
+            }
+            detailMeanWeight = n > 0 ? sumWeight / Double(n) : 0
+            let gateSeconds = Date().timeIntervalSince(gateStart)
+            if let dump = request.detailGateDump {
+                do {
+                    try DetailGate.writeDump(gateField, width: width,
+                                             height: height, toPrefix: dump)
+                } catch {
+                    throw PipelineError.write("\(error)")
+                }
+            }
+            progress?(String(format: "  detail gate %.2f, mean weight %.3f, %.1f s",
+                             request.detailGate, detailMeanWeight, gateSeconds))
+        } else {
+            // The rollback path is the historical loop, not an algebraic
+            // rearrangement of the gate.
+            for i in 0..<n {
+                let iValue = mosaic[i]
+                let d = out[i]
+                let s = strengthAt(iValue)
+                out[i] = s == 1 ? d : iValue + s * (d - iValue)
+            }
+            if let dump = request.detailGateDump {
+                do {
+                    try DetailGate.writeDump(
+                        [Float](repeating: 0, count: n),
+                        width: width, height: height, toPrefix: dump)
+                } catch {
+                    throw PipelineError.write("\(error)")
                 }
             }
         }
@@ -399,9 +624,84 @@ public enum DenoisePipeline {
             seconds: Date().timeIntervalSince(t0),
             outputBytes: written.byteCount,
             strength: strength,
+            strengthHighlight: strengthHighlight,
+            strengthShadow: strengthShadow,
             sigma: sigma,
+            detailMeanWeight: detailMeanWeight,
             writerTiles: written.tileCount,
             hasAlternate: written.hasAlternate,
             alternateBytes: written.alternateByteCount)
+    }
+
+    /// What a `dumpNormalisedMosaic` produced: the size, and the black/white
+    /// levels it was normalised with, so a caller never has to trust a file's
+    /// tags twice.
+    public struct MosaicDump: Sendable {
+        public let width: Int
+        public let height: Int
+        public let black: [Double]
+        public let white: Double
+        public let cfa: String
+    }
+
+    /// Debug door: the mosaic the network actually sees, before any denoising.
+    ///
+    /// This exists because a render is not evidence about the data. A developed
+    /// TIFF has been through black subtraction, a tone curve and the decoder's
+    /// own noise reduction, so "the shadows lost detail" can mean three
+    /// different things there — and the decoder's black handling is not
+    /// observable at all. Comparing two files in this domain answers the
+    /// question the render cannot: is the difference in the mosaic, or in what
+    /// happens after it.
+    ///
+    /// Layout: `width * height` little-endian `Float32`, row-major, the value
+    /// the model is fed. Sidecar `<out>.txt`:
+    /// `width height black… white cfa`.
+    @discardableResult
+    public static func dumpNormalisedMosaic(_ input: URL, to out: URL) throws -> MosaicDump {
+        let data: Data
+        let doc: SourceDNG
+        let decoded: (samples: [UInt16], width: Int, height: Int)
+        do {
+            data = try Data(contentsOf: input, options: .alwaysMapped)
+            doc = try SourceDNG(data: data)
+            decoded = try doc.readMosaic(data: data)
+        } catch let e as SourceDNG.ReadError {
+            if case .noRawSubIFD = e { throw PipelineError.notCFA(input.lastPathComponent) }
+            throw PipelineError.decode(e.description)
+        } catch {
+            throw PipelineError.decode("\(error)")
+        }
+        let width = decoded.width, height = decoded.height
+        guard width > 0, height > 0, decoded.samples.count == width * height else {
+            throw PipelineError.badMosaic("\(width)×\(height), \(decoded.samples.count) samples")
+        }
+        let norm = try DNGMetadata.normalization(of: doc)
+        let cfa = try DNGMetadata.cfa(of: doc, width: width, height: height)
+
+        var floats = [Float](repeating: 0, count: width * height)
+        for y in 0..<height {
+            let row = y * width
+            for x in 0..<width {
+                floats[row + x] = norm.normalize(decoded.samples[row + x], row: y, col: x)
+            }
+        }
+        var payload = Data(capacity: floats.count * 4)
+        floats.withUnsafeBufferPointer { buf in
+            payload.append(UnsafeRawBufferPointer(start: buf.baseAddress,
+                                                  count: buf.count * MemoryLayout<Float>.size)
+                .bindMemory(to: UInt8.self))
+        }
+        do {
+            try payload.write(to: out)
+            let sidecar = "\(width) \(height) "
+                + norm.blackByPhase.map { String(format: "%.6f", $0) }.joined(separator: " ")
+                + " " + String(format: "%.6f", norm.white) + " " + cfa.filePattern + "\n"
+            try sidecar.write(to: out.appendingPathExtension("txt"), atomically: true, encoding: .utf8)
+        } catch {
+            throw PipelineError.write("\(error)")
+        }
+        return MosaicDump(width: width, height: height,
+                          black: norm.blackByPhase, white: norm.white, cfa: cfa.filePattern)
     }
 }

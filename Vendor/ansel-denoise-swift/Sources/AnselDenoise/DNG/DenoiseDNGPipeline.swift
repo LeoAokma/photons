@@ -47,6 +47,18 @@ public struct DenoiseDNGRequest {
     /// a mismatch between the two is exactly the failure mode that produces a checkerboard.
     public var cfaOverride: String?
     public var strength: Double
+    /// Derive the blend weight from the measured curve instead of taking `strength`.
+    public var autoStrength: Bool
+    /// Per-pixel reduction of the blend towards the extremes of the tonal range.
+    public var taper: BlendTaper
+    /// 564 — fine-band coherence gate. `0` reproduces the historical blend exactly.
+    public var detailGate: Double
+    public var detailKneeLow: Double
+    public var detailKneeHigh: Double
+    public var detailSigma: Double
+    /// Measure the noise curve from the file's own mosaic.
+    public var estimateNoise: Bool
+    public var checkerboardNoise: Bool
     public var budgetBytes: Int?
     public var forceColumns: Int?
     public var forceRows: Int?
@@ -57,17 +69,42 @@ public struct DenoiseDNGRequest {
     /// How many tiles feed the writer's Huffman statistics.
     public var tableSampleTiles: Int
     public var writerGrid: DNGRawWriter.TileGrid
+    /// Debug door: write `<prefix>.i.f32` (the normalized mosaic the network saw) and
+    /// `<prefix>.d.f32` (the blended result) plus a `.json` sidecar of the noise model and blend.
+    ///
+    /// A render is not evidence about the data: a developed TIFF has been through a tone curve and
+    /// the decoder's own noise reduction, so "the shadows lost detail" can mean three things there.
+    /// Comparing two runs in this domain answers the question the render cannot.
+    public var dumpFieldPrefix: String?
+    /// Diagnostics: `--dump-gate PREFIX` writes the gate weight field as
+    /// `PREFIX.f32` (mosaic size, row-major, float32) plus `PREFIX.txt` (`width height`).
+    public var dumpGatePrefix: String?
+
+    public var detailKnee: (low: Double, high: Double) {
+        get { (detailKneeLow, detailKneeHigh) }
+        set { detailKneeLow = newValue.low; detailKneeHigh = newValue.high }
+    }
 
     public init(model: AnselDenoiseModel, metal: MetalConv?,
                 input: URL, output: URL,
                 a: [Double], b: [Double],
                 cfaOverride: String? = nil,
                 strength: Double = 0.85,
+                autoStrength: Bool = false,
+                taper: BlendTaper = .identity,
+                estimateNoise: Bool = false,
+                checkerboardNoise: Bool = false,
                 budgetBytes: Int? = nil,
                 forceColumns: Int? = nil, forceRows: Int? = nil,
                 expectedWidth: Int? = nil, expectedHeight: Int? = nil,
                 tableSampleTiles: Int = 12,
-                writerGrid: DNGRawWriter.TileGrid = DNGRawWriter.TileGrid()) {
+                writerGrid: DNGRawWriter.TileGrid = DNGRawWriter.TileGrid(),
+                dumpFieldPrefix: String? = nil,
+                dumpGatePrefix: String? = nil,
+                detailGate: Double = DetailGateOptions.standard.maxWeight,
+                detailKnee: (low: Double, high: Double) =
+                    (DetailGateOptions.standard.kneeLow, DetailGateOptions.standard.kneeHigh),
+                detailSigma: Double = DetailGateOptions.standard.sigma) {
         self.model = model
         self.metal = metal
         self.input = input
@@ -76,6 +113,14 @@ public struct DenoiseDNGRequest {
         self.b = b
         self.cfaOverride = cfaOverride
         self.strength = strength
+        self.autoStrength = autoStrength
+        self.taper = taper
+        self.detailGate = detailGate
+        self.detailKneeLow = detailKnee.low
+        self.detailKneeHigh = detailKnee.high
+        self.detailSigma = detailSigma
+        self.estimateNoise = estimateNoise
+        self.checkerboardNoise = checkerboardNoise
         self.budgetBytes = budgetBytes
         self.forceColumns = forceColumns
         self.forceRows = forceRows
@@ -83,6 +128,8 @@ public struct DenoiseDNGRequest {
         self.expectedHeight = expectedHeight
         self.tableSampleTiles = tableSampleTiles
         self.writerGrid = writerGrid
+        self.dumpFieldPrefix = dumpFieldPrefix
+        self.dumpGatePrefix = dumpGatePrefix
     }
 }
 
@@ -129,6 +176,22 @@ public struct DenoiseDNGResult {
     /// normalizes negative. Reported so a review can tell "the clamp had nothing to do" apart from
     /// "the clamp ate real signal".
     public let sourceBelowBlack: Int
+
+
+    /// The measured noise curve, when `estimateNoise` asked for one.
+    public let noiseModel: NoiseEstimateModel?
+    /// Blend weight actually applied before the tapers.
+    public let strength: Double
+    /// Green-plane sigma at 5 % brightness that `autoStrength` keyed on.
+    public let sigma: Double
+    /// Per-pixel reduction applied to `strength`.
+    public let taper: BlendTaper
+    /// 564 — fine-band coherence gate parameters and mean applied weight.
+    public let detailGate: Double
+    public let detailMeanWeight: Double
+    public let detailKneeLow: Double
+    public let detailKneeHigh: Double
+    public let detailBoxPlanePixels: Double
 }
 
 public enum DenoiseDNGError: Error, CustomStringConvertible {
@@ -242,8 +305,16 @@ public enum DenoiseDNGPipeline {
             cfa: mosaicCFA,
             useGPU: request.metal != nil,
             strength: request.strength,
+            autoStrength: request.autoStrength,
+            taper: request.taper,
+            estimateNoise: request.estimateNoise,
+            checkerboardNoise: request.checkerboardNoise,
             budgetBytes: budget,
-            forceColumns: request.forceColumns, forceRows: request.forceRows)
+            forceColumns: request.forceColumns, forceRows: request.forceRows,
+            detailGate: request.detailGate,
+            detailKnee: request.detailKnee,
+            detailSigma: request.detailSigma,
+            dumpGatePrefix: request.dumpGatePrefix)
 
         let inferenceStart = Date()
         let denoised = try DenoiseImageRunner.denoiseMosaic(mosaic, width: width, height: height,
@@ -251,6 +322,12 @@ public enum DenoiseDNGPipeline {
                                                             model: request.model,
                                                             metal: request.metal,
                                                             progress: progress)
+        if let prefix = request.dumpFieldPrefix {
+            try dumpField(prefix: prefix, input: mosaic, output: denoised.mosaic,
+                          width: width, height: height, cfa: mosaicCFA,
+                          normalization: normalization, autoStrength: request.autoStrength,
+                          denoised: denoised)
+        }
         mosaic = []                                     // release before quantizing
         let inferenceSeconds = Date().timeIntervalSince(inferenceStart)
 
@@ -305,6 +382,52 @@ public enum DenoiseDNGPipeline {
             clampedNegatives: denoised.clampedNegatives,
             clampedOverOne: denoised.clampedOverOne,
             finalMin: finalMin, finalMax: finalMax,
-            sourceBelowBlack: belowBlack)
+            sourceBelowBlack: belowBlack,
+            noiseModel: denoised.noiseModel,
+            strength: denoised.strength,
+            sigma: denoised.sigma,
+            taper: denoised.taper,
+            detailGate: denoised.detailGate,
+            detailMeanWeight: denoised.detailMeanWeight,
+            detailKneeLow: denoised.detailKneeLow,
+            detailKneeHigh: denoised.detailKneeHigh,
+            detailBoxPlanePixels: denoised.detailBoxPlanePixels)
+    }
+
+    /// Write the two fields and a sidecar of what produced them. See `dumpFieldPrefix`.
+    static func dumpField(prefix: String, input: [Float], output: [Float],
+                          width: Int, height: Int, cfa: String,
+                          normalization: MosaicNormalization,
+                          autoStrength: Bool,
+                          denoised: DenoiseImageResult) throws {
+        func write(_ values: [Float], _ path: String) throws {
+            try values.withUnsafeBufferPointer { Data(buffer: $0) }
+                .write(to: URL(fileURLWithPath: path))
+        }
+        do {
+            try write(input, prefix + ".i.f32")
+            try write(output, prefix + ".d.f32")
+            var obj: [String: Any] = [
+                "width": width, "height": height, "cfa": cfa,
+                "black": normalization.blackByPhase, "white": normalization.white,
+                "strength": denoised.strength, "sigma": denoised.sigma,
+                "autoStrength": autoStrength,
+                "taper": ["highlight": denoised.taper.highlight,
+                          "highlightLow": denoised.taper.highlightLow,
+                          "highlightHigh": denoised.taper.highlightHigh,
+                          "shadow": denoised.taper.shadow,
+                          "shadowLow": denoised.taper.shadowLow,
+                          "shadowHigh": denoised.taper.shadowHigh],
+                "detailGate": denoised.detailGate,
+                "detailMeanWeight": denoised.detailMeanWeight,
+            ]
+            if let model = denoised.noiseModel {
+                obj["noise"] = ["a": model.a, "b": model.b, "blocks": model.blocks]
+            }
+            let data = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
+            try data.write(to: URL(fileURLWithPath: prefix + ".field.json"))
+        } catch {
+            throw DenoiseDNGError.write("dump field: \(error)")
+        }
     }
 }

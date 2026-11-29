@@ -38,17 +38,57 @@ public struct DenoiseImageRequest: Sendable {
     public var cfa: String
     public var useGPU: Bool
     /// Blend of the result against the input: `out = in + strength·(denoised − in)`, in [0,1].
+    /// Ignored when `autoStrength` is set.
     public var strength: Double
+    /// Derive the blend weight from the resolved noise curve (`AnselStrength`) instead of taking
+    /// `strength`. One constant cannot suit ISO 800 and ISO 3200.
+    public var autoStrength: Bool
+    /// Per-pixel reduction of the blend towards the highlights and the floor. `identity` keeps the
+    /// historical frame-wide weight, bit for bit.
+    public var taper: BlendTaper
+    /// 564 — fraction of the residual's fine band to put back where the input is coherent.
+    /// `0` turns the gate off and reproduces the historical `i + s·(d − i)` loop exactly.
+    public var detailGate: Double
+    /// Coherence knees for the detail gate, in units of `sigma(x)`.
+    public var detailKneeLow: Double
+    public var detailKneeHigh: Double
+    /// Fine-band Gaussian sigma, in plane pixels.
+    public var detailSigma: Double
+    /// Diagnostics: write the per-sample gate weight to `<prefix>.f32` plus a
+    /// `<prefix>.txt` sidecar holding `width height`. The field is the mosaic the
+    /// blend ran on, row-major, float32. `nil` writes nothing.
+    public var dumpGatePrefix: String?
+    /// Measure the noise curve from this image instead of trusting `a`/`b`.
+    ///
+    /// With this on, `a` and `b` are replaced by the measured curve, and the sigma calibration that
+    /// converts a *profile* value (which is fitted on demosaiced pixels) into the mosaic domain must
+    /// not be applied on top — the measurement is already in the mosaic domain. That is why
+    /// `--look nlmf` sets `--sigma-scale 1,1,1`.
+    public var estimateNoise: Bool
+    /// Sample half the blocks on a checkerboard when estimating.
+    public var checkerboardNoise: Bool
     /// Override for the memory ceiling, in bytes. `nil` derives it from installed RAM.
     public var budgetBytes: Int?
     /// Skip planning and use exactly this many columns × rows. `nil` picks the minimum that fits.
     public var forceColumns: Int?
     public var forceRows: Int?
 
+    public var detailKnee: (low: Double, high: Double) {
+        get { (detailKneeLow, detailKneeHigh) }
+        set { detailKneeLow = newValue.low; detailKneeHigh = newValue.high }
+    }
+
     public init(input: URL, output: URL, width: Int, height: Int,
                 a: [Double], b: [Double], sigmaScale: [Double] = [2.82, 3.94, 2.96],
                 cfa: String = "rggb", useGPU: Bool = true, strength: Double = 0.85,
-                budgetBytes: Int? = nil, forceColumns: Int? = nil, forceRows: Int? = nil) {
+                autoStrength: Bool = false, taper: BlendTaper = .identity,
+                estimateNoise: Bool = false, checkerboardNoise: Bool = false,
+                budgetBytes: Int? = nil, forceColumns: Int? = nil, forceRows: Int? = nil,
+                detailGate: Double = DetailGateOptions.standard.maxWeight,
+                detailKnee: (low: Double, high: Double) =
+                    (DetailGateOptions.standard.kneeLow, DetailGateOptions.standard.kneeHigh),
+                detailSigma: Double = DetailGateOptions.standard.sigma,
+                dumpGatePrefix: String? = nil) {
         self.input = input
         self.output = output
         self.width = width
@@ -59,6 +99,15 @@ public struct DenoiseImageRequest: Sendable {
         self.cfa = cfa
         self.useGPU = useGPU
         self.strength = strength
+        self.autoStrength = autoStrength
+        self.taper = taper
+        self.detailGate = detailGate
+        self.detailKneeLow = detailKnee.low
+        self.detailKneeHigh = detailKnee.high
+        self.detailSigma = detailSigma
+        self.dumpGatePrefix = dumpGatePrefix
+        self.estimateNoise = estimateNoise
+        self.checkerboardNoise = checkerboardNoise
         self.budgetBytes = budgetBytes
         self.forceColumns = forceColumns
         self.forceRows = forceRows
@@ -84,16 +133,34 @@ public struct DenoiseImageResult: Sendable {
     /// quantize. Holding it here instead of re-reading the output file avoids a third pass over
     /// the image.
     public let mosaic: [Float]
+    /// The measured curve, when `estimateNoise` asked for one. Also what drove the conditioning.
+    public let noiseModel: NoiseEstimateModel?
+    /// Blend weight actually applied before the tapers.
+    public let strength: Double
+    /// Green-plane sigma at 5 % brightness that `autoStrength` keyed on.
+    public let sigma: Double
+    /// Per-pixel reduction applied to `strength`.
+    public let taper: BlendTaper
+    /// 564 — maximum fine-band weight the coherence gate was allowed to apply.
+    public let detailGate: Double
+    /// Mean gate weight over the frame. Zero when the gate is off or the frame is pure noise.
+    public let detailMeanWeight: Double
+    /// Knees the gate ran with, and the envelope box half-width in plane pixels.
+    public let detailKneeLow: Double
+    public let detailKneeHigh: Double
+    public let detailBoxPlanePixels: Double
 }
 
 public enum DenoiseImageError: Error, CustomStringConvertible {
     case badInput(String)
     case pieceFailed(Int, String)
+    case write(String)
 
     public var description: String {
         switch self {
         case .badInput(let m):       return "bad input: \(m)"
         case .pieceFailed(let i, let m): return "piece \(i) failed: \(m)"
+        case .write(let m):          return "write: \(m)"
         }
     }
 }
@@ -141,6 +208,47 @@ public enum DenoiseImageRunner {
         guard W > 0, H > 0 else { throw DenoiseImageError.badInput("empty image") }
         guard mosaic.count == W * H else {
             throw DenoiseImageError.badInput("mosaic holds \(mosaic.count) samples, expected \(W * H) for \(W)×\(H)")
+        }
+
+        // The noise model, before any tiling: measure it from this image, or take the caller's.
+        //
+        // Measuring here rather than in the host is the whole point of the DNG path — the tool has
+        // the mosaic the network will see, in the domain the network sees it in. A profile fitted on
+        // demosaiced pixels is a different quantity (2x from the profiling filter, plus demosaic
+        // attenuation), which is why the calibration is applied only on the profile path.
+        var a = request.a
+        var b = request.b
+        var noiseModel: NoiseEstimateModel?
+        if request.estimateNoise {
+            let model = try AnselNoiseEstimator.measure(mosaic, width: W, height: H,
+                                                       cfa: request.cfa,
+                                                       checkerboard: request.checkerboardNoise)
+            noiseModel = model
+            a = model.channelA
+            b = model.channelB
+            progress?(String(format: "noise measured in %.1f s", model.seconds))
+            for p in 0..<4 where model.blocks[p] > 0 {
+                progress?(String(format: "  plane %d: a=%.3e b=%.3e  sigma(0.05)=%.5f  (%d blocks)",
+                                 p, model.a[p], model.b[p],
+                                 model.sigma(AnselStrength.reference, plane: p), model.blocks[p]))
+            }
+        }
+        let variance = a[1] * AnselStrength.reference + b[1]
+        let sigma = variance > 0 ? variance.squareRoot() : 0
+        let strength = request.autoStrength ? AnselStrength.strength(forSigma: sigma) : request.strength
+        let sBase = Float(min(max(strength, 0), 1))
+        progress?(String(format: "strength %.2f (sigma(0.05)=%.5f%@)", strength, sigma,
+                         request.autoStrength ? ", derived from the noise model" : ""))
+        if request.taper.highlight > 0 {
+            progress?(String(format: "  blend %.2f -> %.2f over raw %.2f-%.2f (q=%.2f)",
+                             strength, strength * (1 - request.taper.highlight),
+                             request.taper.highlightLow, request.taper.highlightHigh,
+                             request.taper.highlight))
+        }
+        if request.taper.shadow > 0 {
+            progress?(String(format: "  blend %.2f at the floor, full again at raw %.3f (q=%.2f)",
+                             strength * (1 - request.taper.shadow),
+                             request.taper.shadowHigh, request.taper.shadow))
         }
 
         let budget = request.budgetBytes ?? DenoisePlanner.memoryLimit()
@@ -216,13 +324,13 @@ public enum DenoiseImageRunner {
                 var resized: [Float]
                 if let gpu {
                     resized = try gpu.denoise(mosaic: input, width: rw, height: rh,
-                                              cfa: request.cfa, a: request.a, b: request.b)
+                                              cfa: request.cfa, a: a, b: b)
                 } else {
                     let color = AnselDenoiseForward.colorIndexMap(
                         pattern: request.cfa, width: rw, height: rh)
                     let planes = AnselDenoiseForward.makeInputPlanes(
                         mosaic: input, colorIndex: color, width: rw, height: rh,
-                        a: request.a, b: request.b)
+                        a: a, b: b)
                     let den = try cpu!.denoise(planes)
                     resized = Array(den.data[0..<(rw * rh)])
                 }
@@ -261,11 +369,45 @@ public enum DenoiseImageRunner {
         // [0,1]: samples below the black level normalize negative, and a DNG reader will hand those
         // over as they are. So the blend can pull values back out of range, and the clamp has to
         // run again afterwards — once, on the array that actually leaves here.
-        let s = Float(min(max(request.strength, 0), 1))
-        if s < 1 {
+        //
+        // The weight is `strength` reduced per pixel by the taper (`BlendTaper`): shadows keep the
+        // whole weight, highlights give up a fraction, and the floor holds back the most. With
+        // `taper == .identity` the factor is exactly 1 everywhere, so this reduces to the
+        // historical `in + s·(d − in)` bit for bit.
+        //
+        // 564 adds a per-pixel coherence gate on top of that weight. It only changes the fine
+        // band of the residual, and only where the *input* — not the residual — is coherent.
+        // `detailGate == 0` skips the whole thing and runs the historical loop below.
+        var detailMeanWeight = 0.0
+        var gateWeights: [Float]?
+        if request.detailGate > 0 && sBase > 0 {
+            // `acc` is dead once `result` is built; `wsum` is dead too, so reuse it for the
+            // per-sample sigma lookup rather than allocating another 60 MP array.
+            acc = []
+            DetailGate.fillSigma(&wsum, input: mosaic, width: W, height: H,
+                                 a: a, b: b, cfa: request.cfa)
+            let gateStart = Date()
+            let run = DetailGate.applyMosaicDetailed(
+                input: mosaic, output: &result, width: W, height: H,
+                sigma: wsum, cfa: request.cfa, strength: sBase, taper: request.taper,
+                options: DetailGateOptions(maxWeight: request.detailGate,
+                                           kneeLow: request.detailKneeLow,
+                                           kneeHigh: request.detailKneeHigh,
+                                           sigma: request.detailSigma))
+            detailMeanWeight = run.meanWeight
+            if request.dumpGatePrefix != nil { gateWeights = run.weights }
+            progress?(String(format: "detail gate %.2f, mean weight %.3f, %.2f s",
+                             request.detailGate, detailMeanWeight,
+                             Date().timeIntervalSince(gateStart)))
+        } else if sBase < 1 || request.taper != .identity {
             for i in 0..<W * H where wsum[i] > 0 {
+                let s = sBase * request.taper.factor(for: mosaic[i])
                 result[i] = mosaic[i] + s * (result[i] - mosaic[i])
             }
+        }
+        if let prefix = request.dumpGatePrefix {
+            let weights = gateWeights ?? [Float](repeating: 0, count: W * H)
+            try writeGateWeights(prefix: prefix, weights: weights, width: W, height: H)
         }
 
         var negatives = 0, overs = 0
@@ -290,7 +432,30 @@ public enum DenoiseImageRunner {
                                   clampedOverOne: overs,
                                   finalMin: lo,
                                   finalMax: hi,
-                                  mosaic: result)
+                                  mosaic: result,
+                                  noiseModel: noiseModel,
+                                  strength: strength,
+                                  sigma: sigma,
+                                  taper: request.taper,
+                                  detailGate: request.detailGate,
+                                  detailMeanWeight: detailMeanWeight,
+                                  detailKneeLow: request.detailKneeLow,
+                                  detailKneeHigh: request.detailKneeHigh,
+                                  detailBoxPlanePixels: DetailGate.boxPlanePixels)
+    }
+
+    /// `--dump-gate`: the weight field as float32 plus a `width height` sidecar. The
+    /// sidecar is what keeps the dump readable without asking the DNG again.
+    static func writeGateWeights(prefix: String, weights: [Float],
+                                 width: Int, height: Int) throws {
+        do {
+            try weights.withUnsafeBufferPointer { Data(buffer: $0) }
+                .write(to: URL(fileURLWithPath: prefix + ".f32"))
+            try Data("\(width) \(height)\n".utf8)
+                .write(to: URL(fileURLWithPath: prefix + ".txt"))
+        } catch {
+            throw DenoiseImageError.write("dump gate: \(error)")
+        }
     }
 
     /// Drop the padding added on the right and bottom before the forward pass.
