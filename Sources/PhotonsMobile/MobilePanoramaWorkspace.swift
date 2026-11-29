@@ -10,6 +10,7 @@ struct MobilePanoramaLayout: Equatable {
     var positions: [Int: CGPoint]
     var hints: [Int: PanoramaShiftHint] = [:]
     var resolvedHints: [Int: PanoramaShiftPosition] = [:]
+    var bindings = PanoramaAxisBindings()
     var body: PanoramaCameraBody
     var orientation: PanoramaBodyOrientation
     var sensorWidth: Double
@@ -24,16 +25,18 @@ struct MobilePanoramaFlow: View {
     @ObservedObject var model: MobileWorkspaceModel
     @Environment(\.dismiss) private var dismiss
     @State private var mode: PanoramaRegistrationMode?
+    @State private var bindings = PanoramaAxisBindings()
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         Group {
-            if let mode { MobilePanoramaWorkspace(model: model, mode: mode) }
+            if let mode { MobilePanoramaWorkspace(model: model, mode: mode, bindings: bindings) }
             else {
                 NavigationStack {
                     VStack(alignment: .leading, spacing: 24) {
                         Text(L10n.tr("ipad.5751afd037c5")).font(.largeTitle.weight(.semibold))
                         Text(L10n.tr("ipad.261d16b51159")).foregroundStyle(.secondary)
                         choice(.shift, title: L10n.tr("ipad.b71c15ebb55f"), icon: "arrow.up.and.down.and.arrow.left.and.right", detail: L10n.tr("ipad.02328ac07839"))
+                        PanoramaBindingEditor(bindings: $bindings, names: model.selectedPhotos.map(\.name))
                         choice(.perspective, title: L10n.tr("ipad.7899ba345db2"), icon: "perspective", detail: L10n.tr("ipad.407b4cb69332"))
                         Spacer()
                     }.frame(maxWidth: 760).padding(36).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -64,6 +67,7 @@ struct MobilePanoramaWorkspace: View {
     @State private var sources: [PanoramaSource] = []
     @State private var positions: [Int: CGPoint] = [:]
     @State private var hints: [Int: PanoramaShiftHint] = [:]
+    @State private var bindings: PanoramaAxisBindings
     @State private var selectedFrame = 0
     @State private var bodyType = PanoramaCameraBody.alpa12Max
     @State private var orientation = PanoramaBodyOrientation.degrees0
@@ -81,7 +85,7 @@ struct MobilePanoramaWorkspace: View {
     @State private var cropToLCC = false
     @State private var cropUncovered = false
     private var layout: MobilePanoramaLayout {
-        .init(positions: positions, hints: hints, resolvedHints: activeHints, body: bodyType, orientation: orientation, sensorWidth: sensorWidth,
+        .init(positions: positions, hints: hints, resolvedHints: activeHints, bindings: bindings, body: bodyType, orientation: orientation, sensorWidth: sensorWidth,
               sensorHeight: sensorHeight, manualSensor: manualSensor, guided: guided)
     }
     private var previewStatus: PanoramaPreviewStatus {
@@ -91,7 +95,12 @@ struct MobilePanoramaWorkspace: View {
     private var sensor: SensorSize { .init(width: sensorWidth, height: sensorHeight, source: manualSensor ? "Manual" : "Source metadata") }
     private var validSensor: Bool { sensorWidth.isFinite && sensorHeight.isFinite && sensorWidth > 0 && sensorHeight > 0 && sensorWidth < 200 && sensorHeight < 200 }
 
-    init(model: MobileWorkspaceModel, mode: PanoramaRegistrationMode) { self.model = model; self.mode = mode; photos = model.selectedPhotos }
+    init(model: MobileWorkspaceModel, mode: PanoramaRegistrationMode, bindings: PanoramaAxisBindings = .init()) {
+        self.model = model
+        self.mode = mode
+        photos = model.selectedPhotos
+        _bindings = State(initialValue: mode == .shift ? bindings : .init())
+    }
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         NavigationStack {
@@ -242,6 +251,7 @@ struct MobilePanoramaWorkspace: View {
                         .accessibilityHint(L10n.tr("ipad.c6c279a60a1f"))
                         .accessibilityIdentifier("revert-panorama-layout")
                 }
+                PanoramaBindingEditor(bindings: $bindings, names: photos.map(\.name))
                 if validSensor {
                     MobileDraggablePositions(names: photos.map(\.name), sensor: sensor, travel: bodyType.travel(at: orientation),
                         positions: $positions, selected: $selectedFrame, changed: { index, start, end in
@@ -370,7 +380,7 @@ struct MobilePanoramaWorkspace: View {
             return
         }
         model.error = nil
-        model.stitch(options: options, positions: [:], shiftHints: activeHints,
+        model.stitch(options: options, positions: [:], shiftHints: activeHints, axisBindings: bindings,
                      sensor: mode == .shift && manualSensor ? sensor : nil, registrationMode: mode, onAligned: accept)
     }
     private func accept(_ plan: PanoramaPlan) {
@@ -390,6 +400,7 @@ struct MobilePanoramaWorkspace: View {
             let restored = saved.hints.mapValues { $0.resolved(body: saved.body, orientation: saved.orientation, calibration: endStops) }
             if restored != saved.resolvedHints { profileID = appliedProfileID }
         }
+        bindings = saved.bindings
         positions = saved.positions; hints = saved.hints; bodyType = saved.body; orientation = saved.orientation
         sensorWidth = saved.sensorWidth; sensorHeight = saved.sensorHeight; manualSensor = saved.manualSensor
         guided = saved.guided; selectedFrame = appliedSelection

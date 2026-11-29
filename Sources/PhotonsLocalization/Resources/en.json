@@ -1,4 +1,13 @@
 {
+  "panorama.bind.title": "Photo Bindings",
+  "panorama.bind.count": "{0} groups",
+  "panorama.bind.instructions": "Select at least two photos and assign a row or column. Each group is stitched first, then its strip is matched against the others.",
+  "panorama.bind.row": "Bind horizontally",
+  "panorama.bind.column": "Bind vertically",
+  "panorama.bind.rowMembers": "Same row · {0}",
+  "panorama.bind.columnMembers": "Same column · {0}",
+  "panorama.bind.remove": "Remove this binding",
+  "panorama.bind.apply": "Apply Bindings",
   "panorama.bind.invalid": "The binding refers to a photo outside this panorama.",
   "panorama.bind.insufficient": "The overlaps do not support these bindings. Check group membership and shift readings.",
   "panorama.bind.matchGroup": "Aligning bound photos {0}",

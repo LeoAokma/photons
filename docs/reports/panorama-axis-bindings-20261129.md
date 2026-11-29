@@ -13,3 +13,9 @@
 在移轴模式下，选择覆盖最多帧间绑定的方向作为条带方向。每组先用原有移轴提示和重叠图像求平移，再用组内有效像素制作匹配条带，排除空白画布。组内缺少独立重叠时，这些照片可以经其他条带建立联系。最后同时检查两个方向的绑定与实测位移；缺乏支撑时返回可编辑的失败状态。预览和导出保留原始九帧与原有的接缝、曝光、LCC 流程。无绑定与透视模式沿用原有算法。主要文件为 PanoramaAxisBindings、PanoramaSliceRegistration、PanoramaEngine 及双语资源。独立移轴模型不包含逐帧旋转或近景视差校正。
 
 Release 构建成功；本次直接运行 XCTest 的 PanoramaAxisBindingTests（3）、PanoramaShiftHintTests（4）、TranslationConsensusTests（4），共 11 项通过。覆盖跨组传递、独立解除、打乱次序的横条和竖条、交叉绑定、空白图和无效编号。九张实拍使用截图中的读数、仅添加三组水平绑定后，生成 24,949 × 17,954 的预览。
+
+## PANO-BIND-02
+
+依赖 PANO-BIND-01 `b4680fe8`。Mac 和 iPad 在模式选择页以及移轴工作区均提供「照片绑定」。选片时同时显示编号和文件名；可叠加同行与同列，交叠的同轴组会合并。取消放弃此次编辑，应用后原有读数保留。改组令旧预览失效；iPad 的还原布局也恢复绑定。共用组件 PanoramaBindingEditor；桌面 PanoramaWindowModel 和移动端工作区、模型、引擎把同一份绑定传入配准。工作区内有效，导出文件保存最终逐帧几何。
+
+验证：Release Mac 应用编译成功；PanoramaPerspectiveTests 7 项和 PanoramaAxisBindingTests 3 项通过。iPad Pro 模拟器的真界面测试覆盖多选、应用、重新打开、取消、解除以及进入接片后可导出，1 项通过。初次测试发现取消按钮使用「关闭」文案，已改正；模拟器重启后在最终测试包上通过。未在实体 iPad 验证。

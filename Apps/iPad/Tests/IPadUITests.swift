@@ -76,6 +76,42 @@ final class IPadUITests: XCTestCase {
         app.buttons["guide-close"].tap()
     }
     @MainActor
+    func testPanoramaBindingEditorKeepsAppliedGroupsAndDiscardsCancelledEdits() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let first = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        first.press(forDuration: 0.7)
+        app.buttons["photo-Sample-02.tiff"].tap()
+        app.buttons["panorama-tool"].tap()
+        let editor = app.buttons["panorama.bind.open"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.tap()
+        let horizontal = app.buttons["panorama.bind.add.row"]
+        XCTAssertFalse(horizontal.isEnabled)
+        app.buttons["panorama.bind.frame.0"].tap()
+        XCTAssertFalse(horizontal.isEnabled)
+        app.buttons["panorama.bind.frame.1"].tap()
+        horizontal.tap()
+        let remove = app.buttons["panorama.bind.remove.row.0"]
+        XCTAssertTrue(remove.exists)
+        app.buttons["panorama.bind.apply"].tap()
+        editor.tap()
+        remove.tap()
+        app.buttons["panorama.bind.cancel"].tap()
+        editor.tap()
+        XCTAssertTrue(remove.exists)
+        remove.tap()
+        app.buttons["panorama.bind.apply"].tap()
+        app.buttons["choose-panorama-shift"].tap()
+        XCTAssertTrue(app.buttons["panorama-export"].wait(for: \.isEnabled, toEqual: true, timeout: 60))
+        XCTAssertTrue(editor.exists)
+    }
+
     func testPanoramaGuideHighlightsModulesWithoutChangingAlignment() throws {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchArguments = ["--demo","--reset-demo"]

@@ -14,7 +14,7 @@ final class PanoramaPerspectiveTests:XCTestCase {
         XCTAssertFalse(model.busy,"Registration must finish or report failure")
     }
     // Same deterministic scene as the iPad perspective acceptance fixture, no private photos.
-    private func fixtures(_ folder:URL,textured:Bool=true) throws->[URL] {
+    private func fixtures(_ folder:URL,textured:Bool=true, perspective:Bool=true) throws->[URL] {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         let context=CIContext()
         return try (0..<2).map { n in
@@ -31,7 +31,7 @@ final class PanoramaPerspectiveTests:XCTestCase {
                 space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
                 provider:CGDataProvider(data:Data(pixels) as CFData)!,decode:nil,shouldInterpolate:true,intent:.defaultIntent))
             var image=CIImage(cgImage:cg)
-            if n==1 && textured {image=image.applyingFilter("CIPerspectiveTransform",parameters:[
+            if n==1 && textured && perspective {image=image.applyingFilter("CIPerspectiveTransform",parameters:[
                 "inputTopLeft":CIVector(x:0,y:512),"inputTopRight":CIVector(x:768,y:498),
                 "inputBottomLeft":CIVector(x:12,y:4),"inputBottomRight":CIVector(x:756,y:0)])}
             let url=folder.appendingPathComponent("frame-\(n).tiff")
@@ -40,6 +40,25 @@ final class PanoramaPerspectiveTests:XCTestCase {
             return url
         }
     }
+    func testMacBindingParticipatesInAlignmentAndInvalidatesPreviousExport() async throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = PanoramaWindowModel(urls: try fixtures(folder, perspective: false))
+        model.axisBindings.bind([0,1], on: .row)
+        model.prepare(mode: .shift)
+        try await waitUntilIdle(model)
+        let plan = try XCTUnwrap(model.plan)
+        XCTAssertTrue(plan.isRegistered)
+        XCTAssertEqual(plan.origins[1].x-plan.origins[0].x, 220, accuracy: 1)
+        XCTAssertTrue(model.canStitch)
+        model.axisBindings.remove([0,1], on: .row)
+        XCTAssertTrue(model.alignmentNeedsUpdate)
+        XCTAssertFalse(model.canStitch)
+        model.axisBindings.bind([0,1], on: .row)
+        XCTAssertTrue(model.canStitch)
+    }
+
     func testMacPartialReadingDoesNotCreateAnAbsoluteReference() {
         let model = PanoramaWindowModel(urls: [])
         model.setShiftHint(index: 0, hint: .init(x: .negativeMaximum), asReference: true)

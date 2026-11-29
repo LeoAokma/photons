@@ -1,4 +1,13 @@
 {
+  "panorama.bind.title": "照片绑定",
+  "panorama.bind.count": "{0} 组",
+  "panorama.bind.instructions": "选择至少两张照片，再指定同高或同列。先接组内照片，再用条带间的重叠区域配准。",
+  "panorama.bind.row": "水平绑定（同高）",
+  "panorama.bind.column": "竖直绑定（同列）",
+  "panorama.bind.rowMembers": "同高 · {0}",
+  "panorama.bind.columnMembers": "同列 · {0}",
+  "panorama.bind.remove": "解除这组绑定",
+  "panorama.bind.apply": "应用绑定",
   "panorama.bind.invalid": "绑定指向了本次接片以外的照片。",
   "panorama.bind.insufficient": "重叠区域不足以验证这些绑定。请检查组内照片和移轴读数。",
   "panorama.bind.matchGroup": "正在配准绑定组 {0}",

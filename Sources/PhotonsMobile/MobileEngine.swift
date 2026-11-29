@@ -403,13 +403,13 @@ actor MobileEngine {
         _ = try LCCProfileStore().importProfile(profile, keepingBoth: true)
     }
     func sourceInfo(_ photos: [MobilePhoto]) throws -> [PanoramaSource] { try photos.map { try PanoramaSource(url: $0.url) } }
-    func analyze(_ photos: [MobilePhoto], options: PanoramaOptions, positions: [Int: CGPoint], shiftHints: [Int: PanoramaShiftPosition] = [:],
+    func analyze(_ photos: [MobilePhoto], options: PanoramaOptions, positions: [Int: CGPoint], shiftHints: [Int: PanoramaShiftPosition] = [:], axisBindings: PanoramaAxisBindings = .init(),
                  sensor: SensorSize?, registrationMode: PanoramaRegistrationMode = .shift,
                  tone: PanoramaToneSettings = .panoramaDefault, cancellation: PanoramaCancellation,
                  progress: @Sendable @escaping (String, Double?) -> Void) throws -> PanoramaPlan {
         releaseWorkingMemory()
         let engine = PanoramaEngine()
-        let plan = try engine.analyze(urls: photos.map(\.url), options: options, knownPositions: positions, shiftHints: shiftHints,
+        let plan = try engine.analyze(urls: photos.map(\.url), options: options, knownPositions: positions, shiftHints: shiftHints, axisBindings: axisBindings,
             sensorOverride: sensor, registrationMode: registrationMode, cancellation: cancellation, progress: { progress($0, nil) })
         return try engine.applyingTone(plan,settings: tone,cancellation: cancellation)
     }

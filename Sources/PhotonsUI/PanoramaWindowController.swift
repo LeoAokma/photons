@@ -48,6 +48,8 @@ final class PanoramaWindowModel: ObservableObject {
     @Published var sensorHeight = 32.9
     @Published var positionReference:PanoramaPositionReference?
     @Published var shiftHints: [Int: PanoramaShiftHint] = [:]
+    @Published var axisBindings = PanoramaAxisBindings() { didSet { updateHintStatus() } }
+    private var appliedBindings = PanoramaAxisBindings()
     private var appliedRegistrationHints: [Int: PanoramaShiftPosition] = [:]
     @Published var alignmentNeedsUpdate=false
     @Published var estimatedReference:PanoramaPositionReference?
@@ -103,7 +105,7 @@ final class PanoramaWindowModel: ObservableObject {
         return all.values.compactMap(\.x).count >= 2 || all.values.compactMap(\.y).count >= 2 ? all : [:]
     }
     func updateHintStatus() {
-        alignmentNeedsUpdate = registrationHints != appliedRegistrationHints
+        alignmentNeedsUpdate = registrationMode == .shift && (registrationHints != appliedRegistrationHints || axisBindings != appliedBindings)
     }
     private var measuredReference: PanoramaPositionReference? {
         guard let reference = positionReference else { return nil }
@@ -343,11 +345,13 @@ final class PanoramaWindowModel: ObservableObject {
         choosingMode = false;hasManualLCCPosition=false;lccSession=nil;lccEnabled=false;cropToLCC=false;estimatedReference=nil;lccOffset = .zero;alignmentNeedsUpdate=false
         alignmentWindow?.close();editingPosition=nil
         let mode = registrationMode, hints = registrationMode == .shift ? registrationHints : [:]
+        let bindings = mode == .shift ? axisBindings : PanoramaAxisBindings()
+        appliedBindings = bindings
         appliedRegistrationHints = hints
         let sensor=registrationMode == .shift ? self.sensor:nil
         plan=nil // A failed retry must not leave an older panorama available for export.
         run { [urls,options] engine,token,progress in
-            do {return try engine.analyze(urls:urls,options:options,shiftHints:hints,sensorOverride:sensor,registrationMode:mode,cancellation:token,progress:progress)}
+            do {return try engine.analyze(urls:urls,options:options,shiftHints:hints,axisBindings:bindings,sensorOverride:sensor,registrationMode:mode,cancellation:token,progress:progress)}
             catch {
                 try token.check()
                 guard mode == .shift else {throw error}
@@ -458,6 +462,7 @@ private struct PanoramaWorkspace: View {
             VStack(alignment:.leading,spacing:12) {
                 Label { Text(L10n.tr("e0a7acc067fd")) } icon: { PanoramaModeIcon() }.font(.title2.bold())
                 Text(L10n.tr("f6ec5765c5b6"))
+                PanoramaBindingEditor(bindings: $model.axisBindings, names: model.urls.map(\.lastPathComponent))
                 Button(L10n.tr("0f638e919d73")) { model.prepare(mode:.shift) }.buttonStyle(.borderedProminent).controlSize(.large)
                     .accessibilityIdentifier("panorama.mode.shift")
             }.padding(24).frame(maxWidth:.infinity,alignment:.leading).background(.quaternary,in:RoundedRectangle(cornerRadius:14))
@@ -582,6 +587,7 @@ private struct PanoramaWorkspace: View {
                 PanoramaBodyOrientationPicker(cameraBody:model.cameraBody,selection:Binding(get:{model.bodyOrientation},set:{model.setBodyOrientation($0)}))
                 Text(model.cameraBody.travel(at:model.bodyOrientation).summary).font(.caption).foregroundStyle(.secondary)
             }
+            PanoramaBindingEditor(bindings: $model.axisBindings, names: model.urls.map(\.lastPathComponent))
             if let plan = model.plan {
                 PanoramaPositionOverview(plan: plan, sensor: model.sensor, reference: model.overviewReference,
                     cameraBody: model.cameraBody, bodyOrientation: model.bodyOrientation,
