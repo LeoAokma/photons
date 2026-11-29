@@ -17,6 +17,7 @@ public struct MobileWorkspaceView: View {
     @State private var importer = false
     @State private var panoramaWorkspace = false
     @State private var settingsWorkspace = false
+    @State private var replayGuideAfterSettings = false
     @State private var selectMode = false
     @State private var gridTapSequence = MobileGridTapSequence()
     @State private var sidebarVisible = false
@@ -87,7 +88,17 @@ public struct MobileWorkspaceView: View {
             do { model.importPhotos(try result.get()) } catch { model.error = error.localizedDescription }
         }
         .fullScreenCover(isPresented: $panoramaWorkspace, onDismiss: { model.endPanorama() }) { MobilePanoramaFlow(model: model) }
-        .fullScreenCover(isPresented: $settingsWorkspace) { MobileSettingsWorkspace(model: model) }
+        .fullScreenCover(isPresented: $settingsWorkspace, onDismiss: {
+            if replayGuideAfterSettings {
+                replayGuideAfterSettings = false
+                guide.start(MobileGuideSteps.quickStart)
+            }
+        }) {
+            MobileSettingsWorkspace(model: model) {
+                replayGuideAfterSettings = true
+                settingsWorkspace = false
+            }
+        }
         .sheet(item: $tool) { sheet in
             NavigationStack {
                 Group {

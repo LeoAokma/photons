@@ -6,12 +6,13 @@ import SwiftUI
 struct MobileSettingsWorkspace: View {
     @Environment(\.locale) private var interfaceLocale
     @ObservedObject var model: MobileWorkspaceModel
+    let onShowGuide: () -> Void
     @AppStorage("photons.language") private var languagePreference = "system"
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         TabView {
-            NavigationStack { MobileSettingsView(model: model).toolbar { close } }
+            NavigationStack { MobileSettingsView(model: model, onShowGuide: onShowGuide).toolbar { close } }
                 .tabItem { Label(L10n.tr("cameraBodies.generalTab"), systemImage: "gearshape") }
             NavigationStack { MobileSettingsView(libraryOnly: true, model: model).toolbar { close } }
                 .tabItem { Label(L10n.tr("ipad.260a1e306790"), systemImage: "photo.stack") }

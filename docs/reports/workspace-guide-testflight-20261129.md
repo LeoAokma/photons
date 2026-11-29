@@ -17,3 +17,7 @@ Mac 工作区以本构建独立记录「跳过／完成」。正常启动时在�
 ## MAC-HELP
 
 依赖 MAC-TOUR `04c01090`。Mac 的「设置 → 帮助」和系统菜单栏「帮助」均提供「重新查看入门教程」。重播会收起设置并返回编辑窗口；教程已经打开时回到第一步，遇到系统对话框则等待它关闭。改动涉及 SettingsWindowController、AppMenu、工作区教程及双语资源。Release PhotonsUI 构建成功，AppKit XCTest 验证菜单实际分派、设置收起、在当前窗口从头重播、六步导航及布局。实体 VoiceOver 未单独验证。
+
+## IPAD-HELP
+
+依赖 MAC-HELP `59034216` 的共用中英文文案，沿用 iPad 已有的入门教程。设置的常规页新增「帮助 → 重新查看入门教程」，回到工作区后从欢迎页开始。工具栏问号仍提供针对当前视图的指引。范围为 MobileSettingsWorkspace、MobileSettingsView、MobileWorkspaceView 及 IPadUITests。iPad Pro 模拟器实际运行 `testQuickStartAppearsOnceForEachBuildAndHelpCanReplay`；覆盖首启、同一构建重开、问号、设置重播及新构建首启，1 项通过。未在实体 iPad 上安装。

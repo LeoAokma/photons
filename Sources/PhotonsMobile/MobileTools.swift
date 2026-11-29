@@ -257,6 +257,7 @@ struct MobileSettingsView: View {
     @Environment(\.locale) private var interfaceLocale
     var libraryOnly = false
     @ObservedObject var model: MobileWorkspaceModel
+    var onShowGuide: (() -> Void)? = nil
     @AppStorage("photons.mobile.skipDuplicates") private var skipDuplicates = true
     @AppStorage("photons.historyDepth") private var historyDepth = 20
     @State private var decoderPreference = DecoderVersionPreference.setting
@@ -269,6 +270,12 @@ struct MobileSettingsView: View {
                     .accessibilityIdentifier("interface-language")
                 Text(L10n.tr("ipad.c13332b27e49")).font(.caption).foregroundStyle(.secondary)
             } }
+            if let onShowGuide {
+                Section(L10n.tr("workspaceHelp.title")) {
+                    Button(L10n.tr("workspaceHelp.replay"), action: onShowGuide)
+                        .accessibilityIdentifier("settings.help.replay")
+                }
+            }
             if libraryOnly { Section(L10n.tr("ipad.dc20b3d5d2cd")) {
                 LabeledContent(L10n.tr("ipad.dc20b3d5d2cd"), value: L10n.tr("ipad.a55b98326758"))
                 LabeledContent(L10n.tr("ipad.6313ce0c3805"), value: "\(model.photos.count)")
