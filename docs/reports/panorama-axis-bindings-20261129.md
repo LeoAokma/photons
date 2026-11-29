@@ -7,6 +7,7 @@
 | PANO-BIND-01b | 在仅知道分组时恢复弱重叠，混合方向的独立组可各自生成条带 | PANO-BIND-01 |
 | PANO-BIND-03 | 用 B0001180–B0001172 的九张原片复核并导出，在本机提供新版 | PANO-BIND-01、02 |
 | PANO-BIND-04 | 在移轴拼接的位置图和现有照片列表直接编组 | PANO-BIND-02 |
+| PANO-BIND-05 | 安装本地 build 16，在实际拼接界面复核三组同高 | PANO-BIND-04 |
 
 ## PANO-BIND-01
 
@@ -46,3 +47,11 @@ Release 构建成功；本次直接运行 XCTest 的 PanoramaAxisBindingTests（
 macOS 的重新配准按钮、失败提示及 iPad 工作区帮助均说明可以只用分组。
 
 本次 `swift build -c release` 通过，iPad Pro 模拟器的 `testBindPhotosInlineInThePanoramaWorkspace` 通过（1 项，0 失败）。验证覆盖模式选择页、在位置图和文件行多选、建立和解除约束、结束后重新展开，以及待配准时的导出可用性。iPad 使用模拟器。之前九张原片的引擎验证与 DNG 记录见 PANO-BIND-03（`8a81c331`）。本项只改变交互，依赖 PANO-BIND-01（`b4680fe8`）与 02，条带匹配增强见 PANO-BIND-01b（`30ace946`）。
+
+## PANO-BIND-05
+
+本地 Mac 0.3.5（16）使用 PANO-BIND-04 提交 `f3e0b7d4` 的 Release 二进制和接片 worker。对生成的应用执行 `codesign --verify --deep --strict` 成功，并逐一比较随包的七个 LCC profile 和两个语言文件。安装位置为 `~/Applications/Photons Studio.app`。build 15 的验证实例已退出，旧应用已移入 `~/.Trash/Photons-local-035-15-20261129-173704/`。仍在使用的 build 14 接片窗口保留。build 16 为本地安装版。
+
+在已安装的新版启动 NYC-nine 验证图库，选择 B0001180 至 B0001172 共九张 3FR，确认模式选择页只显示拼接模式。然后进入移轴工作区，用现有文件行依次建立 #1–3、#4–6、#7–9 三个同高组，全程无需额外弹窗。点击「完成」「重新配准」后，实际工作区显示三组成员、九张原片及 24,947 × 17,967（448.2 MP）的就绪预览。九张均未填写毫米读数，工作区保持打开。iPad Pro 模拟器在最终双语资源上重跑同一界面测试，1 项通过。未在实体 iPad 运行。
+
+[新版 Mac 拼接界面](../../local/pano-bind-1129/Photons-build16-panorama.png) · [建立三组绑定的界面](../../local/pano-bind-1129/Photons-build16-bindings.png)
