@@ -1,4 +1,8 @@
 {
+  "panorama.bind.invalid": "The binding refers to a photo outside this panorama.",
+  "panorama.bind.insufficient": "The overlaps do not support these bindings. Check group membership and shift readings.",
+  "panorama.bind.matchGroup": "Aligning bound photos {0}",
+  "panorama.bind.matchSlice": "Matching slices {0} ↔ {1} of {2}",
   "workspaceHelp.title": "Help",
   "workspaceHelp.subtitle": "Follow the on-screen guide to get to know the Photons workspace.",
   "workspaceHelp.replay": "Replay Getting Started Guide",

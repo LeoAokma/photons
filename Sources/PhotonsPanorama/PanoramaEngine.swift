@@ -37,7 +37,7 @@ public final class PanoramaEngine {
     }
 
     public func analyze(urls: [URL], options: PanoramaOptions = .init(),knownPositions:[Int:CGPoint]=[:],
-                        shiftHints:[Int:PanoramaShiftPosition]=[:],sensorOverride:SensorSize?=nil,
+                        shiftHints:[Int:PanoramaShiftPosition]=[:],axisBindings: PanoramaAxisBindings = .init(), sensorOverride:SensorSize?=nil,
                         registrationMode:PanoramaRegistrationMode = .shift,
                         cancellation: PanoramaCancellation = .init(), progress: Progress = { _ in }) throws -> PanoramaPlan {
         guard urls.count >= 2 else { throw PanoramaFailure(urls.isEmpty ? L10n.tr("977f178f562a") : L10n.tr("2e0b7140c7cc")) }
@@ -61,6 +61,44 @@ public final class PanoramaEngine {
             grays.append(PanoramaRaster(image:image,context:context,width:Int(image.extent.width),height:Int(image.extent.height)).gray)
             coarse.append(PanoramaRaster(image:image,context:context,width:Int(image.extent.width)/2,height:Int(image.extent.height)/2).gray)
         }
+        let positions = knownPositions.mapValues(PanoramaShiftPosition.init).merging(shiftHints) { _, hint in hint }
+        var transforms: [PanoramaTransform]
+        let scores: [Double], projective: Bool
+        if registrationMode == .shift && !axisBindings.isEmpty {
+            let pixelsPerMM = (sensorOverride ?? first.sensor).map {
+                CGSize(width: Double(grays[0].width) / $0.width, height: Double(grays[0].height) / $0.height)
+            }
+            let result = try PanoramaSliceRegistration.solve(fine: grays, coarse: coarse, positions: positions,
+                pixelsPerMM: pixelsPerMM, bindings: axisBindings, cancellation: cancellation, progress: progress)
+            transforms = result.origins.map { .translation(CGPoint(x: $0.x / scale, y: $0.y / scale)) }
+            scores = result.scores
+            projective = false
+        } else {
+            (transforms, scores, projective) = try registerFrames(sources: sources, grays: grays, coarse: coarse,
+                scale: scale, positions: positions, sensorOverride: sensorOverride, registrationMode: registrationMode,
+                cancellation: cancellation, progress: progress)
+        }
+        let boxes=transforms.enumerated().map {$0.element.bounds(sources[$0.offset].size)}
+        let minX=floor(boxes.map(\.minX).min()!),minY=floor(boxes.map(\.minY).min()!)
+        let size=CGSize(width:ceil(boxes.map(\.maxX).max()!-minX),height:ceil(boxes.map(\.maxY).max()!-minY))
+        transforms=transforms.map {PanoramaTransform.translation(CGPoint(x:-minX,y:-minY)).multiplied(by:$0)}
+        let origins=transforms.map {$0.point(.zero)}
+        guard size.width*size.height < 600_000_000 else { throw PanoramaFailure(L10n.tr("04fcf0f7a641")) }
+        var plan = PanoramaPlan(sources:sources,origins:origins,size:size,registrationScores:scores,whiteBalance:wb,
+                                gains:[Double](repeating:1,count:sources.count),ownership:[],maskWidth:0,maskHeight:0,
+                                optical:OpticalEstimate(center:nil,confidence:0,explanation:L10n.tr("bef4c76fe825"),occludedEdges:[]),
+                                options:options,previewScale:scale,previewImages:images,preview:nil)
+        plan.registrationMode = registrationMode
+        if projective {plan.warps=transforms}
+        plan = try update(plan,options:options,cancellation:cancellation,progress:progress)
+        return plan
+    }
+
+    private func registerFrames(sources: [PanoramaSource], grays: [GrayRaster], coarse: [GrayRaster],
+                                scale: Double, positions: [Int: PanoramaShiftPosition], sensorOverride: SensorSize?,
+                                registrationMode: PanoramaRegistrationMode, cancellation: PanoramaCancellation,
+                                progress: Progress) throws -> ([PanoramaTransform], [Double], Bool) {
+        let first = sources[0]
         struct Edge { let a: Int; let b: Int; let transform: PanoramaTransform; let score: Double; var probes: [CGPoint] = [] }
         var edges: [Edge] = []
         func addTranslation(_ match: TranslationRegistration.Match, a: Int, b: Int) {
@@ -72,7 +110,6 @@ public final class PanoramaEngine {
             guard refined.score > 0.7 else { return }
             edges.append(Edge(a:a,b:b,transform:.translation(CGPoint(x:refined.offset.x/scale,y:refined.offset.y/scale)),score:refined.score))
         }
-        let positions = knownPositions.mapValues(PanoramaShiftPosition.init).merging(shiftHints) { _, hint in hint }
         if registrationMode == .shift {
         for a in 0..<sources.count-1 { for b in a+1..<sources.count {
             try cancellation.check(); progress(L10n.tr("ffa317474694" , String(describing: (a+1)), String(describing: (b+1))))
@@ -149,20 +186,7 @@ public final class PanoramaEngine {
             }
             if median(residuals)>12 {throw PanoramaFailure(L10n.tr("8a5142e9f53e"))}
         }
-        let boxes=transforms.enumerated().map {$0.element.bounds(sources[$0.offset].size)}
-        let minX=floor(boxes.map(\.minX).min()!),minY=floor(boxes.map(\.minY).min()!)
-        let size=CGSize(width:ceil(boxes.map(\.maxX).max()!-minX),height:ceil(boxes.map(\.maxY).max()!-minY))
-        transforms=transforms.map {PanoramaTransform.translation(CGPoint(x:-minX,y:-minY)).multiplied(by:$0)}
-        let origins=transforms.map {$0.point(.zero)}
-        guard size.width*size.height < 600_000_000 else { throw PanoramaFailure(L10n.tr("04fcf0f7a641")) }
-        var plan = PanoramaPlan(sources:sources,origins:origins,size:size,registrationScores:scores,whiteBalance:wb,
-                                gains:[Double](repeating:1,count:sources.count),ownership:[],maskWidth:0,maskHeight:0,
-                                optical:OpticalEstimate(center:nil,confidence:0,explanation:L10n.tr("bef4c76fe825"),occludedEdges:[]),
-                                options:options,previewScale:scale,previewImages:images,preview:nil)
-        plan.registrationMode = registrationMode
-        if projective {plan.warps=transforms}
-        plan = try update(plan,options:options,cancellation:cancellation,progress:progress)
-        return plan
+        return (transforms, scores, projective)
     }
 
     public func update(_ original: PanoramaPlan, options: PanoramaOptions,

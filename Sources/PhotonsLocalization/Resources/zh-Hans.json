@@ -1,4 +1,8 @@
 {
+  "panorama.bind.invalid": "绑定指向了本次接片以外的照片。",
+  "panorama.bind.insufficient": "重叠区域不足以验证这些绑定。请检查组内照片和移轴读数。",
+  "panorama.bind.matchGroup": "正在配准绑定组 {0}",
+  "panorama.bind.matchSlice": "正在匹配接片条带 {0} ↔ {1}（共 {2} 片）",
   "workspaceHelp.title": "帮助",
   "workspaceHelp.subtitle": "跟随屏幕上的提示，熟悉 Photons 工作区。",
   "workspaceHelp.replay": "重新查看入门教程",
