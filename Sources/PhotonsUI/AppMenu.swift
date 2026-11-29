@@ -292,6 +292,15 @@ public enum MainMenu {
         windowMenu.addItem(withTitle: L10n.tr("b762aec769a3"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windowMenu
 
+        let helpItem = NSMenuItem()
+        main.addItem(helpItem)
+        let help = NSMenu(title: L10n.tr("workspaceHelp.title"))
+        helpItem.submenu = help
+        let replay = help.addItem(withTitle: L10n.tr("workspaceHelp.replay"),
+                                  action: #selector(SettingsWindowController.replayWorkspaceGuide(_:)), keyEquivalent: "")
+        replay.target = SettingsWindowController.shared
+        NSApp.helpMenu = help
+
         return main
     }
 }

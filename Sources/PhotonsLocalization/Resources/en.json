@@ -1,4 +1,7 @@
 {
+  "workspaceHelp.title": "Help",
+  "workspaceHelp.subtitle": "Follow the on-screen guide to get to know the Photons workspace.",
+  "workspaceHelp.replay": "Replay Getting Started Guide",
   "macGuide.skip": "Skip",
   "macGuide.back": "Back",
   "macGuide.next": "Next",

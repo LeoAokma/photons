@@ -110,6 +110,11 @@ final class WorkspaceGuide: NSView {
         }
     }
 
+    func restart() {
+        index = 0
+        updateStep()
+    }
+
     @objc func advance() {
         if index + 1 == steps.count { finish(); return }
         index += 1

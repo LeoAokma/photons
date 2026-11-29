@@ -20,6 +20,17 @@ public final class SettingsWindowController: NSWindowController {
     }
     public required init?(coder: NSCoder) { fatalError("no nib") }
 
+    @objc func replayWorkspaceGuide(_ sender: Any?) {
+        let editor = NSApp.orderedWindows.lazy.compactMap { $0.windowController as? EditorWindowController }.first
+            ?? NSApp.windows.lazy.compactMap { $0.windowController as? EditorWindowController }.first
+        guard let editor, let editorWindow = editor.window else { return }
+        window?.orderOut(sender)
+        editorWindow.deminiaturize(sender)
+        editor.showWindow(sender)
+        editorWindow.makeKeyAndOrderFront(sender)
+        editor.replayWorkspaceGuide()
+    }
+
     @objc public func openSettings(_ sender: Any?) {
         showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
@@ -28,16 +39,17 @@ public final class SettingsWindowController: NSWindowController {
 }
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, workspace, hdr, performance, libraries, cache
+    case general, workspace, hdr, performance, libraries, cache, help
     var id: String { rawValue }
     var title: String {
-        switch self { case .cache: return L10n.tr("cache.title"); case .general: return L10n.tr("835b700e028c"); case .libraries: return L10n.tr("df3be042e1cf"); case .workspace: return L10n.tr("37979829426b"); case .hdr: return L10n.tr("f02381de45eb"); case .performance: return L10n.tr("58d26314335d") }
+        switch self { case .help: return L10n.tr("workspaceHelp.title"); case .cache: return L10n.tr("cache.title"); case .general: return L10n.tr("835b700e028c"); case .libraries: return L10n.tr("df3be042e1cf"); case .workspace: return L10n.tr("37979829426b"); case .hdr: return L10n.tr("f02381de45eb"); case .performance: return L10n.tr("58d26314335d") }
     }
     var symbol: String {
-        switch self { case .cache: return "internaldrive"; case .general: return "gearshape"; case .libraries: return "photo.stack"; case .workspace: return "rectangle.3.group"; case .hdr: return "sun.max"; case .performance: return "cpu" }
+        switch self { case .help: return "questionmark.circle"; case .cache: return "internaldrive"; case .general: return "gearshape"; case .libraries: return "photo.stack"; case .workspace: return "rectangle.3.group"; case .hdr: return "sun.max"; case .performance: return "cpu" }
     }
     var subtitle: String {
         switch self {
+        case .help: return L10n.tr("workspaceHelp.subtitle")
         case .cache: return L10n.tr("cache.subtitle")
         case .general: return L10n.tr("acb3664262f1")
         case .libraries: return L10n.tr("74ff79c4bef3")
@@ -105,6 +117,11 @@ struct SettingsView: View {
                         case .hdr: hdr
                         case .performance: performance
                         case .cache: PreviewCacheSettingsView()
+                        case .help:
+                            Button(L10n.tr("workspaceHelp.replay")) {
+                                SettingsWindowController.shared.replayWorkspaceGuide(nil)
+                            }
+                            .accessibilityIdentifier("settings.help.replay")
                         }
                     }.padding(.top, 20).padding(.bottom, 16)
                 }

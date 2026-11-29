@@ -33,20 +33,31 @@ private final class PhotoEditorWindow: NSWindow {
 /// menus are built in code, which is what every surviving editor in the survey does.
 public final class EditorWindowController: NSWindowController {
 
-    public func showFirstLaunchGuide() {
+    private var pendingGuideIsAutomatic: Bool?
+
+    public func showFirstLaunchGuide() { requestWorkspaceGuide(automatic: true) }
+
+    func replayWorkspaceGuide() { requestWorkspaceGuide(automatic: false) }
+
+    private func requestWorkspaceGuide(automatic: Bool) {
         let history = WorkspaceGuideHistory()
-        guard !history.hasSeen, let window else { return }
+        guard let window, !automatic || !history.hasSeen else { return }
         if window.attachedSheet != nil {
-            NotificationCenter.default.addObserver(self, selector: #selector(resumeFirstLaunchGuide(_:)),
-                name: NSWindow.didEndSheetNotification, object: window)
-        } else {
-            rootView.showGuide(history: history)
+            if pendingGuideIsAutomatic == nil {
+                NotificationCenter.default.addObserver(self, selector: #selector(resumeWorkspaceGuide(_:)),
+                    name: NSWindow.didEndSheetNotification, object: window)
+            }
+            pendingGuideIsAutomatic = (pendingGuideIsAutomatic ?? true) && automatic
+            return
         }
+        rootView.showGuide(history: history)
     }
 
-    @objc private func resumeFirstLaunchGuide(_ note: Notification) {
+    @objc private func resumeWorkspaceGuide(_ note: Notification) {
         NotificationCenter.default.removeObserver(self, name: NSWindow.didEndSheetNotification, object: window)
-        DispatchQueue.main.async { [weak self] in self?.showFirstLaunchGuide() }
+        guard let automatic = pendingGuideIsAutomatic else { return }
+        pendingGuideIsAutomatic = nil
+        DispatchQueue.main.async { [weak self] in self?.requestWorkspaceGuide(automatic: automatic) }
     }
 
     public let session = CatalogSession()

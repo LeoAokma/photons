@@ -1,4 +1,7 @@
 {
+  "workspaceHelp.title": "帮助",
+  "workspaceHelp.subtitle": "跟随屏幕上的提示，熟悉 Photons 工作区。",
+  "workspaceHelp.replay": "重新查看入门教程",
   "macGuide.skip": "跳过",
   "macGuide.back": "上一步",
   "macGuide.next": "下一步",

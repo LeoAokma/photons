@@ -389,7 +389,11 @@ public final class WorkspaceRootView: NSView {
     }
 
     func showGuide(history: WorkspaceGuideHistory) {
-        workspaceGuide?.removeFromSuperview()
+        if let current = workspaceGuide, current.superview === self {
+            current.restart()
+            window?.makeFirstResponder(current)
+            return
+        }
         layoutSubtreeIfNeeded()
         let overlay = WorkspaceGuide(workspace: self, history: history)
         addSubview(overlay, positioned: .above, relativeTo: nil)

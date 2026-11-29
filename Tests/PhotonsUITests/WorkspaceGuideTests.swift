@@ -4,6 +4,25 @@ import XCTest
 
 @MainActor
 final class WorkspaceGuideTests: XCTestCase {
+    func testHelpMenuReplaysFromSettingsAndRestartsExistingTour() throws {
+        let editor = EditorWindowController()
+        editor.showWindow(nil)
+        let settings = SettingsWindowController.shared
+        defer { settings.close(); editor.close() }
+        let menu = MainMenu.build()
+        let action = #selector(SettingsWindowController.replayWorkspaceGuide(_:))
+        let replay = try XCTUnwrap(menu.items.compactMap(\.submenu).flatMap(\.items).first { $0.action == action })
+        settings.openSettings(nil)
+        XCTAssertTrue(NSApp.sendAction(action, to: replay.target, from: replay))
+        XCTAssertFalse(settings.window?.isVisible ?? true)
+        let guide = try XCTUnwrap(editor.rootView.workspaceGuide)
+        guide.advance()
+        XCTAssertEqual(guide.index, 1)
+        XCTAssertTrue(NSApp.sendAction(action, to: replay.target, from: replay))
+        XCTAssertTrue(editor.rootView.workspaceGuide === guide)
+        XCTAssertEqual(guide.index, 0)
+    }
+
     func testTargetsNavigationAndPerBuildCompletion() throws {
         let name = "photons.guide.test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
