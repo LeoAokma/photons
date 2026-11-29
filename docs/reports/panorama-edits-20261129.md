@@ -84,3 +84,7 @@ Mac Release 直接运行 PostDenoise566Tests 10/10、DetailDenoiseTests 6/6、De
 ## UP-ORIGINAL
 
 85ac2737、e9635ea3（#547）。Mac 显示原图时在原有画布状态条中增加「修改前／Before」；进入变换会关闭原图，离开后可再次切换。维持原有状态条尺寸规范及按钮样式。涉及 LoupeStatusChip、LoupeController、菜单及双语资源。Mac Release 的 OriginalBadge547Tests 在中、英文各 2/2，实际检查控件文字、间距、菜单状态和快捷键入口，可独立回退。
+
+## UP-WB-MENU
+
+合入 e4312202（#568）：桌面手调色温／色调即标记「自定义」，直接选自定义保留当前数值，两张照片各自按文档重新显示。保留原照设置、含相同数值的菜单预设以及 WB-SCALE 的滑块行程。InspectorView 与新中英提示；无数据格式变更，可独立回退。本次 Release 运行 WhiteBalancePresetCustom568Tests 共 6/6。

@@ -1,4 +1,5 @@
 {
+  "wb.customSelection": "自定义 · {0}",
   "loupe.before": "修改前",
   "adjust.resetGuides": "清除引导线与透视",
   "adjust.resetGuides.help": "双击清除全部引导线，并将水平和垂直透视归零。",
