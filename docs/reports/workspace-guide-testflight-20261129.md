@@ -25,3 +25,7 @@ Mac 工作区以本构建独立记录「跳过／完成」。正常启动时在�
 ## TF-IPAD
 
 功能源码为 IPAD-HELP `c6e12a1a`，包含 MAC-TOUR、MAC-HELP 以及上一轮全景及 RAW 改动。使用 Studio.xcconfig 手动分发签名，iPadOS Release 归档（仅 iPad、最低 iPadOS 18）。`verify.py ios` 核实包名、版本 0.3.5（14）、分发描述文件、严格签名、dSYM UUID 以及七份内置 .photonslcc 的 SHA-256，归档未包含样片 RAW。使用 `xcodebuild -exportArchive` 上传；纽约时间 2026-11-29 01:22:57，Xcode 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。未使用实体 iPad 安装测试。Apple 的测试组分配另见 TF-GROUPS，回退代码不会撤销上传。
+
+## TF-MAC
+
+由同一功能提交 `c6e12a1a` 构建 Release、签名并归档。通过严格签名校验、分发描述文件、主程序及三个辅助程序的 dSYM UUID、沙盒内接片工作进程实测、七份镜头配置的 SHA-256 及无样片 RAW 检查。`xcodebuild -exportArchive` 在纽约时间 2026-11-29 01:24:08 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。iPad 上传记录见 `e6edc6a4`。同源码的本地 Mac 应用已启动；独立复制上轮接片测试图库，用 SQLite 在线备份生成副本。实际窗口通过辅助功能读到了跳过、上一步和下一步。此项没有从 TestFlight 另行下载安装；服务端分组状态见下节。
