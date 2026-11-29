@@ -23,18 +23,31 @@ enum PanoramaSliceRegistration {
         }
         let rowLinks = bindings.rows.reduce(0) { $0 + $1.count - 1 }
         let columnLinks = bindings.columns.reduce(0) { $0 + $1.count - 1 }
-        let axis: PanoramaAxisBindings.Axis = rowLinks >= columnLinks ? .row : .column
-        let groups = bindings.groups(on: axis)
+        let firstAxis: PanoramaAxisBindings.Axis = rowLinks >= columnLinks ? .row : .column
+        let otherAxis: PanoramaAxisBindings.Axis = firstAxis == .row ? .column : .row
+        var runs: [(axis: PanoramaAxisBindings.Axis, frames: [Int])] = []
+        var grouped = Set<Int>()
+        for axis in [firstAxis, otherAxis] {
+            for group in bindings.groups(on: axis) {
+                let unused = group.filter { !grouped.contains($0) }
+                if unused.count >= 2 {
+                    runs.append((axis, unused))
+                    grouped.formUnion(unused)
+                }
+            }
+        }
+        var readings = positions
         let row = bindings.labels(on: .row, count: frames.count)
         let column = bindings.labels(on: .column, count: frames.count)
         func expected(_ a: Int, _ b: Int) -> PanoramaShiftPosition {
-            let delta = pixelsPerMM.flatMap { scale in positions[a].flatMap { pa in positions[b]?.difference(from: pa, pixelsPerMM: scale) } }
+            let delta = pixelsPerMM.flatMap { scale in readings[a].flatMap { pa in readings[b]?.difference(from: pa, pixelsPerMM: scale) } }
             return .init(x: column[a] == column[b] ? 0 : delta?.x, y: row[a] == row[b] ? 0 : delta?.y)
         }
         let radius = max(4, max(pixelsPerMM?.width ?? 0, pixelsPerMM?.height ?? 0) * 1.5)
         func single(_ i: Int) -> Slice { Slice(anchor: i, origin: .zero, coarse: coarse[i], fine: fine[i]) }
         var internalEdges: [Edge] = []
-        for group in groups {
+        var slopes: [Double] = []
+        for (axis, group) in runs {
             progress(L10n.tr("panorama.bind.matchGroup", numbers(group)))
             for (k, a) in group.enumerated() { for b in group.dropFirst(k+1) {
                 try cancellation.check()
@@ -42,30 +55,42 @@ enum PanoramaSliceRegistration {
                     let along = axis == .row ? e.offset.x : e.offset.y
                     let across = axis == .row ? e.offset.y : e.offset.x
                     // A small sensor-to-stage roll appears as transverse pixel motion within a run.
-                    if abs(across) <= 3 + abs(along) * 0.05 { internalEdges.append(e) }
+                    if abs(across) <= 3 + abs(along) * 0.05 {
+                        internalEdges.append(e)
+                        if abs(along) > 32 { slopes.append((axis == .row ? across : -across) / along) }
+                    }
                 }
             }}
         }
-        let slopes = internalEdges.compactMap { e -> Double? in
-            let v = e.offset
-            let along = axis == .row ? v.x : v.y
-            guard abs(along) > 32 else { return nil }
-            return (axis == .row ? v.y : -v.x) / along
-        }
         let angle = atan(median(slopes))
-        if groups.count == 1, groups[0].count == frames.count,
+        if runs.count == 1, runs[0].frames.count == frames.count,
            let origins = fit(frames, edges: internalEdges, columns: column, rows: row, angle: angle),
            !internalEdges.isEmpty {
             return result(frames, origins: origins, edges: internalEdges)
         }
         var edges: [Edge] = [], slices: [Slice] = []
-        let grouped = Set(groups.joined())
-        for group in groups {
+        for (axis, group) in runs {
             let measured = internalEdges.filter { group.contains($0.a) && group.contains($0.b) }
             if let local = fit(group, edges: measured, columns: column, rows: row, angle: angle),
                let slice = try composite(group, origins: local, fine: fine, axis: axis, cancellation: cancellation) {
                 slices.append(slice)
                 edges += measured
+                if let pixelsPerMM {
+                    // Convert readings on any member to the strip anchor, independently on each
+                    // axis. A reading directly on the anchor already has the desired reference.
+                    var xs: [Double] = [], ys: [Double] = []
+                    for (i,p) in zip(group,local) {
+                        if let x = positions[i]?.x {
+                            xs.append(x - (cos(angle)*p.x + sin(angle)*p.y)/pixelsPerMM.width)
+                        }
+                        if let y = positions[i]?.y {
+                            ys.append(y + (-sin(angle)*p.x + cos(angle)*p.y)/pixelsPerMM.height)
+                        }
+                    }
+                    let anchor = positions[slice.anchor]
+                    readings[slice.anchor] = .init(x: anchor?.x ?? (xs.isEmpty ? nil : median(xs)),
+                                                    y: anchor?.y ?? (ys.isEmpty ? nil : median(ys)))
+                }
             } else {
                 // Another strip can supply an overlap that is missing inside this group.
                 slices += group.map(single)
@@ -79,6 +104,21 @@ enum PanoramaSliceRegistration {
                 edges.append(e)
             }
         }}
+        // A long strip can spend its descriptor budget on a single foreground object. If the
+        // whole-strip graph is incomplete, seek independent matches in separated strip regions.
+        if slices.count > 1 && (edges.isEmpty || fit(frames, edges: edges, columns: column, rows: row, angle: angle) == nil) {
+            let regions = slices.map(sections)
+            for i in slices.indices { for j in slices.indices where j > i {
+                let a = slices[i].anchor, b = slices[j].anchor
+                guard !edges.contains(where: { $0.a == a && $0.b == b }) else { continue }
+                try cancellation.check()
+                progress(L10n.tr("panorama.bind.regionMatch", String(i+1), String(j+1)))
+                if let edge = try regionalMatch(regions[i], regions[j], expected: expected(a,b),
+                                                radius: radius, cancellation: cancellation) {
+                    edges.append(edge)
+                }
+            }}
+        }
         guard !edges.isEmpty, let origins = fit(frames, edges: edges, columns: column, rows: row, angle: angle) else {
             throw PanoramaFailure(L10n.tr("panorama.bind.insufficient"))
         }
@@ -93,17 +133,62 @@ enum PanoramaSliceRegistration {
     private static func numbers(_ group: [Int]) -> String { group.map { String($0 + 1) }.joined(separator: ", ") }
 
     private static func match(_ a: Slice, _ b: Slice, expected: PanoramaShiftPosition, radius: Double,
-                              cancellation: PanoramaCancellation) throws -> Edge? {
+                              verifyRegion: Bool = false, cancellation: PanoramaCancellation) throws -> Edge? {
         let dx = b.origin.x - a.origin.x, dy = b.origin.y - a.origin.y
         let sx = Double(a.coarse.width) / Double(a.fine.width), sy = Double(a.coarse.height) / Double(a.fine.height)
         let hint = PanoramaShiftPosition(x: expected.x.map { ($0 + dx) * sx }, y: expected.y.map { ($0 + dy) * sy })
         guard let m = try TranslationRegistration.align(a.coarse, b.coarse, expected: hint, radius: radius * max(sx,sy),
                                                         cancellation: cancellation) else { return nil }
+        if verifyRegion {
+            let bounds = m.anchors.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
+            guard m.inliers >= 12, bounds.width >= 32, bounds.height >= 24,
+                  TranslationRegistration.correlation(a.coarse, b.coarse, offset: m.offset) > 0.7 else { return nil }
+        }
         let start = CGPoint(x: m.offset.x / sx, y: m.offset.y / sy)
         let anchors = m.anchors.map { CGPoint(x: $0.x / sx, y: $0.y / sy) }
         let refined = TranslationRegistration.refine(a.fine, b.fine, offset: start, radius: 2, anchors: anchors)
-        guard refined.score > 0.7 else { return nil }
+        guard refined.score > (verifyRegion ? 0.8 : 0.7) else { return nil }
         return Edge(a: a.anchor, b: b.anchor, offset: CGPoint(x: refined.offset.x-dx, y: refined.offset.y-dy), score: refined.score)
+    }
+
+    private static func sections(_ slice: Slice) -> [Slice] {
+        let horizontal = slice.coarse.width >= slice.coarse.height
+        let length = horizontal ? slice.coarse.width : slice.coarse.height
+        let count = min(3, length / 64)
+        guard count >= 2 else { return [slice] }
+        func crop(_ raster: GrayRaster, from lo: Int, to hi: Int) -> GrayRaster {
+            if !horizontal {
+                return GrayRaster(width: raster.width, height: hi-lo,
+                                  values: Array(raster.values[(lo*raster.width)..<(hi*raster.width)]))
+            }
+            let rows = (0..<raster.height).flatMap { y in raster.values[(y*raster.width+lo)..<(y*raster.width+hi)] }
+            return GrayRaster(width: hi-lo, height: raster.height, values: rows)
+        }
+        let fineLength = horizontal ? slice.fine.width : slice.fine.height
+        return (0..<count).map { k in
+            let lo = k*length/count, hi = (k+1)*length/count
+            let start = lo*fineLength/length, end = hi*fineLength/length
+            let offset = CGFloat(start)
+            let origin = CGPoint(x: slice.origin.x + (horizontal ? offset : 0),
+                                 y: slice.origin.y + (horizontal ? 0 : offset))
+            return Slice(anchor: slice.anchor, origin: origin, coarse: crop(slice.coarse, from: lo, to: hi),
+                         fine: crop(slice.fine, from: start, to: end))
+        }
+    }
+
+    private static func regionalMatch(_ a: [Slice], _ b: [Slice], expected: PanoramaShiftPosition,
+                                      radius: Double, cancellation: PanoramaCancellation) throws -> Edge? {
+        guard a.count >= 2, b.count >= 2 else { return nil }
+        var found: [Edge] = []
+        for left in a { for right in b {
+            try cancellation.check()
+            if let edge = try match(left,right,expected: expected,radius: radius,verifyRegion: true,cancellation: cancellation) {
+                found.append(edge)
+            }
+        }}
+        guard let best = found.max(by: { $0.score < $1.score }),
+              found.allSatisfy({ hypot($0.offset.x-best.offset.x, $0.offset.y-best.offset.y) <= 4 }) else { return nil }
+        return best
     }
 
     /// Fit each mechanical axis with one coordinate per bound group. The common roll converts

@@ -1,4 +1,5 @@
 {
+  "panorama.bind.regionMatch": "正在核对条带 {0} 与 {1} 的不同重叠区域",
   "panorama.bind.title": "照片绑定",
   "panorama.bind.count": "{0} 组",
   "panorama.bind.instructions": "选择至少两张照片，再指定同高或同列。先接组内照片，再用条带间的重叠区域配准。",

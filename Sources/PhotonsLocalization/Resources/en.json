@@ -1,4 +1,5 @@
 {
+  "panorama.bind.regionMatch": "Checking separate overlap regions of strips {0} and {1}",
   "panorama.bind.title": "Photo Bindings",
   "panorama.bind.count": "{0} groups",
   "panorama.bind.instructions": "Select at least two photos and assign a row or column. Each group is stitched first, then its strip is matched against the others.",
