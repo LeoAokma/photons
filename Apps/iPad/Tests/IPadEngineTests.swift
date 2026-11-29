@@ -246,7 +246,11 @@ final class IPadEngineTests: XCTestCase {
         let profile = try await engine.profile(summary.id)
         try profile.validate()
         XCTAssertEqual(summary.captureCount,profile.captures.count)
-        XCTAssertFalse(profile.notes.isEmpty); XCTAssertNotNil(LCCProfileSummary(profile).calibrationBody)
+        let stored = try LCCProfileCodec.decode(Data(contentsOf: LCCProfileStore().url(for: summary.id)))
+        XCTAssertEqual(profile.notes, stored.notes)
+        XCTAssertEqual(summary.name, profile.name)
+        XCTAssertEqual(summary.camera, profile.camera)
+        XCTAssertNotNil(LCCProfileSummary(profile).calibrationBody)
         for orientation in profile.orientations {
             let captures = profile.captures(for: orientation), bounds = MobileProfileCoverage.bounds(profile.captures(for: orientation))
             XCTAssertFalse(bounds.isNull)

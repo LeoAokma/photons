@@ -88,3 +88,7 @@ Mac Release 直接运行 PostDenoise566Tests 10/10、DetailDenoiseTests 6/6、De
 ## UP-WB-MENU
 
 合入 e4312202（#568）：桌面手调色温／色调即标记「自定义」，直接选自定义保留当前数值，两张照片各自按文档重新显示。保留原照设置、含相同数值的菜单预设以及 WB-SCALE 的滑块行程。InspectorView 与新中英提示；无数据格式变更，可独立回退。本次 Release 运行 WhiteBalancePresetCustom568Tests 共 6/6。
+
+## QA-PROFILE
+
+iPad 全部 47 个引擎测试初次运行，42 通过、4 个外部样片跳过、1 项旧断言失败，另有 1 项 UI 测试通过。旧测试要求 43XL 的备注非空，和 a7af2588 的产品数据冲突。改为比较安装文件与详情读回的实际备注，并校验机身、名称、拍摄数和覆盖区域。仅改测试，不写标定文件。iPad 模拟器单项重跑通过。WB-SCALE 对应 Mac Release 套件另已复验 8/8。
