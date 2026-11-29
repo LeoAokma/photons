@@ -58,14 +58,16 @@ extension RenderGraph {
     /// committing, since the GPU uses half-float arithmetic and the solver uses Double.
     public func automaticallyColored(_ edit: EditModel) throws -> EditModel {
         var staged = edit
+        staged.color.vibrance = 0
+        staged.color.saturation = 0
         for _ in 0..<3 {
             try Task.checkCancellation()
             let metrics = AutoColor.metrics(from: try measureLinearSample(staged))
             let plan = AutoColor.plan2D(metrics, currentVibrance: staged.color.vibrance,
                                         currentSaturation: staged.color.saturation,
-                                        floorVibrance: edit.color.vibrance, floorSaturation: edit.color.saturation)
-            let vibrance = max(edit.color.vibrance, plan.vibrance)
-            let saturation = max(edit.color.saturation, plan.saturation)
+                                        floorVibrance: 0, floorSaturation: 0)
+            let vibrance = plan.vibrance
+            let saturation = plan.saturation
             guard abs(staged.color.vibrance - vibrance) > 1e-9 || abs(staged.color.saturation - saturation) > 1e-9 else { break }
             staged.color.vibrance = vibrance
             staged.color.saturation = saturation

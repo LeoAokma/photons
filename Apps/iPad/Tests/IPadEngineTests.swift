@@ -419,6 +419,11 @@ final class IPadEngineTests: XCTestCase {
         let edited = try await worker.autoColor(photo, edit: source)
         XCTAssertEqual(edited.light, source.light)
         XCTAssertTrue(edited.color.saturation > source.color.saturation || edited.color.vibrance > source.color.vibrance)
+        source.color.saturation = 70; source.color.vibrance = 90
+        let fromHigh = try await worker.autoColor(photo, edit: source)
+        XCTAssertEqual(fromHigh, edited)
+        let again = try await worker.autoColor(photo, edit: edited)
+        XCTAssertEqual(again, edited)
     }
 
     func testAutoLightMeasuresThePhotoAndPreservesOtherAdjustments() async throws {
