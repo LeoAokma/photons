@@ -168,16 +168,19 @@ public extension GeometryGroup {
         let sourceSize = orientedSource(source)
         let space: CropSpace = perspective?.hasWarp == true ? .canvas : cropSpace
         let polygon: [NormalizedPoint]
+        let pixelSize: ImageSize
         let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
         if space == .canvas {
             let document = CropMath.documentCanvas(source: sourceSize,
                                                    straightenDegrees: angle,
                                                    perspective: perspective)
+            pixelSize = document.size
             polygon = corners.map { corner in
                 let p = PerspectiveMap.apply(document.forward, x: corner.0, y: corner.1)
                 return NormalizedPoint(p.x, p.y)
             }
         } else {
+            pixelSize = sourceSize
             let w = Double(max(sourceSize.width, 1)), h = Double(max(sourceSize.height, 1))
             let rotation = CropGeometry.RotationMatrix(degrees: angle)
             polygon = corners.map { corner in
@@ -187,7 +190,8 @@ public extension GeometryGroup {
                 return NormalizedPoint(0.5 + turned.x / w, 0.5 + turned.y / h)
             }
         }
-        guard let rect = AutoCropSolver.maximumRectangle(in: polygon) else { return nil }
+        let exact = MaxInscribedRect.maximumRectangle(in: polygon, aspect: aspectLock.ratio, pixelSize: pixelSize)
+        guard let rect = exact ?? (aspectLock.ratio == nil ? AutoCropSolver.maximumRectangle(in: polygon) : nil) else { return nil }
         var result = self
         result.crop = rect
         result.cropSpace = space

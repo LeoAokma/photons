@@ -56,3 +56,9 @@ Mac Release 直接运行 PostDenoise566Tests 10/10、DetailDenoiseTests 6/6、De
 上游 779abcf5、3462fb26、602ae8b6（#511／#518）移植到 Mac 和 iPad 共用的自动色彩按钮。测量前把饱和度和自然饱和度归零，再按图像求解；沿用肤色和通道裁剪保护，自动值的上限为自然饱和度 15、饱和度 8。此前已手动增加饱和度的照片也能重新计算。涉及 AutoColor、AutoLightMeasure 和两端共享的调用路径，独立于降噪。
 
 用同一算法源码单独编译 452／498／511 三组 XCTest 共 28 通过、1 个外部样片跳过。iPad 模拟器从负饱和度及高饱和度重新求解并重复应用，两次得到同一文档，曝光不变。
+
+## UP-CROP
+
+源仓库 f62ae409 和 9dc66bf3（#520、#522）的精确最大矩形求解接入两端已有的「自动裁切」。旋转及透视后按有效四边形计算；有比例锁时用实际转正后的像素画幅求解。该功能操作普通照片的变换草稿，与 PANO-COVERAGE 的拼接遮罩独立。保留旧求解器作为无比例限制时的数值退路。
+
+使用这次实现源码运行 AutoCropSolver489Tests、MaxInscribedRect520Tests、MaxInscribedRectAspect522Tests 共 10/10。包含穷举对照、旋转后非方形图片的锁定比例以及重复执行。Mac 与 iPad 共用 GeometryGroup.autoCropped。回退不会修改已保存的裁切框。

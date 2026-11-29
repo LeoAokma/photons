@@ -22,6 +22,21 @@ final class AutoCropSolver489Tests: XCTestCase {
         XCTAssertLessThan(applied.crop.width * applied.crop.height, 1)
     }
 
+    func testTransformedEditorCropHonorsLockedPixelRatio() throws {
+        let source = ImageSize(width: 800, height: 1200)
+        var geometry = GeometryGroup.identity
+        geometry.rotationDegrees = 7
+        geometry.quarterTurns = 1
+        geometry.perspectiveVertical = 0.18
+        geometry.aspectLock = .custom(1.5)
+        let applied = try XCTUnwrap(geometry.autoCropped(source: source))
+        let canvas = CropMath.documentCanvas(source: geometry.orientedSource(source), straightenDegrees: 7,
+                                             perspective: geometry.perspective).size
+        XCTAssertEqual(applied.crop.width * Double(canvas.width) / (applied.crop.height * Double(canvas.height)),
+                       1.5, accuracy: 1e-6)
+        XCTAssertNil(applied.autoCropped(source: source))
+    }
+
     func testAnUprightPictureIsTheWholeFrame() {
         let square = [NormalizedPoint(0, 0), NormalizedPoint(1, 0),
                       NormalizedPoint(1, 1), NormalizedPoint(0, 1)]
