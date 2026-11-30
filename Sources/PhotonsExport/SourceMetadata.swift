@@ -89,7 +89,17 @@ public struct ExportMetadataContext {
     /// Clamped to `ExportPreset.ppiRange` by the batch; re-clamped here for direct callers.
     public var ppi: Int?
     /// Structural panorama provenance, independent of personal EXIF / GPS policy.
-    public var panoramaData: Data? = nil
+    public var panoramaData: Data? = nil {
+        didSet { compositeManifest = panoramaData.map(PhotonsPanoramaLabel.isComposite(packet:)) ?? false }
+    }
+    private var compositeManifest = false
+    var panoramaLabel: Bool {
+        compositeManifest || PhotonsPanoramaLabel.isMarked(source?.xmp) ||
+            PhotonsPanoramaLabel.includesLabel(source?.exif[kCGImagePropertyExifUserComment as String] as? String)
+    }
+    private var retainedComment: String? {
+        level == .all ? source?.exif[kCGImagePropertyExifUserComment as String] as? String : nil
+    }
 
     public init(level: ExportMetadataLevel = .all, source: SourceMetadata? = nil,
                 edit: EditModel? = nil, author: String? = nil, copyright: String? = nil,
@@ -129,6 +139,11 @@ public struct ExportMetadataContext {
         case .all:
             properties = allProperties(outputWidth: width, outputHeight: height)
         }
+        if panoramaLabel {
+            var exif = properties[kCGImagePropertyExifDictionary] as? [String:Any] ?? [:]
+            exif[kCGImagePropertyExifUserComment as String] = PhotonsPanoramaLabel.appending(to:retainedComment)
+            properties[kCGImagePropertyExifDictionary] = exif
+        }
         addResolution(to: &properties, format: format)
         return properties
     }
@@ -165,7 +180,7 @@ public struct ExportMetadataContext {
            let built = try? XMPWriter.makeMetadata(for:edit, existing:source?.xmp,
                 context:XMPWriteContext(exifOrientation:1)).metadata,
            let copy = CGImageMetadataCreateMutableCopy(built) { metadata = copy }
-        else if panoramaData != nil { metadata = CGImageMetadataCreateMutable() }
+        else if panoramaData != nil || panoramaLabel { metadata = CGImageMetadataCreateMutable() }
         else { return nil }
         if format == .tiff {
             // ImageIO gives embedded XMP precedence over encoder properties. Compression describes this output.
@@ -177,6 +192,7 @@ public struct ExportMetadataContext {
             CGImageMetadataSetValueWithPath(metadata, nil, "photonsPano:Manifest" as CFString,
                                             PanoramaMetadataPacket.string(panoramaData) as CFString)
         }
+        if panoramaLabel { PhotonsPanoramaLabel.mark(metadata, existingComment:retainedComment) }
         // A source packet written by ImageIO carries the *source's* EXIF dimensions. The file we are
         // about to write has different ones (crop/scale), and ImageIO prefers the XMP over the
         // property dictionary when both are present — so update them here.

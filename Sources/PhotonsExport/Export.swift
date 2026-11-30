@@ -423,7 +423,7 @@ public enum Exporter {
         // PNG's writer always adds its own EXIF block (colour space + dimensions) even when asked
         // for nothing, and unlike JPEG it rejects the `NSNull` marker. A copy-image-source pass with
         // an empty metadata object removes it without re-encoding the pixels.
-        if metadata.level == .none && options.format == .png {
+        if metadata.level == .none && options.format == .png && metadata.panoramaData == nil && !metadata.panoramaLabel {
             try stripMetadata(at: url)
         }
         return []

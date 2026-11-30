@@ -6,6 +6,43 @@ import PhotonsPanorama
 @testable import PhotonsExport
 
 final class PanoramaMetadataExportTests:XCTestCase {
+    func testPhotonsLabelRoundTripsAcrossExportContainers() throws {
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:folder)}
+        let scene=CIImage(color:.gray).cropped(to:CGRect(x:0,y:0,width:96,height:48))
+        let input=folder.appendingPathComponent("input.tiff")
+        try CIContext().writeTIFFRepresentation(of:scene,to:input,format:.RGBA16,colorSpace:PanoramaEngine.linearSpace)
+        let plan=try PanoramaEngine().singlePhoto(PanoramaSource(url:input))
+        var manifest=PanoramaManifest(plan:plan)
+        let single=try manifest.encoded()
+        manifest.frames.append(manifest.frames[0]);manifest.weights.append(manifest.weights[0])
+        manifest.exposureGains=nil
+        let composite=try manifest.encoded()
+        let pixels=DisplayImage(width:96,height:48,rgba:[Float16](repeating:0.5,count:96*48*4),primaries:.sRGB,bitDepth:8)
+        for (packet,isComposite) in [(single,false),(composite,true)] {
+            let dng=folder.appendingPathComponent("sample-\(isComposite).dng")
+            try LinearDNGWriter.write(image:scene,context:CIContext(),to:dng,manifest:packet)
+            let dngMetadata=try XCTUnwrap(SourceMetadata.read(from:dng))
+            XCTAssertEqual(PhotonsPanoramaLabel.isMarked(dngMetadata.xmp),isComposite)
+            XCTAssertEqual(PhotonsPanoramaLabel.includesLabel(dngMetadata.exif[kCGImagePropertyExifUserComment as String] as? String),isComposite)
+            for level in [ExportMetadataLevel.all,.none] {
+                for format in ExportFormat.available(writableUTIs:Set(CGImageDestinationCopyTypeIdentifiers() as? [String] ?? [])) {
+                    var metadata=ExportMetadataContext(level:level,source:SourceMetadata(exif:[kCGImagePropertyExifUserComment as String:"Original note"]))
+                    metadata.panoramaData=packet
+                    let url=folder.appendingPathComponent("sample-\(isComposite)-\(level)."+format.fileExtension)
+                    try Exporter.write(pixels,to:url,options:ExportOptions(format:format),metadata:metadata)
+                    let reopened=try XCTUnwrap(SourceMetadata.read(from:url))
+                    XCTAssertEqual(PhotonsPanoramaLabel.isMarked(reopened.xmp),isComposite,url.lastPathComponent)
+                    let comment=reopened.exif[kCGImagePropertyExifUserComment as String] as? String
+                    XCTAssertEqual(PhotonsPanoramaLabel.includesLabel(comment),isComposite,url.lastPathComponent)
+                    if level == .none {XCTAssertFalse(comment?.contains("Original note") == true)}
+                    if isComposite && level == .all {XCTAssertTrue(comment?.contains("Original note") == true,url.lastPathComponent)}
+                }
+            }
+        }
+    }
+
     func testPortableGeometryMatchesRenderedCropTurnFlipAndPerspective() throws {
         let w=160,h=100
         var rgba=[Float16](repeating:1,count:w*h*4)

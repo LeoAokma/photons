@@ -142,6 +142,7 @@ public struct PanoramaManifest: Codable {
         let result=CGImageMetadataCreateMutable()
         CGImageMetadataRegisterNamespaceForPrefix(result,"https://photons.app/ns/panorama/1.0/" as CFString,"photonsPano" as CFString,nil)
         CGImageMetadataSetValueWithPath(result,nil,"photonsPano:Manifest" as CFString,PanoramaMetadataPacket.string(try encoded()) as CFString)
+        if isComposite { PhotonsPanoramaLabel.mark(result) }
         return result
     }
     public func encoded() throws -> Data { try JSONEncoder().encode(self) }

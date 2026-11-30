@@ -63,10 +63,12 @@ public enum LinearDNGWriter {
         tags.append(Entry(tag:50940,type:11,count:4,bytes:[Float(0),0,1,1].reduce(Data()) {$0+u32($1.bitPattern)}))
         long(51110,[1]) // DefaultBlackRender: none
         rationals(51109,[0],signed:true)
+        let isComposite = manifest.map(PhotonsPanoramaLabel.isComposite(packet:)) ?? false
         if let manifest {
             let metadata=CGImageMetadataCreateMutable()
             CGImageMetadataRegisterNamespaceForPrefix(metadata,"https://photons.app/ns/panorama/1.0/" as CFString,"photonsPano" as CFString,nil)
             CGImageMetadataSetValueWithPath(metadata,nil,"photonsPano:Manifest" as CFString,PanoramaMetadataPacket.string(manifest) as CFString)
+            if isComposite { PhotonsPanoramaLabel.mark(metadata) }
             if let xmp=CGImageMetadataCreateXMPData(metadata,nil) as Data? {
                 tags.append(Entry(tag:700,type:1,count:xmp.count,bytes:xmp))
             }
@@ -89,11 +91,20 @@ public enum LinearDNGWriter {
             Entry(tag:tag,type:type,count:values.count,bytes:values.reduce(Data()) {$0+(type==3 ? u16(UInt16($1)):u32($1))})
         }
         root += [re(254,4,[1]),re(256,4,[UInt32(pw)]),re(257,4,[UInt32(ph)]),re(258,3,[8,8,8]),re(259,3,[1]),re(262,3,[2]),re(273,4,[0]),re(274,3,[1]),re(277,3,[3]),re(278,4,[UInt32(ph)]),re(279,4,[UInt32(thumb.count)]),re(284,3,[1]),re(330,4,[0]),re(50970,4,[2])]
+        // ExifIFDPointer in IFD0 points to a real EXIF directory. Type 7 UserComment
+        // starts with the eight-byte EXIF ASCII character-code designator.
+        var exif: [Entry] = []
+        if isComposite {
+            root.append(re(34665,4,[0]))
+            let bytes = Data([65,83,67,73,73,0,0,0]) + Data(PhotonsPanoramaLabel.comment.utf8)
+            exif.append(Entry(tag:37510,type:7,count:bytes.count,bytes:bytes))
+        }
         root.sort {$0.tag<$1.tag}
         tags.sort { $0.tag < $1.tag }
         func header() -> Data {
             let rawIFD=8+2+root.count*12+4
-            let payloadOffset=rawIFD+2+tags.count*12+4
+            let exifOffset=rawIFD+2+tags.count*12+4
+            let payloadOffset=exifOffset+(exif.isEmpty ? 0 : 2+exif.count*12+4)
             var payload=Data()
             func ifd(_ entries:[Entry], raw:Bool)->Data {
                 var out=u16(UInt16(entries.count))
@@ -101,6 +112,7 @@ public enum LinearDNGWriter {
                     var bytes=entry.bytes
                     if raw && entry.tag==324 {bytes=offsets.reduce(Data()) {$0+u32($1)}}
                     if raw && entry.tag==325 {bytes=sizes.reduce(Data()) {$0+u32($1)}}
+                    if entry.tag==34665 {bytes=u32(UInt32(exifOffset))}
                     if !raw && entry.tag==330 {bytes=u32(UInt32(rawIFD))}
                     out += u16(entry.tag)+u16(entry.type)+u32(UInt32(entry.count))
                     if bytes.count<=4 {out += bytes+Data(repeating:0,count:4-bytes.count)}
@@ -113,11 +125,12 @@ public enum LinearDNGWriter {
             }
             var first=ifd(root,raw:false)
             let second=ifd(tags,raw:true)
+            let exifDirectory=exif.isEmpty ? Data() : ifd(exif,raw:false)
             let thumbOffset=UInt32(payloadOffset+payload.count)
             if let index=root.firstIndex(where:{$0.tag==273}) {
                 first.replaceSubrange((2+index*12+8)..<(2+index*12+12),with:u32(thumbOffset))
             }
-            return Data([0x49,0x49,42,0])+u32(8)+first+second+payload+thumb
+            return Data([0x49,0x49,42,0])+u32(8)+first+second+exifDirectory+payload+thumb
         }
         FileManager.default.createFile(atPath:url.path,contents:nil)
         let file = try FileHandle(forWritingTo:url)

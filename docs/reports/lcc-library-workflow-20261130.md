@@ -39,3 +39,9 @@
 基于 LCC-04（d88b2c63）。网格多选后，两端「信息」下的编辑器显示选中数量、共同值或「多个值」。机身、镜头、两轴移轴、俯仰和摇摆均可批量修改。只保存实际改动，混合数值可明确清空；选中集改变时先保存已编辑字段。读取按 400 张分块，写入使用同一事务。
 
 本次 Mac 定向测试 5 项通过。iPad 模拟器实际长按两选、批量填入水平 0、切换焦点、重新启动，再分别打开两张照片，确认水平均为 0、竖直仍空。首次测试按屏幕中被键盘滚出视野的控件取值失败，直接验证临时模拟器数据库值正确，重测改为重新打开照片后通过。未使用个人图库做写入测试。
+
+## LCC-06a · 导出全景标签
+
+依赖 LCC-03 的画幅身份。多来源接片或已明确为整幅接片的物理画幅写入 EXIF UserComment（37510）的独立一行 Photons Panorama，另写入现有 Photons XMP 命名空间的 ImageType=Panorama。普通单张的 LCC 清单继续支持重新对齐，不标为全景。复制带标记的照片保留标记。保留全元数据时保留原有注释，剥离个人元数据时只写技术身份。DNG 写入独立 EXIF IFD，PNG 剥离个人信息时保留接片的结构性数据。
+
+本次真实编码并通过 ImageIO 重开 JPEG、HEIC、TIFF、PNG、AVIF 和线性 DNG，校验独立字段与注释，测试全元数据、剥离个人元数据和单张对照。另验证裁切副本变换。两项 Mac 测试及 iPad 模拟器编译通过；未对第三方软件的字段展示做验证。参见 [Apple ImageIO EXIF 字段](https://developer.apple.com/documentation/imageio/exif-dictionary-keys) 和 [CIPA Exif 规范](https://www.cipa.jp/std/documents/e/DC-X008-Translation-2019-E.pdf)。
