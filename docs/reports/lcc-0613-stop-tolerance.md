@@ -1,11 +1,11 @@
 # 0613 已拼接 DNG 的 LCC 机身行程与标定覆盖
 
-| 编号 | 验收内容 | 依赖 |
-| --- | --- | --- |
-| LCC-0613-01 | 原始像素全景可容纳每个可动止点至多 0.3 mm 的机械偏差 | 现有机身数据库和像素间距推算 |
-| LCC-0613-02 | 在毫米和倍率双重限制内对镜头配置作最小等比放大，验证实测覆盖 | 01 |
-| LCC-0613-03A | 修复恢复图库胶片条时迟到的缩略图回调导致的崩溃 | 独立，在 03 验收中发现 |
-| LCC-0613-03 | 原 DNG 校正、回归与本地安装验收 | 01、02、03A |
+| 编号 | 提交 | 验收内容 | 依赖 |
+| --- | --- | --- | --- |
+| LCC-0613-01 | `1bee4679` | 原始像素全景可容纳每个可动止点至多 0.3 mm 的机械偏差 | 现有机身数据库和像素间距推算 |
+| LCC-0613-02 | `c6b5d75f` | 在毫米和倍率双重限制内对镜头配置作最小等比放大，验证实测覆盖 | 01 |
+| LCC-0613-03A | `8d570f3b` | 修复恢复图库胶片条时迟到的缩略图回调导致的崩溃 | 独立，在 03 验收中发现 |
+| LCC-0613-03 | 本记录的交付提交¹ | 原 DNG 校正、回归与本地安装验收 | 01、02、03A |
 
 ## LCC-0613-01 · 机身行程
 
@@ -32,3 +32,15 @@
 在本地 build 24 的 Boston 文件夹选择 0613、切换单图与胶片条时，真实进程因 NSTableView 接收已经不存在的行号而终止。图库仍有 123 张照片，但隐藏后的照片表格行数已为零。BrowserPaneController 现在在接触 AppKit 行视图前核对显示模式、当前素材范围和实际表格行数，且只清理与回调相符的待处理请求。
 
 本次运行 swift test --filter 'BrowserPaneDoubleClickTests|BrowserListThumbnailTests' 的 8 项通过。新增回归在真实图库窗口控制器隐藏照片列表后交付一张延迟到达的缩略图，再恢复列表。此项只涉及 Mac 浏览器及其测试，与镜头算法没有代码依赖，为本地修复，无移植源。回退会恢复浏览模式切换时的越界风险。
+
+## LCC-0613-03 · 原图库与安装版验收
+
+macOS 的 Release 回归选择 LCCNativeStopTests、LCCCrossBodyTests、LCCPostProcessTests、LCCTravelTests、LCCCameraTests、PanoramaBodyTests、PanoramaManualLCCTests、LCCPositionReferenceTests 和 LCCProfileTests，使用 Boston、Mt Tom、0604–0607 及已有导出样本运行。共 53 项通过，0 项失败；另有 1 项用于显式重新生成实测标定的任务按设计跳过。此后独立运行的 8 项 Mac 浏览器测试也全部通过。iPad 模拟器的手动预览和裁切两项通过，通用 iPadOS 设备目标的无签名 Release 构建通过。本次现场手动操作使用 Mac。
+
+采用旧窗口实际选择的 APO-Digitar 120N、Alpa 12 Max 0°、后背长边 11,664 px 和手动成片中心 (0.00, +7.21) mm。实拍自动和手动解算均在标定的实测覆盖内。保留完整 21,302 × 13,645 的输出几何；验收图为单独生成的 1,800 × 1,153 预览。自动解算的成片中心 Y 为 +3.40 mm，这是由照片内容估计的位置。两种结果都使用原始倍率 1×。
+
+本地预览文件位于 local/pano0613/0613-before.jpg、local/pano0613/0613-120N-center-7.21mm.jpg 和 local/pano0613/0613-120N-auto.jpg。同目录下的 accepted.log、ipad-accepted.log、ipad-device.log、browser.log 记录回归结果。打包时按字节检查 7 个内置镜头配置以及中、英文本地化资源。build 25 的安装位置为 ~/Applications/Photons Studio.app，程序修订为 8d570f3，版本号 0.3.5。
+
+已在签名校验通过的安装版打开已有 Panorama-Demo 图库，在 Boston 目录的照片列表选中 0613、切回单图和胶片条，再从图库进入独立 LCC。窗口已显示“校正预览已生成”，其中“校正后”已选中，“导出校正副本”可用，手动中心为 (0.00, +7.21) mm。此操作没有导出全尺寸副本。闭环核对了原 DNG 的 SHA-256、图库全部 276 条拍摄标注、277 张有效照片和 schema 10。上版 23 和临时验收版 24 已经逐项核查并移至用户废纸篓的 studio-035-23-first-use-guides 与 studio-035-24-lcc-stop-fit 目录，可恢复。此轮交付为本地版。
+
+¹ 交付提交可通过 `git log -1 --format=%h --grep='^Verify local build 25'` 精确找到。此交付仅增加验收记录。本地安装包和实拍素材均在版本库之外。
