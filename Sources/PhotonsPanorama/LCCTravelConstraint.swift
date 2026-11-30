@@ -5,6 +5,9 @@ import PhotonsLocalization
 /// registered span exceeds the physical travel do we reconcile submillimetre errors
 /// in the inferred millimetres. The registered pixel positions remain the originals.
 struct LCCTravelConstraint {
+    /// Maximum physical play at an individual moving stop, in millimetres.
+    static let stopToleranceMM = 0.3
+
     let horizontal: ClosedRange<Double>
     let vertical: ClosedRange<Double>
     let bounds: CGRect
@@ -17,11 +20,22 @@ struct LCCTravelConstraint {
         let margins = extraHalfSpans ?? Array(repeating:.zero,count:centers.count)
         func axis(_ values: [Double], margins: [Double], negative: Double, positive: Double) -> (ClosedRange<Double>, [Double])? {
             guard !values.isEmpty, values.count == margins.count, values.allSatisfy(\.isFinite),
-                  margins.allSatisfy({ $0.isFinite && $0 >= 0 && 2*$0 <= negative+positive }) else { return nil }
-            // A flattened native-pixel image may already span several sensor positions.
-            // Reserve its excess width on either side of its center.
-            let intervals = zip(values,margins).map { value, margin in
-                (value - (positive-margin))...(value + (negative-margin))
+                  margins.allSatisfy({ $0.isFinite && $0 >= 0 }) else { return nil }
+            var intervals: [ClosedRange<Double>] = []
+            for (center, margin) in zip(values, margins) {
+                let low = center + margin - positive
+                let high = center - margin + negative
+                if low <= high {
+                    intervals.append(low...high)
+                } else {
+                    // A flattened 1:1 stitch already includes the distance swept by the back.
+                    // Share excess span between its moving stops; a fixed stop contributes no play.
+                    let first = low - (positive > 0 ? Self.stopToleranceMM : 0)
+                    let last = high + (negative > 0 ? Self.stopToleranceMM : 0)
+                    guard first <= last + 1e-9 else { return nil }
+                    let balanced = first > last ? (first + last) / 2 : min(last, max(first, (low + high) / 2))
+                    intervals.append(balanced...balanced)
+                }
             }
             let low = intervals.map(\.lowerBound).max()!, high = intervals.map(\.upperBound).min()!
             if low <= high { return (low...high, Array(repeating: 0, count: values.count)) }
