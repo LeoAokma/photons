@@ -152,11 +152,23 @@ final class IPadUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["current-photo-name"].label,"Sample-01.tiff","Guide swipes must not navigate the underlying photo")
         app.buttons["grid-view"].tap(); XCTAssertEqual(first.value as? String,"Selected")
         first.press(forDuration: 0.7); app.buttons["photo-Sample-02.tiff"].tap()
-        app.buttons["panorama-tool"].tap(); app.buttons["choose-panorama-shift"].tap()
+        app.buttons["panorama-tool"].tap()
+        checkPages("Choose Shift for translated frames","Choose Perspective for camera rotation")
+        app.buttons["choose-panorama-shift"].tap()
+        checkPages("Panorama preview","Histogram")
         let export = app.buttons["panorama-export"]
-        XCTAssertTrue(export.wait(for: \.isEnabled,toEqual: true,timeout: 60))
-        app.buttons["panorama-guide"].tap(); checkPages("Panorama preview","Histogram")
-        XCTAssertTrue(export.isEnabled); app.buttons["close-panorama"].tap()
+        XCTAssertTrue(export.wait(for: \.isEnabled,toEqual:true,timeout:60))
+        app.buttons["panorama-guide"].tap()
+        XCTAssertEqual(title.label,"Panorama preview")
+        app.buttons["guide-close"].tap()
+        export.tap()
+        checkPages("Choose the output format","Set the output size")
+        XCTAssertTrue(app.buttons["confirm-export"].exists)
+        app.buttons["close-panorama-export"].tap()
+        export.tap()
+        XCTAssertTrue(app.buttons["confirm-export"].waitForExistence(timeout:10))
+        XCTAssertFalse(title.exists,"Reopening the export sheet should keep its tutorial dismissed")
+
     }
     @MainActor
     func testQuickStartAppearsOnceForEachBuildAndHelpCanReplay() throws {

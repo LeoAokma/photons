@@ -1,3 +1,4 @@
+import PhotonsWorkspaceUI
 import PhotonsLocalization
 import AppKit
 import PhotonsFileAccess
@@ -1198,7 +1199,7 @@ public struct ExportSheetView: View {
             if !model.rows.isEmpty {
                 results
             }
-            footer
+            footer.tourTarget("output.save")
         }
         // 388 —— 左右不等：左边 20，右边 20 + scrollerGutter(16)。面板加宽 16，内容右沿仍是 540。
         // overlay 式滚动指示条画在内容之上、不占布局宽度，所以这 16 pt 只能是**面板**多出来的宽度，
@@ -1234,6 +1235,7 @@ public struct ExportSheetView: View {
                 Text(L10n.tr("76420433f22d"))
                     .font(.system(size: ExportRowGrid.Font.title, weight: .semibold))
                 Spacer(minLength: 8)
+                ToolTutorialButton()
                 presetControls
             }
             if let errorText = model.errorText {
@@ -1320,7 +1322,7 @@ public struct ExportSheetView: View {
     /// 322 —— 322 之前这里是 7 行：水印不透明度曾经常驻，现在它是水印段里的第三行。
     @ViewBuilder
     private var residentRows: some View {
-        formatRow
+        formatRow.tourTarget("output.format")
         if model.preset.format == .tiff && !model.usesLinearDNG {
             ExportRowGridRow(
                 rowID: "export.tiffCompression",
@@ -1356,7 +1358,7 @@ public struct ExportSheetView: View {
                         axID: "export.quality") { typed in
             model.setQuality(typed / 100)
         }
-        sizeRow
+        sizeRow.tourTarget("output.size")
         if !model.usesLinearDNG {
         exportSliderRow(label: "PPI", value: Double(model.preset.effectivePPI ?? 240),
                         range: 72 ... 600, format: "%.0f", decimals: 0,

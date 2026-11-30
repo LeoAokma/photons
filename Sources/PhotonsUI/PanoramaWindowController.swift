@@ -453,8 +453,8 @@ private struct PanoramaWorkspace: View {
     @ObservedObject private var profileLibrary = LCCProfileLibraryModel.shared
     var body: some View {
         Group {
-            if model.choosingMode { modeSelection }
-            else { workspace }
+            if model.choosingMode { modeSelection.firstVisitTutorial(.panoramaMode) }
+            else { workspace.firstVisitTutorial(model.registrationMode == .shift ? .shiftWorkspace : .perspectiveWorkspace) }
         }
         .onChange(of: model.choosingMode) { _, choosing in
             if choosing { bindingSelection = PanoramaBindingSelection() }
@@ -486,19 +486,19 @@ private struct PanoramaWorkspace: View {
     }
     private var modeSelection: some View {
         VStack(alignment:.leading,spacing:24) {
-            Text(L10n.tr("e7e00c84ee53")).font(.largeTitle.bold())
+            HStack { Text(L10n.tr("e7e00c84ee53")).font(.largeTitle.bold()); Spacer(); ToolTutorialButton() }
             Text(L10n.tr("18a20c5ab680" , String(describing: (model.urls.count)))).foregroundStyle(.secondary)
             VStack(alignment:.leading,spacing:12) {
                 Label { Text(L10n.tr("e0a7acc067fd")) } icon: { PanoramaModeIcon() }.font(.title2.bold())
                 Text(L10n.tr("f6ec5765c5b6"))
                 Button(L10n.tr("0f638e919d73")) { model.prepare(mode:.shift) }.buttonStyle(.borderedProminent).controlSize(.large)
-                    .accessibilityIdentifier("panorama.mode.shift")
+                    .accessibilityIdentifier("panorama.mode.shift").tourTarget("mode.shift")
             }.padding(24).frame(maxWidth:.infinity,alignment:.leading).background(.quaternary,in:RoundedRectangle(cornerRadius:14))
             VStack(alignment:.leading,spacing:8) {
                 Label { Text(L10n.tr("713e40499206")) } icon: { PanoramaModeIcon(perspective:true) }.font(.title2)
                 Text(L10n.tr("panorama.perspectiveDescription")).foregroundStyle(.secondary)
                 Button(L10n.tr("0f638e919d73")) { model.prepare(mode:.perspective) }.buttonStyle(.borderedProminent).controlSize(.large)
-                    .accessibilityIdentifier("panorama.mode.perspective")
+                    .accessibilityIdentifier("panorama.mode.perspective").tourTarget("mode.perspective")
             }.padding(24).frame(maxWidth:.infinity,alignment:.leading).background(.quinary,in:RoundedRectangle(cornerRadius:14))
             Text(L10n.tr("62fd2de26931"))
                 .font(.callout).foregroundStyle(.secondary)
@@ -522,6 +522,7 @@ private struct PanoramaWorkspace: View {
                         }
                         if model.busy { VStack { Spacer(); ProgressView(model.status).padding(16).background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)) }.padding(20) }
                     }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .tourTarget("panorama.preview")
                     if let coverage = model.plan?.coverage {
                         PanoramaCoverageControls(coverage, crop: $model.cropUncovered)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
@@ -529,7 +530,7 @@ private struct PanoramaWorkspace: View {
                     if model.plan?.isRegistered == true { brightnessControls }
                 }
                 Divider()
-                ScrollView { inspector.padding(20) }.frame(width:340)
+                ScrollView { inspector.padding(20) }.frame(width:340).tourTarget("edit.controls")
             }
             Divider()
             HStack {
@@ -539,8 +540,9 @@ private struct PanoramaWorkspace: View {
                         .font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
+                ToolTutorialButton()
                 if model.busy { Button(L10n.tr("2cd0f3be8738")) { model.cancel() } }
-                Button(L10n.tr("630ca11bfbde")) { model.stitch() }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!model.canStitch)
+                Button(L10n.tr("630ca11bfbde")) { model.stitch() }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!model.canStitch).tourTarget("panorama.export")
             }.padding(16)
         }
     }

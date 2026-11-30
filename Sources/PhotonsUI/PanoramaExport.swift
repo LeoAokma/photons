@@ -56,7 +56,7 @@ final class PanoramaExportController {
 
     func present(in parent: NSWindow) {
         model.selectOutputTab(hdr:ProcessingPreferences.hdrPreview)
-        let hosting = NSHostingController(rootView: ExportSheetView(model: model))
+        let hosting = NSHostingController(rootView: ExportSheetView(model: model).firstVisitTutorial(plan.sources.count > 1 ? .panoramaExport : nil))
         hosting.sizingOptions = []
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: ExportRowGrid.panelWidth,
             height: ExportRowGrid.contentMaxHeight), styleMask: [.titled], backing: .buffered, defer: false)

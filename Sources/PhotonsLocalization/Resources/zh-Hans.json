@@ -1977,5 +1977,21 @@
   "guide.settings.ipad.library.title": "图片库",
   "guide.settings.ipad.library.body": "查看本机图库的照片数量，设置导入时是否跳过重复照片，并检查预览缓存。",
   "guide.settings.ipad.lenses.title": "镜头配置",
-  "guide.settings.ipad.lenses.body": "查看镜头的标定信息与平场样本。选对配置后，独立 LCC 和移轴接片都能使用相应的校正。"
+  "guide.settings.ipad.lenses.body": "查看镜头的标定信息与平场样本。选对配置后，独立 LCC 和移轴接片都能使用相应的校正。",
+  "guide.mode.shift.title": "平移机身或后背时选「移轴」",
+  "guide.mode.shift.body": "如果拍摄时镜头朝向相同，用后背或机身的移轴机构移动取景范围，请选移轴。可以提供毫米读数、同高或同列约束，也能使用匹配镜头的 LCC。",
+  "guide.mode.perspective.title": "转动相机时选「透视」",
+  "guide.mode.perspective.body": "如果拍摄时转动了相机，选择透视。软件利用重叠景物估算帧间变换；请在预览检查直线和边缘。",
+  "guide.edit.shift.title": "对齐各张照片",
+  "guide.edit.shift.body": "在右侧选择机身、朝向和画幅。有实测移轴量时可填写参考位置，或绑定同一行、同一列的照片，再重新配准。重叠很少时，可在手动放置中移动已拼好的组。",
+  "guide.edit.perspective.title": "检查透视接片",
+  "guide.edit.perspective.body": "查看重叠区域的接缝和重影，按需要调整去重影、曝光匹配及接缝柔化。透视配准依赖场景特征，无法由机身移轴读数确定像场位置。",
+  "guide.edit.coverage.title": "检查画面边缘",
+  "guide.edit.coverage.body": "检查预览中的空白边角和覆盖提示。需要完整矩形时可选择裁切遮罩。移轴模式还可以按镜头配置校正暗角，并单独检查标定覆盖。",
+  "guide.output.format.title": "选择成片格式",
+  "guide.output.format.body": "先确定交付 HDR 还是 SDR，再选择输出格式。要继续处理场景线性数据时，可选线性 DNG。",
+  "guide.output.size.title": "确定输出尺寸",
+  "guide.output.size.body": "保留原始尺寸可输出全分辨率接片；分享小图时可限制长边。检查预计大小，再决定是否调整尺寸或压缩。",
+  "guide.output.save.title": "开始渲染并保存",
+  "guide.output.save.body": "核对输出设置后点击导出，软件会渲染所选尺寸的全景文件。若出现移轴写回提示，可决定是否将解算结果存入原片的图库拍摄标注。"
 }

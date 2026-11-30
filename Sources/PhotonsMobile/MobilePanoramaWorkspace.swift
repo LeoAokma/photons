@@ -36,11 +36,12 @@ struct MobilePanoramaFlow: View {
                         Text(L10n.tr("ipad.261d16b51159")).foregroundStyle(.secondary)
                         choice(.shift, title: L10n.tr("ipad.b71c15ebb55f"), icon: "arrow.up.and.down.and.arrow.left.and.right", detail: L10n.tr("ipad.02328ac07839"))
                         choice(.perspective, title: L10n.tr("ipad.7899ba345db2"), icon: "perspective", detail: L10n.tr("ipad.407b4cb69332"))
+                        ToolTutorialButton()
                         Spacer()
                     }.frame(maxWidth: 760).padding(36).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(white: 0.075)).navigationTitle(L10n.tr("ipad.2be61912014b")).navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("3fd47edce45b")) { dismiss() } } }
-                }
+                }.firstVisitTutorial(.panoramaMode)
             }
         }.preferredColorScheme(.dark).tint(.orange)
     }
@@ -51,7 +52,7 @@ struct MobilePanoramaFlow: View {
                 VStack(alignment: .leading, spacing: 8) { Text(title).font(.title2.weight(.semibold)); Text(detail).font(.body).foregroundStyle(.secondary) }
                 Spacer(); Image(systemName: "chevron.right")
             }.padding(26).frame(maxWidth: .infinity, alignment: .leading).background(Color(white: 0.13), in: RoundedRectangle(cornerRadius: 18))
-        }.buttonStyle(.plain).accessibilityIdentifier("choose-panorama-\(value.rawValue)")
+        }.buttonStyle(.plain).accessibilityIdentifier("choose-panorama-\(value.rawValue)").tourTarget("mode."+value.rawValue)
     }
 }
 
@@ -144,6 +145,7 @@ struct MobilePanoramaWorkspace: View {
             }
         }.preferredColorScheme(.dark).tint(.orange)
         .task {
+            guide.firstVisit(mode == .shift ? .shiftWorkspace : .perspectiveWorkspace,steps:MobileGuideSteps.panorama(shift:mode == .shift))
             model.plan = nil; model.manifest = nil; model.frame = nil; model.error = nil
             do {
                 sources = try await model.engine.sourceInfo(photos)
@@ -181,8 +183,8 @@ struct MobilePanoramaWorkspace: View {
         }) {
             NavigationStack {
                 MobileExportSheet(model: model, cropUncovered: cropUncovered, onExport: { exportSaved = true })
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("3fd47edce45b")) { export = false }.disabled(model.busy) } }
-            }.preferredColorScheme(.dark)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("3fd47edce45b")) { export = false }.disabled(model.busy).accessibilityIdentifier("close-panorama-export") } }
+            }.preferredColorScheme(.dark).firstVisitTutorial(.panoramaExport)
         }
         .alert(L10n.tr("ipad.2be61912014b"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(L10n.tr("slices.ok")) { model.error = nil }

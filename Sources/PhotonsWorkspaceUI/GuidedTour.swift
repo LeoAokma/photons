@@ -90,7 +90,26 @@ extension EnvironmentValues {
     @Entry var guidedTour: GuidedTour? = nil
 }
 
+private struct TourScroller: ViewModifier {
+    @ObservedObject var tour: GuidedTour
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.onChange(of:tour.step?.target,initial:true) { _,id in
+                if let id { proxy.scrollTo(id,anchor:.center) }
+            }
+        }
+    }
+}
+
+private struct OptionalTourScroller: ViewModifier {
+    @Environment(\.guidedTour) private var tour
+    @ViewBuilder func body(content: Content) -> some View {
+        if let tour { content.modifier(TourScroller(tour:tour)) } else {content}
+    }
+}
+
 public extension View {
+    func scrollToTourSteps() -> some View { modifier(OptionalTourScroller()) }
     func tourTarget(_ id: String) -> some View { modifier(TourTarget(id:id)) }
 
     @ViewBuilder
@@ -107,6 +126,9 @@ public extension View {
         // safeAreaInset alone can leave its bottom export row behind the guide footer.
         environment(\.guidedTour,guide)
         .padding(.bottom,guide.active ? 64 : 0)
+        #if os(macOS)
+        .disabled(guide.active) // Also suspend shortcuts on controls behind the guide.
+        #endif
         .allowsHitTesting(!guide.active)
         .accessibilityHidden(guide.active)
         .overlay { if guide.active { TourOverlay(guide: guide).ignoresSafeArea() } }
@@ -179,9 +201,15 @@ private struct TourOverlay: View {
                             if guide.canContinue { guide.finishAndContinue() } else { guide.next() }
                         }.disabled(guide.index + 1 >= guide.steps.count && !guide.canContinue)
                             .accessibilityIdentifier("guide-next")
+                            #if os(macOS)
+                            .keyboardShortcut(.defaultAction)
+                            #endif
                         Spacer()
                         Button(L10n.tr("guide.close"),action: guide.close).buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("guide-close")
+                            #if os(macOS)
+                            .keyboardShortcut(.cancelAction)
+                            #endif
                     }.buttonStyle(.bordered).padding(.horizontal,20).padding(.bottom,bottom)
                 }
             }.foregroundStyle(.white).tint(.orange)

@@ -1977,5 +1977,21 @@
   "guide.settings.ipad.library.title": "Library",
   "guide.settings.ipad.library.body": "See how many photos are in this iPad library, choose whether to skip duplicates on import, and inspect the preview cache.",
   "guide.settings.ipad.lenses.title": "Lens profiles",
-  "guide.settings.ipad.lenses.body": "Inspect lens calibrations and their flat-field captures. Choose the matching profile when correcting a photo or a shift panorama."
+  "guide.settings.ipad.lenses.body": "Inspect lens calibrations and their flat-field captures. Choose the matching profile when correcting a photo or a shift panorama.",
+  "guide.mode.shift.title": "Choose Shift for translated frames",
+  "guide.mode.shift.body": "Use Shift when the lens kept pointing in the same direction and you moved the back or camera using its shift mechanism. You can supply millimetre readings, bind rows or columns, and apply a matching LCC profile.",
+  "guide.mode.perspective.title": "Choose Perspective for camera rotation",
+  "guide.mode.perspective.body": "Use Perspective when you turned the camera between exposures. Photons matches overlapping scene features. Inspect straight lines and edges in the preview.",
+  "guide.edit.shift.title": "Align shifted frames",
+  "guide.edit.shift.body": "Choose the body, orientation and sensor format at the right. Enter known shifts or bind photos in a row or column and realign. With little overlap, use manual placement to move registered groups together.",
+  "guide.edit.perspective.title": "Check perspective alignment",
+  "guide.edit.perspective.body": "Inspect seams and ghosting in overlapping areas. Adjust deghosting, exposure matching and seam softness as needed. Perspective alignment uses scene features; camera shift readings cannot locate the optical field here.",
+  "guide.edit.coverage.title": "Inspect the edges",
+  "guide.edit.coverage.body": "Look for empty corners and the coverage notice. Use the crop mask for a fully covered rectangle. In Shift mode you can also apply the lens profile and check calibration coverage separately.",
+  "guide.output.format.title": "Choose the output format",
+  "guide.output.format.body": "Choose HDR or SDR and the output format for your delivery. Choose linear DNG when you want to continue working with scene-linear data.",
+  "guide.output.size.title": "Set the output size",
+  "guide.output.size.body": "Keep the original size for a full-resolution panorama or limit the long edge for sharing. Check the estimated file size before choosing compression or a smaller output.",
+  "guide.output.save.title": "Render and save the panorama",
+  "guide.output.save.body": "Review the output settings and choose Export to render the panorama at the selected size. If prompted, decide whether to save the solved shifts in the source photos’ library capture notes."
 }

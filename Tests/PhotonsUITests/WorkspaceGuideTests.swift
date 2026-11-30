@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import PhotonsWorkspaceUI
 @testable import PhotonsUI
 
 @MainActor
@@ -21,6 +22,17 @@ final class WorkspaceGuideTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(action, to: replay.target, from: replay))
         XCTAssertTrue(editor.rootView.workspaceGuide === guide)
         XCTAssertEqual(guide.index, 0)
+    }
+
+    func testToolTutorialHistoryIsPerStageAndSurvivesReopening() throws {
+        let suite="tool-tour-"+UUID().uuidString
+        let defaults=try XCTUnwrap(UserDefaults(suiteName:suite))
+        defer {defaults.removePersistentDomain(forName:suite)}
+        let history=ToolTutorialHistory(defaults:defaults)
+        history.markSeen(.panoramaMode)
+        let reopened=ToolTutorialHistory(defaults:try XCTUnwrap(UserDefaults(suiteName:suite)))
+        XCTAssertTrue(reopened.hasSeen(.panoramaMode))
+        for stage in [ToolTutorial.shiftWorkspace,.perspectiveWorkspace,.panoramaExport] {XCTAssertFalse(reopened.hasSeen(stage))}
     }
 
     func testTargetsNavigationAndPerBuildCompletion() throws {

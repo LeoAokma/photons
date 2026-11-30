@@ -414,7 +414,7 @@ struct MobileExportSheet: View {
                     ForEach(settings.hdr ? ["heic", "jpeg", "tiff", "png", "dng"] : ["jpeg", "heic", "tiff", "png"], id: \.self) {
                         Text($0 == "dng" ? L10n.tr("ipad.d593198f3a9f") : $0.uppercased()).tag($0)
                     }
-                }.accessibilityIdentifier("export-format")
+                }.accessibilityIdentifier("export-format").tourTarget("output.format").id("output.format")
                 if settings.format == "tiff" {
                     if !settings.hdr {
                         Picker(L10n.tr("09220325fb3e"), selection: $settings.tiffBitDepth) {
@@ -433,7 +433,7 @@ struct MobileExportSheet: View {
                 Picker(L10n.tr("dc4ffb23c9a3"), selection: $settings.longEdge) {
                     Text(L10n.tr("ipad.961306829a55")).tag(0)
                     Text(L10n.tr("ipad.650d29374447")).tag(2048); Text(L10n.tr("ipad.a4cc512bd538")).tag(4096); Text(L10n.tr("ipad.f702ee55003d")).tag(6000)
-                }.accessibilityIdentifier("export-size")
+                }.accessibilityIdentifier("export-size").tourTarget("output.size").id("output.size")
                 if settings.longEdge == 0, let size = model.plan?.outputSize {
                     Text(L10n.tr("ipad.e637f11069bb", String(describing: (Int(size.width))), String(describing: (Int(size.height))))).font(.caption).foregroundStyle(.secondary)
                 }
@@ -442,7 +442,7 @@ struct MobileExportSheet: View {
             .disabled(model.busy)
             Section {
                 Text(L10n.tr("ipad.d153ac56fa98", Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Photons"))
-                if !model.busy { estimatedSizeLabel }
+                if !model.busy { estimatedSizeLabel; ToolTutorialButton() }
                 if let exportError {
                     Text(exportError).foregroundStyle(.orange).accessibilityIdentifier("export-error")
                 }
@@ -462,10 +462,10 @@ struct MobileExportSheet: View {
                                 else {startExport()}
                             } catch {exportError=error.localizedDescription}
                         }
-                    }.accessibilityIdentifier("confirm-export")
+                    }.accessibilityIdentifier("confirm-export").tourTarget("output.save").id("output.save")
                 }
             }
-        }.sheet(item:$writeback) { proposal in
+        }.scrollToTourSteps().sheet(item:$writeback) { proposal in
             CapturePositionWritebackView(proposal:proposal) { accepted in
                 writeback=nil
                 if accepted { startExport() }
