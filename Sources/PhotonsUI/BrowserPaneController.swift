@@ -937,9 +937,12 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         thumbRequests[row] = token
     }
 
-    private func thumbnailDidLoad(row: Int, key: ThumbKey, display: ImageSize, image: CGImage?) {
-        thumbRequests[row] = nil
-        guard let image, let session, row >= 0, row < session.assets.count else { return }
+    func thumbnailDidLoad(row: Int, key: ThumbKey, display: ImageSize, image: CGImage?) {
+        if thumbRequests[row]?.key.digest == key.digest { thumbRequests[row] = nil }
+        // A queued delivery can outlive the list. The catalog still has assets when
+        // the filmstrip takes over, but AppKit's table now has zero addressable rows.
+        guard showsPhotoList, let image, let session, session.assets.indices.contains(row),
+              row < photosTable.numberOfRows else { return }
         guard let cell = photosTable.view(atColumn: 0, row: row, makeIfNecessary: false) as? PhotoRowCell,
               cell.assetID == session.assets[row].id else { return }
         // The row may have been recycled between request and delivery; the asset id is the guard.

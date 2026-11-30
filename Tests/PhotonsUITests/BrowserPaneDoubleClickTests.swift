@@ -52,6 +52,25 @@ final class BrowserPaneDoubleClickTests: XCTestCase {
         return Library(package: package, catalog: catalog, id: id)
     }
 
+    func testLatePhotoListThumbnailAfterSwitchingToFilmstrip() throws {
+        let library = try makeLibrary()
+        let editor = EditorWindowController()
+        defer { editor.close() }
+        try editor.openLibrary(at: library.package)
+        let pane = editor.rootView.browserPane
+        pane.showsPhotoList = false
+        pane.refresh()
+        let asset = try XCTUnwrap(editor.session.assets.first)
+        XCTAssertEqual(pane.photoListForTesting.numberOfRows, 0)
+        let bitmap = try XCTUnwrap(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        pane.thumbnailDidLoad(row: 0, key: .preview(contentHash: asset.contentHash, tier: .t256),
+            display: .init(width: 34, height: 34), image: try XCTUnwrap(bitmap.makeImage()))
+        pane.showsPhotoList = true
+        pane.refresh()
+        XCTAssertEqual(pane.photoListForTesting.numberOfRows, 1)
+    }
+
     // MARK: - ① 表格的双击真的接上了
 
     func testThePhotoListHasADoubleActionAndATarget() throws {
