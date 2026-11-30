@@ -37,6 +37,7 @@ final class LCCWindowModel: ObservableObject {
     @Published var error: String?
     @Published var selected = 0
     @Published var saved = false
+    @Published var sensorFormat = LCCSensorFormat() { didSet { if sensorFormat != oldValue { invalidateCorrection() } } }
     @Published var cameraBody=PanoramaCameraBody.alpa12Max
     @Published var bodyOrientation=PanoramaBodyOrientation.degrees0
     @Published var profileID = LCCLensProfile.builtInID.uuidString
@@ -135,7 +136,8 @@ final class LCCWindowModel: ObservableObject {
     func correct(traditional:Bool) {
         guard !busy,scenes.indices.contains(selected) else {return}
         if traditional {guard canSave else {return};save()}
-        let index=selected,source=scenes[index],manifest=manifests[index]
+        let index=selected,source=sensorFormat.applying(to:scenes[index]),manifest=manifests[index].map { sensorFormat.applying(to:$0) }
+        guard sensorFormat.valid else { return }
         let flat=traditional ? flats[assignments[index]].source.url:nil
         let id=UUID(uuidString:profileID),position=CGPoint(x:shiftX,y:shiftY),refine=self.refine
         let suppliedPosition=positionConfirmed,body=cameraBody,orientation=bodyOrientation,reference=referenceFrame
@@ -188,8 +190,8 @@ final class LCCWindowModel: ObservableObject {
         }
     }
     var placementManifest:PanoramaManifest? {
-        if let manifest=manifests[selected] {return manifest}
-        return uncorrectedPreview.map {PanoramaManifest(plan:$0,bodyOrientation:bodyOrientation,cameraBody:cameraBody)}
+        if let manifest=manifests[selected] { return sensorFormat.applying(to:manifest) }
+        return uncorrectedPreview.map { sensorFormat.applying(to:PanoramaManifest(plan:$0,bodyOrientation:bodyOrientation,cameraBody:cameraBody)) }
     }
     func invalidateCorrection() {
         correctedManifest=nil;profilePreview=uncorrectedPreview
@@ -201,7 +203,7 @@ final class LCCWindowModel: ObservableObject {
             resolvedOffset=usePictureCenter ? placementManifest?.offset(pictureCenter:position):placementManifest?.offset(reference:referenceFrame,position:framePosition)
             positionExplanation=L10n.tr(usePictureCenter ? "lcc.position.manualCenter":"lcc.position.manual")
         } else {
-            let manifest=manifests[selected]
+            let manifest=manifests[selected].map { sensorFormat.applying(to:$0) }
             resolvedOffset=manifest?.profileOffsetMM
             if resolvedOffset == nil,let manifest,let i=manifest.frames.firstIndex(where:{$0.shiftMM != nil}),let shift=manifest.frames[i].shiftMM {
                 resolvedOffset=manifest.offset(reference:i,position:shift)
@@ -316,6 +318,7 @@ private struct LCCPairingView: View {
                 Button(L10n.tr("55a7bf2a5c93")) { model.pairInOrder(reverse:false) }.disabled(model.scenes.isEmpty || model.scenes.count != model.flats.count)
                 Button(L10n.tr("62f4f9bd810b")) { model.pairInOrder(reverse:true) }.disabled(model.scenes.isEmpty || model.scenes.count != model.flats.count)
             }
+            LCCSensorFormatPicker(format:$model.sensorFormat,recorded:model.scenes.indices.contains(model.selected) ? model.scenes[model.selected].sensor : nil)
             HSplitView {
                 ScrollView {
                     VStack(spacing:8) {
@@ -352,7 +355,7 @@ private struct LCCPairingView: View {
                 if model.busy { ProgressView().controlSize(.small) }
                 Text(model.status).font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button(L10n.tr("3077d89627b1")) { model.correct(traditional:true) }.disabled(!model.canSave)
+                Button(L10n.tr("3077d89627b1")) { model.correct(traditional:true) }.disabled(!model.canSave || !model.sensorFormat.valid)
                 Button(L10n.tr("8234d1bf247e")) { model.save() }.buttonStyle(.borderedProminent).disabled(!model.canSave)
             }
         }.padding(24).disabled(model.busy)
@@ -429,6 +432,8 @@ struct LCCProfileCorrectionView:View {
                         })).disabled(model.busy || model.manifests[model.selected]?.cameraBody != nil)
                         PanoramaBodyOrientationPicker(cameraBody:model.cameraBody,selection:Binding(get:{model.bodyOrientation},set:{model.bodyOrientation=$0;model.invalidateCorrection()}))
                             .disabled(model.busy || model.manifests[model.selected] != nil)
+                        LCCSensorFormatPicker(format:$model.sensorFormat,recorded:model.manifests[model.selected]?.frames.first?.sensor ?? (model.scenes.indices.contains(model.selected) ? model.scenes[model.selected].sensor : nil))
+                            .disabled(model.busy)
                         placement
                         Divider()
                         Text(L10n.tr("lcc.position.title")).font(.headline)
@@ -468,7 +473,7 @@ struct LCCProfileCorrectionView:View {
                 Text(model.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
                 Button(L10n.tr("lcc.preview.calculate")) {model.correct(traditional:false)}
-                    .disabled(model.busy || model.scenes.isEmpty || model.manifests[model.selected]?.correctionApplied == true)
+                    .disabled(model.busy || !model.sensorFormat.valid || model.scenes.isEmpty || model.manifests[model.selected]?.correctionApplied == true)
                     .accessibilityIdentifier("lcc.calculate")
                 Button(L10n.tr("1405051c6675")) {model.exportProfileCorrection()}
                     .buttonStyle(.borderedProminent).disabled(model.busy || model.correctedManifest == nil)

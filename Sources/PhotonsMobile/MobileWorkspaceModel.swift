@@ -436,11 +436,11 @@ final class MobileWorkspaceModel: ObservableObject {
             catch { if ticket == generation { rendering = false; self.error = error.localizedDescription } }
         }
     }
-    func correct(flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool,
+    func correct(flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool, sensorFormat: LCCSensorFormat = .init(),
                  body: PanoramaCameraBody, orientation: PanoramaBodyOrientation) {
         guard let photo = active else { return }
         run(L10n.tr("ipad.40c527f3f714")) {
-            let result = try await self.engine.correct(photo, flat: flat, profileID: profileID, position: position, refine: refine,
+            let result = try await self.engine.correct(photo, flat: flat, profileID: profileID, position: position, refine: refine, sensorFormat:sensorFormat,
                 body: body, orientation: orientation, cancellation: self.cancellation, progress: self.report)
             self.plan = result.0; self.manifest = result.1; self.frame = try await self.engine.frame(result.0, hdr: self.hdr); self.showGrid = false
         }

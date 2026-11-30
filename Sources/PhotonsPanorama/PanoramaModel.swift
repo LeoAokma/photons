@@ -62,7 +62,7 @@ public struct SensorSize: Codable, Equatable, Sendable {
 public struct PanoramaSource: Codable {
     public let url: URL
     public let size: CGSize
-    public let sensor: SensorSize?
+    public private(set) var sensor: SensorSize?
     public let camera: String
     public let orientation: Int
     public let temperature: Float?
@@ -96,6 +96,11 @@ public struct PanoramaSource: Codable {
             identified = SensorSize(width: s.height, height: s.width, source: s.source)
         }
         sensor = sensorOverride ?? identified
+    }
+    func withSensor(_ value: SensorSize?) -> Self {
+        var copy = self
+        copy.sensor = value
+        return copy
     }
     public func checkUnchanged() throws {
         var fresh = url; fresh.removeAllCachedResourceValues()

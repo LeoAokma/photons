@@ -12,6 +12,7 @@ struct MobileLCCSheet: View {
     @ObservedObject var model: MobileWorkspaceModel
     @Environment(\.dismiss) private var dismiss
     @State private var traditional = false
+    @State private var sensorFormat = LCCSensorFormat()
     @State private var flat: URL?
     @State private var flatPicker = false
     @State private var profileID: UUID?
@@ -31,6 +32,7 @@ struct MobileLCCSheet: View {
                     Text(L10n.tr("5c30b533510f")).tag(false)
                     if panorama == nil { Text(L10n.tr("ipad.034223f5e897")).tag(true) }
                 }.pickerStyle(.segmented)
+                if panorama == nil { LCCSensorFormatPicker(format:$sensorFormat) }
                 if traditional {
                     Button(flat?.lastPathComponent ?? L10n.tr("ipad.0e482b24c61f")) { flatPicker = true }
                     Text(L10n.tr("ipad.2a748956e4a0")).font(.caption).foregroundStyle(.secondary)
@@ -73,10 +75,10 @@ struct MobileLCCSheet: View {
                         model.correctPanorama(profileID: profileID, offset: offset, body: bodyType, orientation: orientation, cropToCoverage: cropToLCC)
                     } else {
                         model.correct(flat: traditional ? flat : nil, profileID: profileID,
-                            position: manual ? position : nil, refine: refine, body: bodyType, orientation: orientation)
+                            position: manual ? position : nil, refine: refine, sensorFormat:sensorFormat, body: bodyType, orientation: orientation)
                     }
                     dismiss()
-                }.disabled(traditional ? flat == nil : profileID == nil).accessibilityIdentifier("solve-lcc")
+                }.disabled(!sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc")
             } footer: {
                 Text(L10n.tr("ipad.a304e0f5b8e8"))
             }

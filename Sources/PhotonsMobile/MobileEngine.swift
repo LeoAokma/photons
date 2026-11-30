@@ -417,12 +417,12 @@ actor MobileEngine {
         try Task.checkCancellation()
         return try PanoramaEngine().applyingTone(plan,settings: settings,cancellation: .init(isCancelled: { Task.isCancelled }))
     }
-    func correct(_ photo: MobilePhoto, flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool,
+    func correct(_ photo: MobilePhoto, flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool, sensorFormat: LCCSensorFormat = .init(),
                  body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
                  cancellation: PanoramaCancellation,
                  progress: @Sendable @escaping (String, Double?) -> Void) throws -> (PanoramaPlan, PanoramaManifest?) {
         releaseWorkingMemory()
-        let scene = try PanoramaSource(url: photo.url)
+        let scene = try sensorFormat.applying(to:PanoramaSource(url: photo.url))
         if let flat {
             guard scene.isRAW, ImageSourceDecoder.isRAW(flat) else { throw MobileError.message(L10n.tr("ipad.e5b9fa63daa2")) }
             let lease = FileAccess(flat); defer { withExtendedLifetime(lease) {} }
@@ -431,7 +431,8 @@ actor MobileEngine {
         }
         guard let profileID else { throw MobileError.message(L10n.tr("ipad.02a8ea1eb9fc")) }
         let profile = try LCCProfileStore().load(profileID)
-        if let manifest = try PanoramaManifest.read(from: photo.url), manifest.frames.count > 1 {
+        if let recorded = try PanoramaManifest.read(from: photo.url), recorded.frames.count > 1 {
+            let manifest = sensorFormat.applying(to:recorded)
             let result = try LCCCorrectionEngine.postProcess(scene: scene, manifest: manifest, profile: profile,
                 offset: position.flatMap { manifest.offset(pictureCenter: $0) }, cameraBody: body,
                 cancellation: cancellation, progress: { progress($0, nil) })
