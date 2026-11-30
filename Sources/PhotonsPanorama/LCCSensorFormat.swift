@@ -4,6 +4,8 @@ import PhotonsLocalization
 public struct LCCSensorFormat: Equatable, Sendable {
     public enum Choice: Int, CaseIterable, Sendable { case automatic, medium44, medium54, fullFrame, custom }
     public var choice: Choice = .automatic
+    public var nativePanorama = false
+    public var sensorLongEdgePixels: Int?
     public var width = 43.8
     public var height = 32.9
     public init() {}
@@ -23,6 +25,46 @@ public struct LCCSensorFormat: Equatable, Sendable {
         }
         let swap = (pixels.height > pixels.width) != (h > w)
         return SensorSize(width:swap ? h : w,height:swap ? w : h,source:name)
+    }
+
+    public mutating func configure(for source: PanoramaSource, embedded: PanoramaManifest?) {
+        nativePanorama = embedded.map { $0.frames.contains { $0.sensor == nil } } ?? source.suggestsNativePanorama
+        sensorLongEdgePixels = source.nativeSensorLongEdge
+    }
+
+    public func nativeFootprint(pixels: CGSize, sensor: SensorSize?) -> CGSize? {
+        guard let sensor, let edge=sensorLongEdgePixels, edge > 0, edge <= 1_000_000,
+              pixels.width > 0, pixels.height > 0 else {return nil}
+        let pitch=max(sensor.width,sensor.height)/Double(edge)
+        return CGSize(width:pixels.width*pitch,height:pixels.height*pitch)
+    }
+
+    public func needsGeometry(source: PanoramaSource, embedded: PanoramaManifest?) -> Bool {
+        guard nativePanorama else {return false}
+        let back = sensor(recorded:embedded?.frames.compactMap(\.sensor).first ?? source.sensor,pixels:source.size)
+        return nativeFootprint(pixels:source.size,sensor:back) == nil
+    }
+
+    public func geometry(source: PanoramaSource, embedded: PanoramaManifest?,
+                         body: PanoramaCameraBody, orientation: PanoramaBodyOrientation) -> PanoramaManifest? {
+        if let embedded {
+            var copy=applying(to:embedded)
+            if nativePanorama {
+                for i in copy.frames.indices where embedded.frames[i].sensor == nil {
+                    let rect=copy.frames[i].sensorRect ?? copy.frames[i].rect
+                    let pixels=CGSize(width:rect.width*copy.canvas.width,height:rect.height*copy.canvas.height)
+                    let back=sensor(recorded:source.sensor ?? embedded.frames.compactMap(\.sensor).first,pixels:pixels)
+                    guard let footprint=nativeFootprint(pixels:pixels,sensor:back) else {return nil}
+                    copy.frames[i].sensor=back; copy.frames[i].nativeFootprintMM=footprint
+                }
+            }
+            return copy
+        }
+        guard nativePanorama else {return nil}
+        // A portrait-shaped stitch may have been captured with a landscape back.
+        let back = sensor(recorded:source.sensor,pixels:source.orientation >= 5 ? CGSize(width:1,height:2) : CGSize(width:2,height:1))
+        guard let back, let footprint=nativeFootprint(pixels:source.size,sensor:back) else {return nil}
+        return .init(nativeComposite:source,sensor:back,footprint:footprint,orientation:orientation,body:body)
     }
 
     public func applying(to source: PanoramaSource) -> PanoramaSource {

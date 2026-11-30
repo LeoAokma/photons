@@ -145,8 +145,8 @@ final class LCCWindowModel: ObservableObject {
     func correct(traditional:Bool) {
         guard !busy,scenes.indices.contains(selected) else {return}
         if traditional {guard canSave else {return};save()}
-        let index=selected,source=sensorFormat.applying(to:scenes[index]),manifest=manifests[index].map { sensorFormat.applying(to:$0) }
-        guard sensorFormat.valid else { return }
+        let index=selected,source=sensorFormat.applying(to:scenes[index]),manifest=sceneGeometry
+        guard sensorFormat.valid, !needsNativeGeometry else { return }
         let flat=traditional ? flats[assignments[index]].source.url:nil
         let id=UUID(uuidString:profileID),position=CGPoint(x:shiftX,y:shiftY),refine=self.refine
         let suppliedPosition=positionConfirmed,body=cameraBody,orientation=bodyOrientation,reference=referenceFrame
@@ -200,10 +200,10 @@ final class LCCWindowModel: ObservableObject {
         }
     }
     func alignManually() {
-        guard !busy, let base=uncorrectedPreview, scenes.indices.contains(selected), sensorFormat.valid,
+        guard !busy, let base=uncorrectedPreview, scenes.indices.contains(selected), sensorFormat.valid, !needsNativeGeometry,
               let id=UUID(uuidString:profileID), alignmentWindow == nil else { return }
         let source=sensorFormat.applying(to:scenes[selected])
-        let manifest=manifests[selected].map { sensorFormat.applying(to:$0) }
+        let manifest=sceneGeometry
         guard manifest?.correctionApplied != true else { return }
         guard let sensor=manifest?.frames.first?.sensor ?? source.sensor else { error=L10n.tr("2b2e356aa95e"); return }
         let body=cameraBody, orientation=bodyOrientation, offset=resolvedOffset ?? .zero, store=profileStore
@@ -259,8 +259,16 @@ final class LCCWindowModel: ObservableObject {
         }
     }
 
+    var needsNativeGeometry: Bool {
+        scenes.indices.contains(selected) && sensorFormat.needsGeometry(source:scenes[selected],embedded:manifests[selected])
+    }
+    var sceneGeometry: PanoramaManifest? {
+        guard scenes.indices.contains(selected) else { return manifests[selected].map { sensorFormat.applying(to:$0) } }
+        return sensorFormat.geometry(source:scenes[selected],embedded:manifests[selected],body:cameraBody,orientation:bodyOrientation)
+    }
     var placementManifest:PanoramaManifest? {
-        if let manifest=manifests[selected] { return sensorFormat.applying(to:manifest) }
+        if needsNativeGeometry {return nil}
+        if let manifest=sceneGeometry { return manifest }
         return uncorrectedPreview.map { sensorFormat.applying(to:PanoramaManifest(plan:$0,bodyOrientation:bodyOrientation,cameraBody:cameraBody)) }
     }
     func invalidateCorrection() {
@@ -273,7 +281,7 @@ final class LCCWindowModel: ObservableObject {
             resolvedOffset=usePictureCenter ? placementManifest?.offset(pictureCenter:position):placementManifest?.offset(reference:referenceFrame,position:framePosition)
             positionExplanation=L10n.tr(usePictureCenter ? "lcc.position.manualCenter":"lcc.position.manual")
         } else {
-            let manifest=manifests[selected].map { sensorFormat.applying(to:$0) }
+            let manifest=sceneGeometry
             resolvedOffset=manifest?.profileOffsetMM
             if resolvedOffset == nil,let manifest,let i=manifest.frames.firstIndex(where:{$0.shiftMM != nil}),let shift=manifest.frames[i].shiftMM {
                 resolvedOffset=manifest.offset(reference:i,position:shift)
@@ -328,6 +336,10 @@ final class LCCWindowModel: ObservableObject {
         let source=scenes[selected],manifest=manifests[selected]
         guard previewSourceURL != source.url || (uncorrectedPreview == nil && !busy) else { return }
         cancellation.cancel();cancellation=PanoramaCancellation();let token=cancellation
+        if previewSourceURL != source.url {
+            sensorFormat.configure(for:source,embedded:manifest)
+            if needsNativeGeometry {error=L10n.tr("lcc.native.missing")}
+        }
         previewSourceURL=source.url;showingOriginal=false
         profilePreview=nil;uncorrectedPreview=nil;correctedManifest=nil;referenceFrame=0;positionConfirmed=false;usePictureCenter=false
         do {
@@ -356,7 +368,7 @@ final class LCCWindowModel: ObservableObject {
                     self.profilePreview=plan;self.uncorrectedPreview=plan;self.busy=false;self.status=""
                     self.selectReference(0)
                     if let reading = self.libraryReading {
-                        self.usePictureCenter = manifest != nil
+                        self.usePictureCenter = self.sceneGeometry != nil
                         self.shiftX = reading.x ?? self.shiftX; self.shiftY = reading.y ?? self.shiftY
                         self.positionConfirmed = reading.point != nil
                         if self.positionConfirmed { self.refine = false; self.invalidateCorrection() }
@@ -475,7 +487,9 @@ private struct LCCWorkspaceView: View {
                 }.accessibilityIdentifier("lcc.manageProfiles")
             }.padding(.horizontal,24).padding(.top,16)
             if selection==0 {LCCPairingView(model:model)} else {LCCProfileCorrectionView(model:model)}
-        }.onChange(of:model.manifests.count) {_,count in if count>0 {selection=1}}
+        }.onChange(of:model.scenes.map(\.url)) { _, _ in
+            if !model.manifests.isEmpty || model.scenes.contains(where: \.suggestsNativePanorama) { selection=1 }
+        }
             .onAppear { LCCProfileLibraryModel.shared.ensureLoaded() }
 
     }
@@ -531,6 +545,8 @@ struct LCCProfileCorrectionView:View {
                             .disabled(model.busy || model.manifests[model.selected] != nil)
                         LCCSensorFormatPicker(format:$model.sensorFormat,recorded:model.manifests[model.selected]?.frames.first?.sensor ?? (model.scenes.indices.contains(model.selected) ? model.scenes[model.selected].sensor : nil))
                             .disabled(model.busy)
+                        LCCNativePanoramaPicker(format:$model.sensorFormat,hasGeometry:model.manifests[model.selected]?.frames.allSatisfy { $0.sensor != nil } == true,missing:model.needsNativeGeometry)
+                            .disabled(model.busy)
                         placement
                         Divider()
                         Text(L10n.tr("lcc.position.title")).font(.headline)
@@ -576,7 +592,7 @@ struct LCCProfileCorrectionView:View {
                     .disabled(model.busy || !model.sensorFormat.valid || model.placementManifest == nil || model.manifests[model.selected]?.correctionApplied == true)
                     .accessibilityIdentifier("lcc.alignment.open")
                 Button(L10n.tr("lcc.preview.calculate")) {model.correct(traditional:false)}
-                    .disabled(model.busy || !model.sensorFormat.valid || model.scenes.isEmpty || model.manifests[model.selected]?.correctionApplied == true)
+                    .disabled(model.busy || model.needsNativeGeometry || !model.sensorFormat.valid || model.scenes.isEmpty || model.manifests[model.selected]?.correctionApplied == true)
                     .accessibilityIdentifier("lcc.calculate")
                 Button(L10n.tr("1405051c6675")) {model.exportProfileCorrection()}
                     .buttonStyle(.borderedProminent).disabled(model.busy || model.correctedManifest == nil)
@@ -585,6 +601,9 @@ struct LCCProfileCorrectionView:View {
         }
         .onAppear {model.loadProfilePreview()}
         .onReceive(library.$profiles) { model.resolveRecordedProfile(in: $0) }
+        .onChange(of:model.needsNativeGeometry) { _, missing in
+            if missing { model.error=L10n.tr("lcc.native.missing") }
+        }
         .onChange(of:model.selected) {_,_ in model.loadProfilePreview()}
         .onChange(of:model.scenes.map(\.url)) {_,_ in model.loadProfilePreview()}
         .alert(L10n.tr("91a5d44e3599"),isPresented:Binding(get:{model.error != nil},set:{if !$0 {model.error=nil}})) {Button(L10n.tr("f867f3417859")) {model.error=nil}} message:{Text(model.error ?? "")}
@@ -593,11 +612,17 @@ struct LCCProfileCorrectionView:View {
         if let manifest=model.placementManifest {
             let offset=model.resolvedOffset
             let frames=manifest.frames.indices.compactMap {i -> CapturePositionDiagram.Frame? in
-                guard let sensor=manifest.frames[i].sensor,
+                guard let footprint=manifest.frames[i].footprint,
                       let center=manifest.position(of:i,offset:offset) ?? manifest.relativePosition(of:i) else {return nil}
-                return .init(name:manifest.frames[i].filename,center:center,sensor:sensor,sourceIndex:i)
+                return .init(name:manifest.frames[i].filename,center:center,sensor:.init(width:footprint.width,height:footprint.height,source:""),sourceIndex:i)
             }
-            CapturePositionDiagram(frames:frames,cameraBody:model.cameraBody,orientation:model.bodyOrientation,
+            if let size=manifest.visiblePhysicalSize {
+                Text(String(format:L10n.tr("lcc.native.size"),size.width,size.height)).font(.caption)
+            }
+            CapturePositionDiagram(frames:frames,travelSensor:manifest.frames.first?.sensor,
+                pictureCorners:model.sceneGeometry == nil ? [] : [CGPoint(x:0,y:0),CGPoint(x:1,y:0),CGPoint(x:1,y:1),CGPoint(x:0,y:1)].compactMap {
+                    manifest.physicalPoint(u:$0.x,v:$0.y).map { CGPoint(x:$0.x-(offset?.x ?? 0),y:$0.y-(offset?.y ?? 0)) }
+                },cameraBody:model.cameraBody,orientation:model.bodyOrientation,
                 absolute:offset != nil,selected:model.usePictureCenter ? -1:model.referenceFrame, movesTogether:true,
                 onMove:model.movePlacement) {model.selectReference($0)}
                 .disabled(model.busy)

@@ -438,6 +438,7 @@ struct MobileDraggablePositions: View {
     @Environment(\.locale) private var interfaceLocale
     let names: [String]
     let sensor: SensorSize
+    var frameSize: CGSize? = nil
     let travel: PanoramaShiftRange
     @Binding var positions: [Int: CGPoint]
     @Binding var selected: Int
@@ -447,7 +448,8 @@ struct MobileDraggablePositions: View {
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         GeometryReader { geometry in
-            let bounds = travel.coverage(sensor: sensor, centered: false).insetBy(dx: -4, dy: -4)
+            let footprint=frameSize.map { SensorSize(width:$0.width,height:$0.height,source:"") } ?? sensor
+            let bounds = travel.coverage(sensor:sensor,centered:false).union(travel.coverage(sensor:footprint,centered:false)).insetBy(dx:-4,dy:-4)
             let scale = min(geometry.size.width / bounds.width, geometry.size.height / bounds.height)
             let x0 = (geometry.size.width - bounds.width * scale) / 2 - bounds.minX * scale
             let y0 = (geometry.size.height - bounds.height * scale) / 2 - bounds.minY * scale
@@ -462,7 +464,7 @@ struct MobileDraggablePositions: View {
                     .offset(x: x0 - sensor.width * scale / 2, y: y0 - sensor.height * scale / 2)
                 Image(systemName: "plus").font(.caption).position(x: x0, y: y0)
                 ForEach(names.indices, id: \.self) { i in
-                    MobileDraggableFrame(name: names[i], index: i, sensor: sensor, travel: travel,
+                    MobileDraggableFrame(name: names[i], index: i, sensor: footprint, travel: travel,
                         position: Binding(get: { positions[i] ?? .zero }, set: { positions[i] = $0 }),
                         selected: $selected, bindingSelection: bindingSelection, scale: scale, zero: CGPoint(x: x0, y: y0),
                         coordinateSpace: canvasSpace, changed: changed)

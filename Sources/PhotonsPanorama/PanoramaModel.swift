@@ -37,6 +37,11 @@ public struct SensorSize: Codable, Equatable, Sendable {
         let tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
         let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
         let model = (tiff[kCGImagePropertyTIFFModel as String] as? String ?? "").uppercased()
+        // Hasselblad's CFV 100C data sheet: 43.8 × 32.9 mm. The actual 3FR model string also
+        // contains '/Electronic Shutter'; match the back, not the attached camera or lens.
+        if model.contains("CFV 100C") || model.contains("X2D 100C") {
+            return SensorSize(width: 43.8, height: 32.9, source: L10n.tr("803071841b91" , String(describing: (model))))
+        }
         // Focal-plane resolutions describe physical pitch, unlike print DPI. Reject implausible
         // units and dimensions; missing tags are not evidence of a 36 × 24 mm sensor.
         let unit = (exif[kCGImagePropertyExifFocalPlaneResolutionUnit as String] as? NSNumber)?.intValue
@@ -49,11 +54,6 @@ public struct SensorSize: Codable, Equatable, Sendable {
             if (10...70).contains(sw), (10...60).contains(sh) {
                 return SensorSize(width: sw, height: sh, source: L10n.tr("6470bc680f74"))
             }
-        }
-        // Hasselblad's CFV 100C data sheet: 43.8 × 32.9 mm. The actual 3FR model string also
-        // contains '/Electronic Shutter'; match the back, not the attached camera or lens.
-        if model.contains("CFV 100C") || model.contains("X2D 100C") {
-            return SensorSize(width: 43.8, height: 32.9, source: L10n.tr("803071841b91" , String(describing: (model))))
         }
         return nil
     }
@@ -68,6 +68,13 @@ public struct PanoramaSource: Codable {
     public let temperature: Float?
     public let tint: Float?
     public let isRAW:Bool
+    public private(set) var nativeSensorLongEdge: Int?
+    public private(set) var panoramaTag: Bool?
+    public var suggestsNativePanorama: Bool {
+        if panoramaTag == true { return true }
+        guard let edge=nativeSensorLongEdge else {return false}
+        return max(size.width,size.height) > Double(edge)*1.02
+    }
     private let fileSize: Int?
     private let modified: Date?
     public init(url: URL, sensorOverride: SensorSize? = nil) throws {
@@ -82,6 +89,11 @@ public struct PanoramaSource: Codable {
         orientation = (props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue ?? 1
         let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
         camera = tiff[kCGImagePropertyTIFFModel as String] as? String ?? L10n.tr("1e3818fd0c54")
+        let model = camera.uppercased()
+        if model.contains("CFV 100C") || model.contains("X2D 100C") { nativeSensorLongEdge = 11664 }
+        let software=(tiff[kCGImagePropertyTIFFSoftware as String] as? String ?? "").lowercased()
+        let stem=url.deletingPathExtension().lastPathComponent.lowercased()
+        panoramaTag=software.contains("panorama") || software.contains("ptgui") || stem.contains("pano") || stem.contains("全景")
         var identified = SensorSize.identify(properties: props)
         if isRAW, let initial = CIRAWFilter(imageURL: url) {
             let f = try LinearDNGCompatibility.filter(for: url, initial: initial)

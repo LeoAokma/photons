@@ -5,7 +5,7 @@ import PhotonsLocalization
 public extension PanoramaManifest {
     /// Physical center before any projective warp, relative to the uncropped canvas center.
     func relativePosition(of index:Int) -> CGPoint? {
-        guard frames.indices.contains(index),let sensor=frames[index].sensor else {return nil}
+        guard frames.indices.contains(index),let sensor=frames[index].footprint else {return nil}
         let r=frames[index].sensorRect ?? frames[index].rect
         guard r.width>0,r.height>0 else {return nil}
         return CGPoint(x:(r.midX-0.5)*sensor.width/r.width,y:(0.5-r.midY)*sensor.height/r.height)
@@ -26,14 +26,19 @@ public extension PanoramaManifest {
     }
     /// Optical-plane coordinates at a point of the displayed (possibly cropped or rotated) export.
     func physicalPoint(u: Double, v: Double) -> CGPoint? {
-        guard let frame=frames.first,let sensor=frame.sensor else {return nil}
+        guard let frame=frames.first,let sensor=frame.footprint else {return nil}
         let r=frame.sensorRect ?? frame.rect,p=canvasPoint(u:u,v:v)
         guard r.width>0,r.height>0,p.x.isFinite,p.y.isFinite else {return nil}
         return CGPoint(x:(p.x-0.5)*sensor.width/r.width,
                        y:(0.5-p.y)*sensor.height/r.height)
     }
+    var visiblePhysicalSize: CGSize? {
+        guard let topLeft=physicalPoint(u:0,v:0),let topRight=physicalPoint(u:1,v:0),let bottomLeft=physicalPoint(u:0,v:1) else {return nil}
+        return CGSize(width:hypot(topRight.x-topLeft.x,topRight.y-topLeft.y),
+                      height:hypot(bottomLeft.x-topLeft.x,bottomLeft.y-topLeft.y))
+    }
     func outputPoint(physical point: CGPoint) -> CGPoint? {
-        guard let frame=frames.first,let sensor=frame.sensor, sensor.width>0,sensor.height>0 else {return nil}
+        guard let frame=frames.first,let sensor=frame.footprint, sensor.width>0,sensor.height>0 else {return nil}
         let r=frame.sensorRect ?? frame.rect
         return outputPoint(canvas:CGPoint(x:0.5+point.x*r.width/sensor.width,y:0.5-point.y*r.height/sensor.height))
     }
@@ -54,7 +59,9 @@ public extension LCCCorrectionEngine {
     internal static func postProcessField(frame:PanoramaManifest.Frame,profile:LCCLensProfile,
                                          fields:[LCCCaptureOrientation:LCCCorrectionField],body:PanoramaCameraBody,
                                          orientation:PanoramaBodyOrientation) throws -> LCCOrientedField {
-        guard let placement=LCCProfileSummary(profile).placement(camera:frame.camera,exifOrientation:frame.orientation,
+        let generic = frame.camera.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || frame.camera == L10n.tr("1e3818fd0c54") || frame.camera.lowercased().contains("panorama")
+        let camera = frame.nativeFootprintMM != nil && generic ? profile.camera : frame.camera
+        guard let placement=LCCProfileSummary(profile).placement(camera:camera,exifOrientation:frame.orientation,
             sensor:frame.sensor,cameraBody:body,bodyOrientation:orientation),let field=fields[placement.variant.orientation] else {
             throw PanoramaFailure(L10n.tr("f397a44809b0"))
         }
@@ -110,7 +117,7 @@ public extension LCCCorrectionEngine {
         var calibrations:[LCCOrientedField]=[]
         for (i,frame) in manifest.frames.enumerated() {
             try cancellation.check()
-            guard let sensor=frame.sensor else {throw PanoramaFailure(L10n.tr("lcc.position.geometry"))}
+            guard let sensor=frame.footprint else {throw PanoramaFailure(L10n.tr("lcc.position.geometry"))}
             let field=try postProcessField(frame:frame,profile:rendered,fields:fields,body:body,orientation:manifest.bodyOrientation)
             calibrations.append(field)
             for y in 2..<34 {for x in 2..<46 {
@@ -144,7 +151,7 @@ public extension LCCCorrectionEngine {
                 let mx=min(manifest.maskWidth-1,Int(p.x*Double(manifest.maskWidth)))
                 let my=min(manifest.maskHeight-1,Int(p.y*Double(manifest.maskHeight)))
                 for (i,frame) in manifest.frames.enumerated() where manifest.weights[i][my*manifest.maskWidth+mx]>0 {
-                    let sensor=frame.sensor!,r=frame.sensorRect ?? frame.rect
+                    let sensor=frame.footprint!,r=frame.sensorRect ?? frame.rect
                     let local=frame.imageToCanvas?.inverse?.point(p) ?? CGPoint(x:(p.x-r.minX)/r.width,y:(p.y-r.minY)/r.height)
                     let point=CGPoint(x:centers[i].x+(local.x-0.5)*sensor.width,y:centers[i].y+(0.5-local.y)*sensor.height)
                     coverage.append((point,i))

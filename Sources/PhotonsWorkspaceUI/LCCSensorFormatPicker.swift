@@ -31,3 +31,28 @@ public struct LCCSensorFormatPicker: View {
         if !format.valid { Text(L10n.tr("0edf8c27def3")).font(.caption).foregroundStyle(.orange) }
     }
 }
+
+
+public struct LCCNativePanoramaPicker: View {
+    @Binding var format: LCCSensorFormat
+    let hasGeometry: Bool
+    let missing: Bool
+    public init(format: Binding<LCCSensorFormat>, hasGeometry: Bool, missing: Bool) {
+        _format=format; self.hasGeometry=hasGeometry; self.missing=missing
+    }
+    public var body: some View {
+        if !hasGeometry {
+            Toggle(L10n.tr("lcc.native.toggle"),isOn:$format.nativePanorama)
+                .accessibilityIdentifier("lcc.native.toggle")
+            if format.nativePanorama {
+                HStack {
+                    Text(L10n.tr("lcc.native.pixels"))
+                    TextField("px",value:$format.sensorLongEdgePixels,format:.number.grouping(.never))
+                        .textFieldStyle(.roundedBorder).accessibilityIdentifier("lcc.native.pixels")
+                }
+                Text(L10n.tr(missing ? "lcc.native.missing" : "lcc.native.hint")).font(.caption)
+                    .foregroundStyle(missing ? Color.orange : Color.secondary)
+            }
+        }
+    }
+}

@@ -84,7 +84,7 @@ public enum LCCCorrectionEngine {
                     let weight=Double(original.weights[i][my*original.maskWidth+mx])/255
                     guard weight>0.001 else {continue}
                     sourceWeight += weight
-                    guard let sensor=frame.sensor else {throw PanoramaFailure(L10n.tr("e184fba3ced0"))}
+                    guard let sensor=frame.footprint else {throw PanoramaFailure(L10n.tr("e184fba3ced0"))}
                     let rect=frame.sensorRect ?? frame.rect
                     let local=frame.imageToCanvas?.inverse?.point(point) ?? CGPoint(x:(point.x-rect.minX)/rect.width,y:(point.y-rect.minY)/rect.height)
                     let unwarped=CGPoint(x:rect.minX+local.x*rect.width,y:rect.minY+local.y*rect.height)

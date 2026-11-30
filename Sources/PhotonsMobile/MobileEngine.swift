@@ -424,10 +424,13 @@ actor MobileEngine {
         try Task.checkCancellation()
         return try PanoramaEngine().applyingTone(plan,settings: settings,cancellation: .init(isCancelled: { Task.isCancelled }))
     }
-    func originalLCCFrame(_ photo: MobilePhoto, format:LCCSensorFormat, hdr: Bool, cancellation: PanoramaCancellation) throws -> (MobileFrame, PanoramaManifest) {
-        let source = try format.applying(to:PanoramaSource(url: photo.url))
+    func originalLCCFrame(_ photo: MobilePhoto, format:LCCSensorFormat, body:PanoramaCameraBody = .alpa12Max, orientation:PanoramaBodyOrientation = .degrees0, hdr: Bool, cancellation: PanoramaCancellation) throws -> (MobileFrame, PanoramaManifest) {
+        let original = try PanoramaSource(url:photo.url)
+        let source = format.applying(to:original)
         let plan = try PanoramaEngine().singlePhoto(source,cancellation:cancellation)
-        let geometry = try PanoramaManifest.read(from:photo.url).map { format.applying(to:$0) } ?? PanoramaManifest(plan:plan)
+        let embedded=try PanoramaManifest.read(from:photo.url)
+        guard !format.needsGeometry(source:original,embedded:embedded) else {throw MobileError.message(L10n.tr("lcc.native.missing"))}
+        let geometry = format.geometry(source:original,embedded:embedded,body:body,orientation:orientation) ?? PanoramaManifest(plan:plan)
         return (try frame(plan,hdr:hdr),geometry)
     }
 
@@ -436,7 +439,8 @@ actor MobileEngine {
                  cancellation: PanoramaCancellation,
                  progress: @Sendable @escaping (String, Double?) -> Void) throws -> (PanoramaPlan, PanoramaManifest?) {
         releaseWorkingMemory()
-        let scene = try sensorFormat.applying(to:PanoramaSource(url: photo.url))
+        let original=try PanoramaSource(url:photo.url)
+        let scene=sensorFormat.applying(to:original)
         if let flat {
             guard scene.isRAW, ImageSourceDecoder.isRAW(flat) else { throw MobileError.message(L10n.tr("ipad.e5b9fa63daa2")) }
             let lease = FileAccess(flat); defer { withExtendedLifetime(lease) {} }
@@ -445,8 +449,9 @@ actor MobileEngine {
         }
         guard let profileID else { throw MobileError.message(L10n.tr("ipad.02a8ea1eb9fc")) }
         let profile = try LCCProfileStore().load(profileID)
-        if let recorded = try PanoramaManifest.read(from: photo.url) {
-            let manifest = sensorFormat.applying(to:recorded)
+        let embedded=try PanoramaManifest.read(from:photo.url)
+        guard !sensorFormat.needsGeometry(source:original,embedded:embedded) else {throw MobileError.message(L10n.tr("lcc.native.missing"))}
+        if let manifest=sensorFormat.geometry(source:original,embedded:embedded,body:body,orientation:orientation) {
             let offset = try position.flatMap { manifest.offset(pictureCenter:$0) } ?? reading.map { hint in
                 try LCCCorrectionEngine.resolvePostProcessPosition(scene:scene,manifest:manifest,profile:profile,cameraBody:body,pictureReading:hint,cancellation:cancellation).offsetMM
             }

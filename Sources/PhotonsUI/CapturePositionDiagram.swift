@@ -12,6 +12,8 @@ struct CapturePositionDiagram:View {
         var reading: String? = nil
     }
     let frames:[Frame]
+    var travelSensor: SensorSize? = nil
+    var pictureCorners: [CGPoint] = []
     let cameraBody:PanoramaCameraBody
     let orientation:PanoramaBodyOrientation
     let absolute:Bool
@@ -50,24 +52,25 @@ struct CapturePositionDiagram:View {
         }
         return points
     }
-    private func layout(_ size:CGSize)->(photos:[CGRect],travel:CGRect?) {
+    private func layout(_ size:CGSize)->(photos:[CGRect],travel:CGRect?,picture:[CGPoint]) {
         let photos=frames.map {CGRect(x:$0.center.x-$0.sensor.width/2,y:-$0.center.y-$0.sensor.height/2,width:$0.sensor.width,height:$0.sensor.height)}
         let travel=showsTravel ? frames.first.map { frame in
             let range = cameraBody.travel(at: orientation)
-            var box = range.coverage(sensor: frame.sensor, centered: !absolute)
-            let anchored = range.coverage(sensor: frame.sensor, centered: false)
+            var box = range.coverage(sensor: travelSensor ?? frame.sensor, centered: !absolute)
+            let anchored = range.coverage(sensor: travelSensor ?? frame.sensor, centered: false)
             if anchoredX { box.origin.x = anchored.minX }
             if anchoredY { box.origin.y = anchored.minY }
             return box
         } : nil
         var bounds=photos.reduce(CGRect.null) {$0.union($1)}
         if let travel {bounds=bounds.union(travel)}
-        guard !bounds.isNull,bounds.width>0,bounds.height>0 else {return ([],nil)}
+        for p in pictureCorners { bounds=bounds.union(CGRect(x:p.x,y:-p.y,width:0,height:0)) }
+        guard !bounds.isNull,bounds.width>0,bounds.height>0 else {return ([],nil,[])}
         let scale=min((size.width-28)/bounds.width,(size.height-40)/bounds.height)
         let dx=(size.width-bounds.width*scale)/2-bounds.minX*scale
         let dy=(size.height-bounds.height*scale)/2-bounds.minY*scale+4
         func display(_ r:CGRect)->CGRect {CGRect(x:r.minX*scale+dx,y:r.minY*scale+dy,width:r.width*scale,height:r.height*scale)}
-        return (photos.map(display),travel.map(display))
+        return (photos.map(display),travel.map(display),pictureCorners.map { CGPoint(x:$0.x*scale+dx,y:-$0.y*scale+dy) })
     }
     private func target(at p: CGPoint, photos: [CGRect], badges: [CGPoint]) -> Int? {
         func distance(_ center: CGPoint) -> CGFloat { hypot(p.x-center.x, p.y-center.y) }
@@ -139,6 +142,13 @@ struct CapturePositionDiagram:View {
                         let text=String(format:absolute ? "X %+.1f · Y %+.1f mm":"Δ %+.1f, %+.1f mm",center.x,center.y)
                         context.draw(Text(text).font(.system(size:8)).foregroundColor(.secondary),at:CGPoint(x:rect.midX,y:rect.midY+13))
                     }
+                }
+                if placement.picture.count == 4 {
+                    var outline=Path()
+                    let delta=movesTogether ? drag?.delta ?? .zero : .zero
+                    let points=placement.picture.map { CGPoint(x:$0.x+delta.width,y:$0.y+delta.height) }
+                    outline.addLines(points);outline.closeSubpath()
+                    context.stroke(outline,with:.color(.white),style:.init(lineWidth:2,dash:[4,2]))
                 }
                 for (i, p) in badges.enumerated() {
                     if marked.contains(i) {

@@ -37,6 +37,9 @@ public struct PanoramaManifest: Codable {
         public var orientation: Int
         public var rect: CGRect
         public var sensor: SensorSize?
+        /// Measured footprint of a flattened native-pixel composite, distinct from the calibration back.
+        public var nativeFootprintMM: CGSize? = nil
+        public var footprint: CGSize? { nativeFootprintMM ?? sensor.map { CGSize(width:$0.width,height:$0.height) } }
         public var shiftMM: CGPoint?
         public var imageToCanvas: PanoramaTransform? = nil
         public var sensorRect: CGRect? = nil
@@ -71,6 +74,15 @@ public struct PanoramaManifest: Codable {
     public var photometricFields: [PhotometricField]? = nil
     public var outputTransform: [Double]?
     public var geometryUnrecoverable: Bool?
+
+    init(nativeComposite source: PanoramaSource, sensor: SensorSize, footprint: CGSize,
+         orientation: PanoramaBodyOrientation, body: PanoramaCameraBody) {
+        canvas=source.size; crop=CGRect(x:0,y:0,width:1,height:1)
+        frames=[Frame(filename:source.url.lastPathComponent,camera:source.camera,orientation:source.orientation,
+                      rect:crop,sensor:sensor,nativeFootprintMM:footprint,shiftMM:nil)]
+        registrationMode = .shift; bodyOrientation=orientation; cameraBody=body; correctionApplied=false
+        options=PanoramaOptions(); maskWidth=1; maskHeight=1; weights=[Data([255])]
+    }
 
     public init(plan: PanoramaPlan, profileID: UUID? = nil, profileName: String? = nil,
                 offsetMM: CGPoint? = nil, sensor: SensorSize? = nil,
@@ -168,6 +180,7 @@ public struct PanoramaManifest: Codable {
                   guard warp.isValid(for:CGSize(width:1,height:1)),let sensor=frame.sensorRect,sensor.width.isFinite,sensor.height.isFinite,sensor.width>0,sensor.height>0 else {return false}
                   return warp.corners(CGSize(width:1,height:1)).allSatisfy {$0.x.isFinite && $0.y.isFinite && (-0.001...1.001).contains($0.x) && (-0.001...1.001).contains($0.y)}
               }),
+              frames.allSatisfy({ $0.nativeFootprintMM.map { s in s.width.isFinite && s.height.isFinite && s.width > 0 && s.height > 0 } ?? true }),
               frames.allSatisfy({$0.rect.width>0 && $0.rect.height>0 && $0.rect.minX>=0 && $0.rect.minY>=0 && $0.rect.maxX<=1.001 && $0.rect.maxY<=1.001}) else {
             throw PanoramaFailure(L10n.tr("43898da0de51"))
         }

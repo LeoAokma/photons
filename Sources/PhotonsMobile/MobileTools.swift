@@ -11,6 +11,10 @@ struct MobileLCCSheet: View {
     @Environment(\.locale) private var interfaceLocale
     @ObservedObject var model: MobileWorkspaceModel
     @Environment(\.dismiss) private var dismiss
+    @State private var sourceInfo: PanoramaSource?
+    @State private var embedded: PanoramaManifest?
+    @State private var showGeometryWarning=false
+    private var missingGeometry: Bool { sourceInfo.map {sensorFormat.needsGeometry(source:$0,embedded:embedded)} ?? false }
     @State private var traditional = false
     @State private var sensorFormat = LCCSensorFormat()
     @State private var flat: URL?
@@ -84,7 +88,10 @@ struct MobileLCCSheet: View {
                     Text(L10n.tr("5c30b533510f")).tag(false)
                     if panorama == nil { Text(L10n.tr("ipad.034223f5e897")).tag(true) }
                 }.pickerStyle(.segmented)
-                if panorama == nil { LCCSensorFormatPicker(format:$sensorFormat) }
+                if panorama == nil {
+                    LCCSensorFormatPicker(format:$sensorFormat,recorded:embedded?.frames.first?.sensor ?? sourceInfo?.sensor)
+                    LCCNativePanoramaPicker(format:$sensorFormat,hasGeometry:embedded?.frames.allSatisfy { $0.sensor != nil } == true,missing:missingGeometry)
+                }
                 if traditional {
                     Button(flat?.lastPathComponent ?? L10n.tr("ipad.0e482b24c61f")) { flatPicker = true }
                     Text(L10n.tr("ipad.2a748956e4a0")).font(.caption).foregroundStyle(.secondary)
@@ -128,7 +135,10 @@ struct MobileLCCSheet: View {
                let center=geometry.pictureCenter(offset:reviewed?.plan.lccState?.offsetMM ?? geometry.profileOffsetMM ?? .zero) {
                 let current = manual ? position : CGPoint(x:libraryReading?.x ?? center.x, y:libraryReading?.y ?? center.y)
                 Section(L10n.tr("ipad.d381b5a2772c")) {
-                    MobileDraggablePositions(names:[model.active?.name ?? ""],sensor:sensor,
+                    if let size=geometry.visiblePhysicalSize {
+                        Text(String(format:L10n.tr("lcc.native.size"),size.width,size.height)).font(.caption)
+                    }
+                    MobileDraggablePositions(names:[model.active?.name ?? ""],sensor:sensor,frameSize:geometry.visiblePhysicalSize,
                         travel:bodyType.travel(at:orientation),positions:.constant([0:current]),selected:.constant(0)) { _,_,end in
                             libraryReading=nil; position=end; refine=false; manual=true
                         }.frame(height:200)
@@ -155,7 +165,7 @@ struct MobileLCCSheet: View {
                             position: manual ? position : nil, refine:false, sensorFormat:sensorFormat, body: bodyType, orientation: orientation)
                     }
                     dismiss()
-                }.disabled(operation != nil || !sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc")
+                }.disabled(operation != nil || missingGeometry || !sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc")
             } footer: {
                 Text(L10n.tr("ipad.a304e0f5b8e8"))
             }
@@ -164,6 +174,13 @@ struct MobileLCCSheet: View {
             .task(id:model.active?.id) {
                 guard panorama == nil, let photo=model.active else {return}
                 do {
+                    let sources=try await model.engine.sourceInfo([photo])
+                    let recorded=try PanoramaManifest.read(from:photo.url)
+                    try Task.checkCancellation()
+                    if let source=sources.first {
+                        embedded=recorded; sourceInfo=source; sensorFormat.configure(for:source,embedded:recorded)
+                        showGeometryWarning=missingGeometry
+                    }
                     let library=try await model.engine.capturePositions([photo])
                     try Task.checkCancellation()
                     let record=try library.annotation(photo.url)
@@ -174,10 +191,10 @@ struct MobileLCCSheet: View {
                 } catch is CancellationError {} catch {failure=error.localizedDescription}
             }
             .task(id: GeometryKey(photo:model.active?.id, format:sensorFormat)) {
-                guard panorama == nil, let photo=model.active,sensorFormat.valid else {return}
+                guard panorama == nil, let photo=model.active,sensorFormat.valid,!missingGeometry else {return}
                 let token=PanoramaCancellation(isCancelled:{Task.isCancelled})
                 do {
-                    let (frame,placement)=try await model.engine.originalLCCFrame(photo,format:sensorFormat,hdr:model.hdr,cancellation:token)
+                    let (frame,placement)=try await model.engine.originalLCCFrame(photo,format:sensorFormat,body:bodyType,orientation:orientation,hdr:model.hdr,cancellation:token)
                     try Task.checkCancellation(); original=frame; geometry=placement
                 } catch is CancellationError {} catch { if !Task.isCancelled {failure=error.localizedDescription} }
             }
@@ -196,6 +213,8 @@ struct MobileLCCSheet: View {
                     }
                 }
             }
+            .onChange(of:missingGeometry) { _, missing in if missing {showGeometryWarning=true} }
+            .alert(L10n.tr("a4f7cbe44e92"),isPresented:$showGeometryWarning) { Button(L10n.tr("slices.ok")) {} } message: { Text(L10n.tr("lcc.native.missing")) }
             .onDisappear { pendingPreview?.cancel(); operation?.cancel(); operation=nil }
             .fileImporter(isPresented: $flatPicker, allowedContentTypes: [.rawImage]) { result in
                 do { flat = try result.get() } catch { model.error = error.localizedDescription }
@@ -209,7 +228,7 @@ struct MobileLCCSheet: View {
         Task { @MainActor in
             do {
                 if original == nil {
-                    let (frame,placement)=try await model.engine.originalLCCFrame(photo,format:settings.format,hdr:hdr,cancellation:token)
+                    let (frame,placement)=try await model.engine.originalLCCFrame(photo,format:settings.format,body:settings.body,orientation:settings.orientation,hdr:hdr,cancellation:token)
                     try token.check()
                     original=frame;geometry=placement
                 }

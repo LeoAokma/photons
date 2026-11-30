@@ -93,6 +93,12 @@ final class LCCPostProcessTests:XCTestCase {
         let url=folder.appendingPathComponent("standalone-pano.tiff")
         try context.writeTIFFRepresentation(of:image,to:url,format:.RGBA16,colorSpace:PanoramaEngine.linearSpace)
         let source=try PanoramaSource(url:url);profile.camera=source.camera
+        var format=LCCSensorFormat(); format.choice = .fullFrame
+        format.nativePanorama=true; format.sensorLongEdgePixels=240
+        let flatGeometry=try XCTUnwrap(format.geometry(source:source,embedded:nil,body:.alpa12Max,orientation:.degrees0))
+        let enlarged=try LCCCorrectionEngine.postProcess(scene:source,manifest:flatGeometry,profile:profile,offset:.zero)
+        XCTAssertEqual(enlarged.manifest.visiblePhysicalSize,CGSize(width:48,height:24))
+        XCTAssertNotNil(enlarged.plan.preview)
         var manifest=PanoramaManifest(plan:try PanoramaEngine().singlePhoto(source),sensor:.init(width:36,height:24,source:"fixture"))
         manifest.frames[0].filename="unavailable-original.3FR"
         let solution=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:manifest,profile:profile)
