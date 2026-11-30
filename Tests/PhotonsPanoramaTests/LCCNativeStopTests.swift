@@ -1,4 +1,5 @@
 import XCTest
+import CoreImage
 @testable import PhotonsPanorama
 
 final class LCCNativeStopTests: XCTestCase {
@@ -29,6 +30,60 @@ final class LCCNativeStopTests: XCTestCase {
         XCTAssertEqual(travel.horizontal, 0...0)
         XCTAssertEqual(placed.visiblePhysicalSize, size)
         XCTAssertEqual(placed.canvas, source.size)
+    }
+
+    func testProfileFitHonorsPhysicalAndPercentageLimitsAndHoles() {
+        func scale(width: Double, rects: [CGRect], center: CGPoint = .zero) -> Double {
+            LCCProfileFootprint.scale(for: [.init(center: center, size: CGSize(width: width, height: 20),
+                region: LCCCoverageRegion(rects))], offset: .zero)
+        }
+        let full = [CGRect(x: -40, y: -15, width: 80, height: 30)]
+        XCTAssertEqual(scale(width: 80, rects: full), 1)
+        XCTAssertEqual(scale(width: 80.192, rects: full), 80.192 / 80, accuracy: 1e-8)
+        XCTAssertEqual(scale(width: 80.6, rects: full), 80.6 / 80, accuracy: 1e-8)
+        XCTAssertEqual(scale(width: 80.602, rects: full), 1)
+        XCTAssertEqual(scale(width: 80, rects: full, center: CGPoint(x: 0.25, y: 0)), 40.25 / 40, accuracy: 1e-8)
+        let small = [CGRect(x: -10, y: -15, width: 20, height: 30)]
+        XCTAssertEqual(scale(width: 20.2, rects: small), 1.01, accuracy: 1e-8)
+        XCTAssertEqual(scale(width: 20.21, rects: small), 1)
+        let offAxis = [CGRect(x: 10.02, y: -15, width: 29.98, height: 30)]
+        // Only a narrow interval fits. Trying just the largest allowed scale would miss it.
+        XCTAssertEqual(scale(width: 30.05, rects: offAxis, center: CGPoint(x: 25.075, y: 0)), 40.1 / 40, accuracy: 1e-8)
+        let gap = [CGRect(x: -40, y: -15, width: 39.95, height: 30), CGRect(x: 0.05, y: -15, width: 39.95, height: 30)]
+        XCTAssertEqual(scale(width: 80.19, rects: gap), 1)
+    }
+
+    func testBoston613AutomaticCorrectionAndRenderedPixels() throws {
+        let (source, manifest, profile) = try boston613()
+        let result = try LCCCorrectionEngine.postProcess(scene: source, manifest: manifest, profile: profile)
+        let state = try XCTUnwrap(result.plan.lccState)
+        XCTAssertTrue(state.complete)
+        XCTAssertEqual(state.coveredFraction, 1)
+        XCTAssertNil(state.profileScale, "The real 120N calibration already covers the image")
+        XCTAssertEqual(result.plan.outputSize, source.size)
+        XCTAssertEqual(result.manifest.visiblePhysicalSize, manifest.visiblePhysicalSize)
+        XCTAssertTrue(result.manifest.correctionApplied)
+        let engine = PanoramaEngine()
+        let original = try engine.singlePhoto(source)
+        let before = PanoramaRaster(image: original.previewImages[0], context: engine.context, width: 80, height: 52)
+        let after = PanoramaRaster(image: result.plan.previewImages[0], context: engine.context, width: 80, height: 52)
+        let difference = zip(before.rgba, after.rgba).map { abs($0 - $1) }.max() ?? 0
+        XCTAssertGreaterThan(difference, 0.001)
+        print("0613 corrected", "optical offset", state.offsetMM, "coverage", state.coveredFraction, "scale", state.profileScale ?? 1, "max sample change", difference)
+        let userCenter = CGPoint(x: 0, y: 7.21)
+        let manualOffset = try XCTUnwrap(manifest.offset(pictureCenter: userCenter))
+        let manual = try LCCCorrectionEngine.postProcess(scene: source, manifest: manifest, profile: profile, offset: manualOffset)
+        XCTAssertEqual(manual.manifest.pictureCenter(offset: try XCTUnwrap(manual.manifest.profileOffsetMM)), userCenter)
+        XCTAssertTrue(try XCTUnwrap(manual.plan.lccState).complete)
+        XCTAssertNil(manual.manifest.profileScale)
+        if let folder = ProcessInfo.processInfo.environment["PHOTONS_0613_PREVIEWS"] {
+            let output = URL(fileURLWithPath: folder)
+            let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            for (name, plan) in [("0613-before", original), ("0613-120N-auto", result.plan), ("0613-120N-center-7.21mm", manual.plan)] {
+                let preview = try XCTUnwrap(plan.preview)
+                try engine.context.writeJPEGRepresentation(of: CIImage(cgImage: preview), to: output.appendingPathComponent(name + ".jpg"), colorSpace: colorSpace)
+            }
+        }
     }
 
     private func boston613() throws -> (PanoramaSource, PanoramaManifest, LCCLensProfile) {

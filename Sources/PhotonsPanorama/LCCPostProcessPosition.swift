@@ -57,16 +57,34 @@ public extension PanoramaManifest {
 }
 
 public extension LCCCorrectionEngine {
+    private static func postFieldPlacement(_ frame: PanoramaManifest.Frame, summary: LCCProfileSummary,
+                                           body: PanoramaCameraBody, orientation: PanoramaBodyOrientation) throws -> LCCProfilePlacement {
+        let generic = frame.camera.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || frame.camera == L10n.tr("1e3818fd0c54") || frame.camera.lowercased().contains("panorama")
+        let camera = frame.nativeFootprintMM != nil && generic ? summary.camera : frame.camera
+        guard let placement = summary.placement(camera: camera, exifOrientation: frame.orientation, sensor: frame.sensor,
+                                                cameraBody: body, bodyOrientation: orientation) else {
+            throw PanoramaFailure(L10n.tr("f397a44809b0"))
+        }
+        return placement
+    }
     internal static func postProcessField(frame:PanoramaManifest.Frame,profile:LCCLensProfile,
                                          fields:[LCCCaptureOrientation:LCCCorrectionField],body:PanoramaCameraBody,
                                          orientation:PanoramaBodyOrientation) throws -> LCCOrientedField {
-        let generic = frame.camera.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || frame.camera == L10n.tr("1e3818fd0c54") || frame.camera.lowercased().contains("panorama")
-        let camera = frame.nativeFootprintMM != nil && generic ? profile.camera : frame.camera
-        guard let placement=LCCProfileSummary(profile).placement(camera:camera,exifOrientation:frame.orientation,
-            sensor:frame.sensor,cameraBody:body,bodyOrientation:orientation),let field=fields[placement.variant.orientation] else {
-            throw PanoramaFailure(L10n.tr("f397a44809b0"))
-        }
+        let placement = try postFieldPlacement(frame, summary: LCCProfileSummary(profile), body: body, orientation: orientation)
+        guard let field = fields[placement.variant.orientation] else { throw PanoramaFailure(L10n.tr("f397a44809b0")) }
         return LCCOrientedField(field:field,bodyOrientation:placement.bodyOrientation)
+    }
+    internal static func postFootprints(_ manifest: PanoramaManifest, profile: LCCLensProfile,
+                                        body: PanoramaCameraBody) throws -> [LCCProfileFootprint] {
+        let summary = LCCProfileSummary(profile)
+        return try manifest.frames.enumerated().map { i, frame in
+            guard let size = frame.footprint, let center = manifest.relativePosition(of: i) else {
+                throw PanoramaFailure(L10n.tr("lcc.position.geometry"))
+            }
+            let placement = try postFieldPlacement(frame, summary: summary, body: body, orientation: manifest.bodyOrientation)
+            let rectangles = profile.captures(for: placement.variant.orientation).map { placement.bodyOrientation.rotate($0.fieldRect) }
+            return .init(center: center, size: size, region: LCCCoverageRegion(rectangles))
+        }
     }
     /// Reconcile only millimetre positions; saved canvas transforms and blend masks still describe the pixels.
     internal static func postPlacement(_ original: PanoramaManifest, profile: LCCLensProfile,
@@ -179,14 +197,29 @@ public extension LCCCorrectionEngine {
         progress(L10n.tr("2fdf398a243c"))
         let xr = LCCPositionSolver.guidedRange(travel.horizontal, origins: pictureReading?.x.map { [center.x - $0] } ?? [])
         let yr = LCCPositionSolver.guidedRange(travel.vertical, origins: pictureReading?.y.map { [center.y - $0] } ?? [])
-        let result=try LCCPositionSolver.search(observations:observations,xRange:xr,yRange:yr,flat:false,cancellation:cancellation) {offset in
+        let footprints = try postFootprints(manifest, profile: profile, body: body)
+        func solution(_ result: (point: CGPoint, error: Double)) -> LCCPositionSolution {
+            .init(offsetMM: travel.constrained(result.point), explanation: L10n.tr("lcc.position.estimated"),
+                  flatCount: 0, residual: result.error, requiresManualSeed: false)
+        }
+        if let ranges = LCCProfileFootprint.possibleOrigins(for: footprints, x: xr, y: yr) {
+            do {
+                return solution(try LCCPositionSolver.search(observations: observations, xRange: ranges.x, yRange: ranges.y,
+                    flat: false, cancellation: cancellation, scaleAt: { LCCProfileFootprint.coveringScale(for: footprints, offset: $0) }))
+            } catch is PanoramaFailure {
+                // A bounding box can contain calibration holes; try the existing visible-pixel
+                // criterion for cropped or partially measured panoramas. Cancellation propagates.
+            }
+        }
+        let result=try LCCPositionSolver.search(observations:observations,xRange:xr,yRange:yr,flat:false,cancellation:cancellation,
+            scaleAt: { LCCProfileFootprint.scale(for: footprints, offset: $0) }) { offset, scale in
             var missing=0
-            for sample in coverage where !calibrations[sample.frame].region.contains(CGPoint(x:sample.point.x-offset.x,y:sample.point.y-offset.y)) {
+            for sample in coverage where !calibrations[sample.frame].region.contains(LCCProfileFootprint.sample(CGPoint(x:sample.point.x-offset.x,y:sample.point.y-offset.y), atScale: scale)) {
                 missing += 1
                 if Double(missing)>Double(coverage.count)*0.005 {return false}
             }
             return true
         }
-        return .init(offsetMM:travel.constrained(result.point),explanation:L10n.tr("lcc.position.estimated"),flatCount:0,residual:result.error,requiresManualSeed:false)
+        return solution(result)
     }
 }

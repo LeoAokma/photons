@@ -50,6 +50,7 @@ public enum LCCPositionSolver {
 
         let flatRecords=plan.sources.map {source in records.first {$0.scene.standardizedFileURL==source.url.standardizedFileURL}}
         let useFlats=flatRecords.contains {$0 != nil}
+        var footprints: [LCCProfileFootprint] = []
         for i in plan.sources.indices {
             try cancellation.check()
             guard let orientation=LCCCaptureOrientation(rawValue:plan.sources[i].orientation) else {continue}
@@ -57,6 +58,7 @@ public enum LCCPositionSolver {
             guard let rotation=rotations.first(where:{fields[orientation.relative(to:$0)] != nil}),
                   let calibration=fields[orientation.relative(to:rotation)] else {continue}
             let field=LCCOrientedField(field:calibration,bodyOrientation:rotation)
+            footprints.append(.init(center: centers[i], size: CGSize(width: sensor.width, height: sensor.height), region: field.region))
             let image:CIImage
             if useFlats {
                 guard let pair=flatRecords[i] else {continue}
@@ -80,7 +82,8 @@ public enum LCCPositionSolver {
         }
         guard observations.count>100 else {throw PanoramaFailure(L10n.tr("fb4baac95a8f"))}
         progress(useFlats ? L10n.tr("3e9dec9a63e9"):L10n.tr("2fdf398a243c"))
-        let result=try search(observations:observations,xRange:xRange,yRange:yRange,flat:useFlats,cancellation:cancellation)
+        let result=try search(observations:observations,xRange:xRange,yRange:yRange,flat:useFlats,cancellation:cancellation,
+            scaleAt: { footprints.count == plan.sources.count ? LCCProfileFootprint.scale(for: footprints, offset: $0) : 1 })
         var explanation=useFlats
             ? String(format:L10n.tr("d44d22cbc3ea"),flats,result.error*100)
             : L10n.tr("32579e8b19fb")
@@ -90,12 +93,13 @@ public enum LCCPositionSolver {
         return LCCPositionSolution(offsetMM:constraint.constrained(result.point),explanation:explanation,flatCount:flats,residual:result.error,requiresManualSeed:!useFlats && approximateOffset == nil)
     }
     static func search(observations:[Observation],xRange:ClosedRange<Double>,yRange:ClosedRange<Double>,flat:Bool,
-                       cancellation:PanoramaCancellation,accept: (CGPoint)->Bool = {_ in true}) throws -> (point:CGPoint,error:Double) {
-        func score(_ offset:CGPoint)->Double {
-            guard accept(offset) else {return .infinity}
+                       cancellation:PanoramaCancellation, scaleAt: (CGPoint) -> Double? = { _ in 1 },
+                       accept: (CGPoint, Double)->Bool = { _, _ in true }) throws -> (point:CGPoint,error:Double) {
+        func score(_ offset:CGPoint, scale: Double)->Double {
+            guard accept(offset, scale) else {return .infinity}
             var groups:[Int:[SIMD3<Double>]]=[:]
             for o in observations {
-                guard let g=o.field.gain(at:CGPoint(x:o.point.x-offset.x,y:o.point.y-offset.y)) else {continue}
+                guard let g=o.field.gain(at:LCCProfileFootprint.sample(CGPoint(x:o.point.x-offset.x,y:o.point.y-offset.y), atScale:scale)) else {continue}
                 let c=o.logRGB+SIMD3(log(g.x),log(g.y),log(g.z))
                 groups[o.frame,default:[]].append(SIMD3(c.x-c.y,c.z-c.y,c.y))
             }
@@ -115,7 +119,18 @@ public enum LCCPositionSolver {
             let retained=max(1,Int(Double(residuals.count)*0.85))
             return residuals.prefix(retained).reduce(0,+)/Double(retained)+Double(observations.count-used)/Double(observations.count)*0.5
         }
-        var best=CGPoint(x:(xRange.lowerBound+xRange.upperBound)/2,y:(yRange.lowerBound+yRange.upperBound)/2),error=Double.infinity
+        var best=CGPoint(x:(xRange.lowerBound+xRange.upperBound)/2,y:(yRange.lowerBound+yRange.upperBound)/2)
+        var error = Double.infinity, bestScale = Double.infinity
+        func consider(_ point: CGPoint) {
+            guard let scale = scaleAt(point) else { return }
+            let residual = score(point, scale: scale)
+            // On featureless scenes, roundoff in the image score should not select a
+            // stronger optical magnification when an equally good position needs less.
+            if residual < error - 1e-12 || (abs(residual - error) <= 1e-12 && scale < bestScale) {
+                best = point; error = residual; bestScale = scale
+            }
+        }
+        consider(best)
         for step in [2.0,0.5,0.1] {
             let xr=step==2 ? xRange:max(xRange.lowerBound,best.x-2)...min(xRange.upperBound,best.x+2)
             let yr=step==2 ? yRange:max(yRange.lowerBound,best.y-2)...min(yRange.upperBound,best.y+2)
@@ -125,7 +140,7 @@ public enum LCCPositionSolver {
                 for x in 0...nx {
                     let p=CGPoint(x:xr.lowerBound+Double(x)/Double(nx)*(xr.upperBound-xr.lowerBound),
                                   y:yr.lowerBound+Double(y)/Double(ny)*(yr.upperBound-yr.lowerBound))
-                    let e=score(p);if e<error {best=p;error=e}
+                    consider(p)
                 }
             }
         }

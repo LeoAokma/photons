@@ -29,12 +29,12 @@ public struct LCCCoverageRegion {
     public func contains(_ point:CGPoint)->Bool {
         slabs.contains {$0.left<=point.x && $0.right>=point.x && $0.intervals.contains {$0.contains(point.y)}}
     }
-    public func covers(_ query:CGRect)->Bool {
+    public func covers(_ query:CGRect, tolerance: CGFloat = 1e-8)->Bool {
         guard !query.isEmpty else {return false}
         var end=query.minX
         for s in slabs where s.right>end && s.left<query.maxX {
-            guard s.left<=end+1e-8,s.intervals.contains(where:{$0.lowerBound<=query.minY+1e-8 && $0.upperBound>=query.maxY-1e-8}) else {return false}
-            end=s.right;if end>=query.maxX-1e-8 {return true}
+            guard s.left<=end+tolerance,s.intervals.contains(where:{$0.lowerBound<=query.minY+tolerance && $0.upperBound>=query.maxY-tolerance}) else {return false}
+            end=s.right;if end>=query.maxX-tolerance {return true}
         }
         return false
     }
@@ -183,12 +183,18 @@ struct LCCOrientedField {
     let field:LCCCorrectionField
     let bodyOrientation:PanoramaBodyOrientation
     let region:LCCCoverageRegion
-    init(field:LCCCorrectionField,bodyOrientation:PanoramaBodyOrientation) {
+    let profileScale: Double
+    init(field:LCCCorrectionField,bodyOrientation:PanoramaBodyOrientation, profileScale: Double = 1) {
         self.field=field;self.bodyOrientation=bodyOrientation
-        region=LCCCoverageRegion(field.region.rectangles.map {bodyOrientation.rotate($0)})
+        self.profileScale = profileScale
+        let transform = CGAffineTransform(scaleX: profileScale, y: profileScale)
+        region=LCCCoverageRegion(field.region.rectangles.map {bodyOrientation.rotate($0).applying(transform)})
+    }
+    func scaled(by scale: Double) -> Self {
+        scale == profileScale ? self : Self(field: field, bodyOrientation: bodyOrientation, profileScale: scale)
     }
     var isCameraSpace:Bool {field.isCameraSpace}
-    func gain(at point:CGPoint)->SIMD3<Double>? {field.gain(at:bodyOrientation.inverse.rotate(point))}
+    func gain(at point:CGPoint)->SIMD3<Double>? {field.gain(at:LCCProfileFootprint.sample(bodyOrientation.inverse.rotate(point), atScale: profileScale))}
 }
 
 public struct PanoramaLCCState {
@@ -196,6 +202,7 @@ public struct PanoramaLCCState {
     public var profileName:String
     /// Per-frame corrections to the registered millimetre centers at mechanical stops.
     public var centerAdjustments: [CGPoint]? = nil
+    public var profileScale: Double? = nil
     /// Optical/profile origin relative to the panorama center, right/up positive, in mm.
     public var offsetMM:CGPoint
     public var gainImages:[CIImage]
@@ -275,7 +282,7 @@ extension PanoramaEngine {
             let delta = constraint?.centerAdjustments[i] ?? .zero
             return CGPoint(x:offset.x-delta.x,y:offset.y-delta.y)
         }
-        let matches=plan.sources.map { source -> LCCOrientedField? in
+        let unscaled=plan.sources.map { source -> LCCOrientedField? in
             guard let match=summary.placement(camera:source.camera,exifOrientation:source.orientation,sensor:source.sensor ?? sensor,
                 cameraBody:cameraBody,bodyOrientation:bodyOrientation),let field=fields[match.variant.orientation] else {return nil}
             return LCCOrientedField(field:field,bodyOrientation:match.bodyOrientation)
@@ -283,6 +290,15 @@ extension PanoramaEngine {
         func fieldPoint(_ p:CGPoint,frame:Int)->CGPoint {
             CGPoint(x:(p.x-plan.size.width/2)*mx-offsets[frame].x,y:(plan.size.height/2-p.y)*my-offsets[frame].y)
         }
+        let sensorFootprints = unscaled.enumerated().compactMap { i, field -> LCCProfileFootprint? in
+            guard let field else { return nil }
+            let center = plan.registeredShiftCenter(i, sensor: sensor)
+            let adjustment = constraint?.centerAdjustments[i] ?? .zero
+            return LCCProfileFootprint(center: CGPoint(x: center.x + adjustment.x, y: center.y + adjustment.y),
+                size: CGSize(width: sensor.width, height: sensor.height), region: field.region)
+        }
+        let scale = sensorFootprints.count == plan.sources.count ? LCCProfileFootprint.scale(for: sensorFootprints, offset: offset) : 1
+        let matches = unscaled.map { $0?.scaled(by: scale) }
         var gainImages:[CIImage]=[]
         for i in plan.sources.indices {
             try cancellation.check()
@@ -347,7 +363,7 @@ extension PanoramaEngine {
         }
         let adjustments = constraint?.centerAdjustments
         plan.lccState=PanoramaLCCState(profileID:profile.id,profileName:profile.name,
-            centerAdjustments:adjustments?.allSatisfy({$0 == .zero}) == false ? adjustments : nil,offsetMM:offset,gainImages:gainImages,
+            centerAdjustments:adjustments?.allSatisfy({$0 == .zero}) == false ? adjustments : nil,profileScale:scale > 1 ? scale : nil,offsetMM:offset,gainImages:gainImages,
             usesFixedDecode:matches.map {$0 != nil},complete:covered==used && used>0,coveredFraction:used>0 ? Double(covered)/Double(used):0,
             suggestedCropRect:candidate,cropRect:crop ? candidate:nil,footprintRects:footprints,sensor:sensor,
             exposureEV:exposureEV,protectHighlights:protectHighlights,cameraBody:cameraBody,bodyOrientation:bodyOrientation)
@@ -357,7 +373,7 @@ extension PanoramaEngine {
         for i in plan.sources.indices {
             guard let field=matches[i],field.isCameraSpace else {continue}
             guard let raw=plan.lccRawPreviews?[i] else {throw PanoramaFailure(L10n.tr("8c0a27d8b9db" , String(describing: (plan.sources[i].url.lastPathComponent))))}
-            let map=LCCCameraGainMap(field:field.field,source:plan.sources[i],origin:plan.origins[i],panoramaSize:plan.size,sensor:sensor,offset:offsets[i],bodyOrientation:field.bodyOrientation)
+            let map=LCCCameraGainMap(field:field.field,source:plan.sources[i],origin:plan.origins[i],panoramaSize:plan.size,sensor:sensor,offset:offsets[i],bodyOrientation:field.bodyOrientation,profileScale:scale)
             cameraGains[i]=map
             if let flat=plan.lccFlatPreviews?[i] {
                 flatReadings.append(try LCCCameraPipeline.whiteBalance(flat,gain:map,whitePlate:true))

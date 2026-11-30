@@ -27,13 +27,14 @@ public struct PanoramaSnapshot: Codable {
     struct LCC: Codable {
         var profileID:UUID,profileName:String,offset:CGPoint,sensor:SensorSize
         var centerAdjustments:[CGPoint]?
+        var profileScale: Double?
         var gains:[Image],fixed:[Bool],cameraGains:[LCCCameraGainMap?]
         var crop:CGRect?,whiteBalance:[Float]?,neutral:[Double]?
         var exposure:Double,highlight:Double,protect:Bool
         var body:PanoramaCameraBody?,orientation:PanoramaBodyOrientation
         init(_ state:PanoramaLCCState,context:CIContext) {
             profileID=state.profileID;profileName=state.profileName;offset=state.offsetMM;sensor=state.sensor
-            centerAdjustments=state.centerAdjustments
+            centerAdjustments=state.centerAdjustments;profileScale=state.profileScale
             gains=state.gainImages.map {Image($0,width:$0.extent.width >= $0.extent.height ? 384:288,
                 height:$0.extent.width >= $0.extent.height ? 288:384,context:context)}
             fixed=state.usesFixedDecode;cameraGains=state.cameraGains;crop=state.cropRect
@@ -42,7 +43,7 @@ public struct PanoramaSnapshot: Codable {
             body=state.cameraBody;orientation=state.bodyOrientation
         }
         func state() throws->PanoramaLCCState {
-            var state=PanoramaLCCState(profileID:profileID,profileName:profileName,centerAdjustments:centerAdjustments,offsetMM:offset,gainImages:try gains.map {try $0.image()},
+            var state=PanoramaLCCState(profileID:profileID,profileName:profileName,centerAdjustments:centerAdjustments,profileScale:profileScale,offsetMM:offset,gainImages:try gains.map {try $0.image()},
                 usesFixedDecode:fixed,complete:true,coveredFraction:1,suggestedCropRect:nil,cropRect:crop,footprintRects:[],sensor:sensor,
                 exposureEV:exposure,protectHighlights:protect,highlightEV:highlight,cameraBody:body,bodyOrientation:orientation)
             state.cameraGains=cameraGains

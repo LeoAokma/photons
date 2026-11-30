@@ -85,6 +85,63 @@ final class LCCCrossBodyTests: XCTestCase {
         XCTAssertNotNil(partial.lccState?.suggestedCropRect)
     }
 
+    func testSmallCoverageFitIsSharedAcrossFrameGainsAndExportSnapshot() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = PanoramaEngine(), separation = 16.5
+        let layout = try plan(root: root, engine: engine, separation: separation)
+        let sensor = SensorSize(width: 36, height: 24, source: "fixture")
+        let span = separation * sensor.width / 80
+        var measured = profile(shifts: [0, span - 0.12])
+        measured.camera = layout.sources[0].camera
+        for i in measured.captures.indices {
+            measured.captures[i].grid.values = LCCMeasurementGrid.pack([0.8,0.8,0.8, 0.2,0.2,0.2, 0.8,0.8,0.8, 0.2,0.2,0.2])
+        }
+        let fields = try LCCCorrectionEngine.fields(measured)
+        let offset = layout.registeredShiftCenter(0, sensor: sensor)
+        let corrected = try engine.applyingLCC(layout, profile: measured, fields: fields, offsetMM: offset, sensor: sensor, crop: false, cameraBody: .alpa12Max)
+        let state = try XCTUnwrap(corrected.lccState)
+        let scale = try XCTUnwrap(state.profileScale)
+        XCTAssertEqual(scale, (18 + span) / (18 + span - 0.12), accuracy: 1e-8)
+        XCTAssertTrue(state.complete)
+        XCTAssertEqual(corrected.outputSize, layout.outputSize)
+        let restored = try PanoramaSnapshot(plan: corrected).plan()
+        let manifest = PanoramaManifest(plan: restored)
+        XCTAssertEqual(try JSONDecoder().decode(PanoramaManifest.self, from: manifest.encoded()).profileScale, scale)
+        let measuredField = try XCTUnwrap(fields[.landscape])
+        let physicalEdge = CGPoint(x: 18 + span, y: 0)
+        XCTAssertNil(measuredField.gain(at: physicalEdge))
+        let expected = try XCTUnwrap(measuredField.cameraGain(at: LCCProfileFootprint.sample(physicalEdge, atScale: scale)))
+        XCTAssertGreaterThan(expected.x, 1.01)
+        let map = LCCCameraGainMap(field: measuredField, source: layout.sources[1], origin: layout.origins[1], panoramaSize: layout.size,
+                                   sensor: sensor, offset: offset, profileScale: scale)
+        XCTAssertEqual(Double(map.gain(1, 0.5).x), expected.x, accuracy: 1e-5)
+    }
+
+    func testPostCorrectionFitsNativeFootprintWithoutChangingOutputGeometry() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = PanoramaEngine()
+        let source = try plan(root: root, engine: engine, separation: 16).sources[0]
+        let sensor = SensorSize(width: 36, height: 24, source: "fixture")
+        var calibration = profile(shifts: [-18, 0, 18])
+        calibration.camera = source.camera
+        for i in calibration.captures.indices { calibration.captures[i].renderGrid = calibration.captures[i].grid }
+        let footprint = CGSize(width: 72.19, height: 24)
+        let native = PanoramaManifest(nativeComposite: source, sensor: sensor, footprint: footprint, orientation: .degrees0, body: .alpa12Max)
+        let result = try LCCCorrectionEngine.postProcess(scene: source, manifest: native, profile: calibration)
+        let scale = try XCTUnwrap(result.manifest.profileScale)
+        XCTAssertEqual(scale, 72.19 / 72, accuracy: 1e-8)
+        XCTAssertEqual(result.plan.lccState?.profileScale, scale)
+        XCTAssertTrue(try XCTUnwrap(result.plan.lccState).complete)
+        XCTAssertEqual(result.manifest.visiblePhysicalSize, footprint)
+        XCTAssertEqual(result.plan.outputSize, source.size)
+        let manual = try LCCCorrectionEngine.postProcessManifest(native, profile: calibration, offset: .zero, cameraBody: .alpa12Max)
+        XCTAssertEqual(manual.profileScale, scale)
+    }
+
     func testCanvasRoundingIsNotAnUncalibratedStripOfPhoto() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

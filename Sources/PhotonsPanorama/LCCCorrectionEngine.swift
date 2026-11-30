@@ -73,6 +73,7 @@ public enum LCCCorrectionEngine {
         let chosenOffset=manifest.profileOffsetMM!
         let calibrations=try manifest.frames.map {frame -> LCCOrientedField in
             try postProcessField(frame:frame,profile:rendered,fields:fields,body:body,orientation:manifest.bodyOrientation)
+                .scaled(by: manifest.profileScale ?? 1)
         }
         var values=[Float](repeating:1,count:w*h*4),uncovered=0,contributingPixels=0
         for y in 0..<h {
@@ -118,7 +119,7 @@ public enum LCCCorrectionEngine {
         let image=CIImage(bitmapData:values.withUnsafeBytes {Data($0)},bytesPerRow:w*16,size:CGSize(width:w,height:h),format:.RGBAf,colorSpace:PanoramaEngine.linearSpace)
             .transformed(by:CGAffineTransform(scaleX:scene.size.width/Double(w),y:scene.size.height/Double(h)))
         let sensor=manifest.frames.first!.sensor!
-        plan.lccState=PanoramaLCCState(profileID:profile.id,profileName:profile.name,offsetMM:chosenOffset,
+        plan.lccState=PanoramaLCCState(profileID:profile.id,profileName:profile.name,profileScale:manifest.profileScale,offsetMM:chosenOffset,
             gainImages:[image],usesFixedDecode:[true],complete:uncovered==0,coveredFraction:1-Double(uncovered)/Double(contributingPixels),
             suggestedCropRect:nil,cropRect:nil,footprintRects:[],sensor:sensor,
             exposureEV:0,protectHighlights:false,cameraBody:body,bodyOrientation:manifest.bodyOrientation)
@@ -132,6 +133,9 @@ public enum LCCCorrectionEngine {
         guard offset.x.isFinite,offset.y.isFinite else {throw PanoramaFailure(L10n.tr("9d273dbe67b9"))}
         var (manifest,travel)=try postPlacement(original,profile:profile,body:cameraBody)
         let applied=travel.constrained(offset)
+        let footprints = try postFootprints(manifest, profile: profile, body: cameraBody)
+        let scale = LCCProfileFootprint.scale(for: footprints, offset: applied)
+        manifest.profileScale = scale > 1 ? scale : nil
         manifest.profileID=profile.id;manifest.profileName=profile.name
         manifest.profileOffsetMM=applied;manifest.correctionApplied=true;manifest.correctionMethod="rendered-rgb-post-correction"
         for i in manifest.frames.indices {

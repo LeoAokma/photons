@@ -62,6 +62,8 @@ public struct PanoramaManifest: Codable {
     public var profileID: UUID?
     public var profileName: String?
     public var profileOffsetMM: CGPoint?
+    /// Uniform magnification of the calibration about its optical axis, when fitted at a stop.
+    public var profileScale: Double? = nil
     public var bodyOrientation: PanoramaBodyOrientation
     public var cameraBody: PanoramaCameraBody? = nil
     public var correctionApplied: Bool
@@ -104,6 +106,7 @@ public struct PanoramaManifest: Codable {
         }
         let transform=CGAffineTransform(scaleX:1/canvas.width,y:1/canvas.height)
         crop=(plan.lccState?.cropRect ?? CGRect(origin:.zero,size:canvas)).applying(transform)
+        self.profileScale=plan.lccState?.profileScale
         self.profileID=plan.lccState?.profileID ?? profileID
         self.profileName=plan.lccState?.profileName ?? profileName
         self.profileOffsetMM=plan.lccState?.offsetMM ?? offsetMM
@@ -173,6 +176,7 @@ public struct PanoramaManifest: Codable {
         guard (version==1 && projection=="translation" || version==2 && projection=="projective"),(1...16).contains(frames.count),
               canvas.width.isFinite,canvas.height.isFinite,canvas.width>0,canvas.height>0,
               crop.width>0,crop.height>0,crop.minX>=0,crop.minY>=0,crop.maxX<=1.001,crop.maxY<=1.001,
+              profileScale.map({ (1...LCCProfileFootprint.maximumScale).contains($0) }) ?? true,
               maskWidth>0,maskHeight>0,maskWidth<=8192,maskHeight<=8192,
               outputTransform.map({$0.count==9 && $0.allSatisfy(\.isFinite)}) ?? true,
               exposureGains.map({$0.count==frames.count && $0.allSatisfy {$0.isFinite && $0>0 && $0<=16}}) ?? true,
