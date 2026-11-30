@@ -180,7 +180,7 @@ final class LCCWindowModel: ObservableObject {
                         plan=result.plan;provenance=result.manifest
                         solvedOffset=offset
                     } else {
-                        let result=try LCCCorrectionEngine.single(scene:source,profile:profile,position:suppliedPosition ? position:nil,refine:refine,reading:suppliedPosition ? nil:reading,body:body,orientation:orientation,cancellation:token,progress:progress)
+                        let result=try LCCCorrectionEngine.single(scene:source,profile:profile,position:suppliedPosition ? position:nil,refine:refine,physicalPosition:pictureCenter,reading:suppliedPosition ? nil:reading,body:body,orientation:orientation,cancellation:token,progress:progress)
                         plan=result.plan;provenance=PanoramaManifest(plan:plan)
                         solvedOffset=CGPoint(x:-result.position.x,y:-result.position.y)
                         explanation=L10n.tr(suppliedPosition && !refine ? "lcc.position.manual":"lcc.position.estimated")
@@ -292,6 +292,17 @@ final class LCCWindowModel: ObservableObject {
         guard let id=pendingRecordedProfileID,profiles.contains(where:{$0.id==id}) else {return}
         pendingRecordedProfileID=nil;profileID=id.uuidString;invalidateCorrection()
     }
+    func movePlacement(_ index: Int, from start: CGPoint, to end: CGPoint) {
+        guard !busy, start != end, let geometry=placementManifest,
+              geometry.frames.indices.contains(index) else { return }
+        let offset = resolvedOffset ?? .zero
+        let next = CGPoint(x:offset.x - (end.x-start.x), y:offset.y - (end.y-start.y))
+        guard let center=geometry.pictureCenter(offset:next) else { return }
+        usePictureCenter=true; positionConfirmed=true; refine=false; libraryReading=nil
+        shiftX=center.x; shiftY=center.y
+        invalidateCorrection()
+    }
+
     func selectReference(_ index:Int) {
         referenceFrame=index;usePictureCenter=false
         updateReferencePosition()
@@ -587,7 +598,9 @@ struct LCCProfileCorrectionView:View {
                 return .init(name:manifest.frames[i].filename,center:center,sensor:sensor,sourceIndex:i)
             }
             CapturePositionDiagram(frames:frames,cameraBody:model.cameraBody,orientation:model.bodyOrientation,
-                absolute:offset != nil,selected:model.usePictureCenter ? -1:model.referenceFrame) {model.selectReference($0)}
+                absolute:offset != nil,selected:model.usePictureCenter ? -1:model.referenceFrame, movesTogether:true,
+                onMove:model.movePlacement) {model.selectReference($0)}
+                .disabled(model.busy)
                 .frame(height:260).padding(8).background(.primary.opacity(0.025),in:RoundedRectangle(cornerRadius:10))
             VStack(alignment:.leading,spacing:6) {
                 ForEach(manifest.frames.indices,id:\.self) {i in

@@ -18,6 +18,7 @@ struct CapturePositionDiagram:View {
     var selected:Int?
     var marked = Set<Int>()
     var showsTravel=true
+    var movesTogether = false
     var numbered = false
     var anchoredX = false
     var anchoredY = false
@@ -113,7 +114,7 @@ struct CapturePositionDiagram:View {
             let original = placement.photos
             let originalBadges = numbered ? Self.badgeCenters(original) : []
             let photos = original.indices.map { i in
-                if let drag, drag.index == i { return original[i].offsetBy(dx: drag.delta.width, dy: drag.delta.height) }
+                if let drag, movesTogether || drag.index == i { return original[i].offsetBy(dx: drag.delta.width, dy: drag.delta.height) }
                 return original[i]
             }
             let badges = drag == nil ? originalBadges : (numbered ? Self.badgeCenters(photos) : [])
@@ -124,7 +125,11 @@ struct CapturePositionDiagram:View {
                 }
                 for i in photos.indices {
                     let rect=photos[i],frame=frames[i],color=Self.color(i)
-                    let center = drag?.index == i ? (drag?.end ?? frame.center) : frame.center
+                    var center = frame.center
+                    if let drag, movesTogether || drag.index == i {
+                        center.x += drag.end.x - drag.start.x
+                        center.y += drag.end.y - drag.start.y
+                    }
                     let outside=absolute && showsTravel && !cameraBody.travel(at:orientation).contains(center)
                     context.fill(Path(rect),with:.color(color.opacity(marked.contains(i) ? 0.32 : 0.14)))
                     context.stroke(Path(rect),with:.color(outside ? .orange:color),lineWidth:marked.contains(i) || selected==(frame.sourceIndex ?? i) || drag?.index == i ? 2.5:1.2)

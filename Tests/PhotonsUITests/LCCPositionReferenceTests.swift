@@ -36,6 +36,9 @@ final class LCCPositionReferenceTests:XCTestCase {
         model.selectReference(0)
         XCTAssertFalse(model.usePictureCenter)
         XCTAssertEqual(model.shiftX,3,accuracy:1e-10);XCTAssertEqual(model.shiftY,-5,accuracy:1e-10)
-        XCTAssertEqual(try XCTUnwrap(model.resolvedOffset).y,5,accuracy:1e-10)
+        model.movePlacement(0,from:CGPoint(x:3,y:-5),to:CGPoint(x:7,y:-7))
+        XCTAssertTrue(model.usePictureCenter)
+        XCTAssertEqual(try XCTUnwrap(model.resolvedOffset).x,-7,accuracy:1e-10)
+        XCTAssertEqual(try XCTUnwrap(model.resolvedOffset).y,7,accuracy:1e-10)
     }
 }

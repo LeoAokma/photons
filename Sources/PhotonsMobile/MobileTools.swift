@@ -24,6 +24,7 @@ struct MobileLCCSheet: View {
     @State private var bodyType = PanoramaCameraBody.alpa12Max
     @State private var orientation = PanoramaBodyOrientation.degrees0
     @State private var cropToLCC = false
+    private struct GeometryKey: Equatable { let photo:String?; let format:LCCSensorFormat }
     private struct Input: Equatable {
         let photo: String?
         let profile: UUID?
@@ -123,6 +124,16 @@ struct MobileLCCSheet: View {
                     Text(L10n.tr("ipad.3792ce8c11f1")).font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if panorama == nil, !traditional, let geometry, let sensor=geometry.frames.first?.sensor,
+               let center=geometry.pictureCenter(offset:reviewed?.plan.lccState?.offsetMM ?? geometry.profileOffsetMM ?? .zero) {
+                let current = manual ? position : CGPoint(x:libraryReading?.x ?? center.x, y:libraryReading?.y ?? center.y)
+                Section(L10n.tr("ipad.d381b5a2772c")) {
+                    MobileDraggablePositions(names:[model.active?.name ?? ""],sensor:sensor,
+                        travel:bodyType.travel(at:orientation),positions:.constant([0:current]),selected:.constant(0)) { _,_,end in
+                            libraryReading=nil; position=end; refine=false; manual=true
+                        }.frame(height:200)
+                }
+            }
             if let plan = panorama { Section(L10n.tr("ipad.d381b5a2772c")) { MobilePositionDiagram(plan: plan).frame(height: 260) } }
             Section {
                 if let failure { Text(failure).foregroundStyle(.orange) }
@@ -161,6 +172,14 @@ struct MobileLCCSheet: View {
                     if let body=CameraBodyStore().catalog().bodies.first(where:{$0.id==record?.bodyID}) {bodyType=body}
                     if let p=libraryReading?.point {position=p;manual=true;refine=false}
                 } catch is CancellationError {} catch {failure=error.localizedDescription}
+            }
+            .task(id: GeometryKey(photo:model.active?.id, format:sensorFormat)) {
+                guard panorama == nil, let photo=model.active,sensorFormat.valid else {return}
+                let token=PanoramaCancellation(isCancelled:{Task.isCancelled})
+                do {
+                    let (frame,placement)=try await model.engine.originalLCCFrame(photo,format:sensorFormat,hdr:model.hdr,cancellation:token)
+                    try Task.checkCancellation(); original=frame; geometry=placement
+                } catch is CancellationError {} catch { if !Task.isCancelled {failure=error.localizedDescription} }
             }
             .onChange(of:input) { previous, next in
                 pendingPreview?.cancel()
