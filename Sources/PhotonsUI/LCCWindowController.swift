@@ -445,14 +445,14 @@ private struct LCCPairingView: View {
                 }
                 Spacer()
                 Button(L10n.tr("71a78a42af7e")) { model.choose(scenes:true) }
-                Button(L10n.tr("46dd6450d88b")) { model.choose(scenes:false) }.buttonStyle(.borderedProminent)
+                Button(L10n.tr("46dd6450d88b")) { model.choose(scenes:false) }.buttonStyle(.borderedProminent).tourTarget("flat.select")
             }
             HStack {
                 Text(L10n.tr("1240efcb239a" , String(describing: (model.scenes.count)), String(describing: (model.flats.count)))).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(L10n.tr("55a7bf2a5c93")) { model.pairInOrder(reverse:false) }.disabled(model.scenes.isEmpty || model.scenes.count != model.flats.count)
                 Button(L10n.tr("62f4f9bd810b")) { model.pairInOrder(reverse:true) }.disabled(model.scenes.isEmpty || model.scenes.count != model.flats.count)
-            }
+            }.tourTarget("flat.pair")
             LCCSensorFormatPicker(format:$model.sensorFormat,recorded:model.scenes.indices.contains(model.selected) ? model.scenes[model.selected].sensor : nil)
             HSplitView {
                 ScrollView {
@@ -492,7 +492,7 @@ private struct LCCPairingView: View {
                 Spacer()
                 Button(L10n.tr("3077d89627b1")) { model.correct(traditional:true) }.disabled(!model.canSave || !model.sensorFormat.valid)
                 Button(L10n.tr("8234d1bf247e")) { model.save() }.buttonStyle(.borderedProminent).disabled(!model.canSave)
-            }
+            }.tourTarget("flat.apply")
         }.padding(24).disabled(model.busy)
             .alert(L10n.tr("29d1945ab067"),isPresented:Binding(get:{ model.error != nil },set:{ if !$0 { model.error = nil } })) { Button(L10n.tr("f867f3417859")) { model.error = nil } } message: { Text(model.error ?? "") }
     }
@@ -501,21 +501,26 @@ private struct LCCPairingView: View {
 private struct LCCWorkspaceView: View {
     @ObservedObject var model:LCCWindowModel
     @State private var selection = 0
+    @State private var inspected = false
     var body:some View {
         VStack(spacing:0) {
             HStack {
                 Picker(L10n.tr("2028834f2b6b"),selection:$selection) {
                     Text(L10n.tr("17b409bc4ecb")).tag(0);Text(L10n.tr("36be15abd92b")).tag(1)
-                }.pickerStyle(.segmented).frame(width:380)
+                }.pickerStyle(.segmented).frame(width:380).tourTarget("lcc.method")
+                ToolTutorialButton()
                 Spacer()
                 Button(L10n.tr("bba6488b8640")) {
                     LCCProfileLibraryWindowController.shared.open(select:UUID(uuidString:model.profileID))
                 }.accessibilityIdentifier("lcc.manageProfiles")
             }.padding(.horizontal,24).padding(.top,16)
             if selection==0 {LCCPairingView(model:model)} else {LCCProfileCorrectionView(model:model)}
-        }.onChange(of:model.scenes.map(\.url)) { _, _ in
+        }.onChange(of:model.scenes.map(\.url), initial:true) { _, _ in
             if !model.manifests.isEmpty || model.scenes.contains(where: \.suggestsNativePanorama) { selection=1 }
+            if model.urls.isEmpty || !model.scenes.isEmpty { inspected=true }
         }
+            .onChange(of:model.error, initial:true) { _, error in if error != nil { inspected=true } }
+            .firstVisitTutorial(selection == 0 ? .lccFlat : .lccProfile, ready:inspected)
             .onAppear { LCCProfileLibraryModel.shared.ensureLoaded() }
 
     }
@@ -562,7 +567,7 @@ struct LCCProfileCorrectionView:View {
                         }.disabled(model.busy)
                         Picker(L10n.tr("5c30b533510f"),selection:Binding(get:{model.profileID},set:{model.selectProfile($0)})) {
                             ForEach(library.profiles) {Text($0.name).tag($0.id.uuidString)}
-                        }.disabled(model.busy)
+                        }.disabled(model.busy).tourTarget("profile.gear")
                         Divider()
                         CameraBodyPicker(selection:Binding(get:{model.cameraBody},set:{
                             model.cameraBody=$0;model.bodyOrientation=$0.canonicalOrientation(model.bodyOrientation);model.invalidateCorrection()
@@ -616,13 +621,13 @@ struct LCCProfileCorrectionView:View {
                 Spacer()
                 Button(L10n.tr("3a579ac6686e")) { model.alignManually() }
                     .disabled(model.busy || !model.sensorFormat.valid || model.placementManifest == nil || model.manifests[model.selected]?.correctionApplied == true)
-                    .accessibilityIdentifier("lcc.alignment.open")
+                    .accessibilityIdentifier("lcc.alignment.open").tourTarget("profile.manual")
                 Button(L10n.tr("lcc.preview.calculate")) {model.correct(traditional:false)}
                     .disabled(model.busy || model.needsNativeGeometry || !model.sensorFormat.valid || model.scenes.isEmpty || model.manifests[model.selected]?.correctionApplied == true)
-                    .accessibilityIdentifier("lcc.calculate")
+                    .accessibilityIdentifier("lcc.calculate").tourTarget("lcc.solve")
                 Button(L10n.tr("1405051c6675")) {model.exportProfileCorrection()}
                     .buttonStyle(.borderedProminent).disabled(model.busy || model.correctedManifest == nil)
-                    .accessibilityIdentifier("lcc.export")
+                    .accessibilityIdentifier("lcc.export").tourTarget("profile.result")
             }.padding(16)
         }
         .onAppear {model.loadProfilePreview()}

@@ -32,7 +32,12 @@ final class WorkspaceGuideTests: XCTestCase {
         history.markSeen(.panoramaMode)
         let reopened=ToolTutorialHistory(defaults:try XCTUnwrap(UserDefaults(suiteName:suite)))
         XCTAssertTrue(reopened.hasSeen(.panoramaMode))
-        for stage in [ToolTutorial.shiftWorkspace,.perspectiveWorkspace,.panoramaExport] {XCTAssertFalse(reopened.hasSeen(stage))}
+        for stage in ToolTutorial.allCases where stage != .panoramaMode { XCTAssertFalse(reopened.hasSeen(stage)) }
+        history.markSeen(.lccFlat)
+        XCTAssertTrue(reopened.hasSeen(.lccFlat))
+        XCTAssertFalse(reopened.hasSeen(.lccProfile))
+        XCTAssertEqual(ToolTutorial.lccFlat.steps.map(\.id), ["flat.reference", "flat.pair", "flat.save"])
+        XCTAssertEqual(ToolTutorial.lccProfile.steps.map(\.id), ["profile.setup", "profile.solve", "profile.manual", "profile.export"])
     }
 
     func testTargetsNavigationAndPerBuildCompletion() throws {

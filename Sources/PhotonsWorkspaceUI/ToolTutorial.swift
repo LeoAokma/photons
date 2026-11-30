@@ -3,6 +3,7 @@ import PhotonsLocalization
 
 public enum ToolTutorial: String, CaseIterable {
     case panoramaMode, shiftWorkspace, perspectiveWorkspace, panoramaExport
+    case lccFlat, lccProfile
 
     public var steps: [TourStep] {
         switch self {
@@ -10,6 +11,20 @@ public enum ToolTutorial: String, CaseIterable {
         case .shiftWorkspace, .perspectiveWorkspace:
             return [.init("panorama.preview"), .init(self == .shiftWorkspace ? "edit.shift" : "edit.perspective",target:"edit.controls"),
                     .init("edit.coverage",target:"panorama.preview"), .init("panorama.export")]
+        case .lccFlat:
+            #if os(macOS)
+            return [.init("flat.reference", target: "flat.select"), .init("flat.pair"), .init("flat.save", target: "flat.apply")]
+            #else
+            return [.init("flat.reference", target: "lcc.method"), .init("flat.pick", target: "flat.select"), .init("flat.run", target: "lcc.solve")]
+            #endif
+        case .lccProfile:
+            #if os(macOS)
+            let result = TourStep("profile.export", target: "profile.result")
+            #else
+            let result = TourStep("profile.apply", target: "profile.result", fallback: "lcc.solve")
+            #endif
+            return [.init("profile.setup", target: "profile.gear", fallback: "lcc.method"),
+                    .init("profile.solve", target: "lcc.solve"), .init("profile.manual"), result]
         case .panoramaExport: return [.init("output.format"),.init("output.size"),.init("output.save")]
         }
     }
@@ -46,15 +61,16 @@ public extension GuidedTour {
 
 private struct ToolTutorialModifier: ViewModifier {
     let stage: ToolTutorial
+    let ready: Bool
     @StateObject private var tour=GuidedTour()
     func body(content: Content) -> some View {
         content.environment(\.toolTutorial,stage)
             .tourOverlay(tour)
-            .onChange(of:stage,initial:true) { _,stage in
+            .onChange(of: ready ? stage : nil, initial: true) { _, stage in
                 // An imported composite can select the profile tab as inspection finishes.
                 // An interrupted stage remains available on its next visit.
                 tour.start([])
-                tour.firstVisit(stage)
+                if let stage { tour.firstVisit(stage) }
             }
     }
 }
@@ -62,8 +78,8 @@ private struct ToolTutorialModifier: ViewModifier {
 extension EnvironmentValues { @Entry var toolTutorial: ToolTutorial? = nil }
 
 public extension View {
-    @ViewBuilder func firstVisitTutorial(_ stage: ToolTutorial?) -> some View {
-        if let stage { modifier(ToolTutorialModifier(stage:stage)) } else {self}
+    @ViewBuilder func firstVisitTutorial(_ stage: ToolTutorial?, ready: Bool = true) -> some View {
+        if let stage { modifier(ToolTutorialModifier(stage:stage, ready:ready)) } else {self}
     }
 }
 

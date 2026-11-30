@@ -108,25 +108,29 @@ struct MobileLCCSheet: View {
                             } catch {failure=error.localizedDescription}
                         }
                     }.disabled(reviewedInput != input || operation != nil).accessibilityIdentifier("lcc.preview.apply")
+                        .tourTarget("profile.result").id("profile.result")
                 }
             }
             Section(L10n.tr("ipad.ecfd2c203987")) {
-                Picker(L10n.tr("ipad.52a0f9b65b27"), selection: $traditional) {
-                    Text(L10n.tr("5c30b533510f")).tag(false)
-                    if panorama == nil { Text(L10n.tr("ipad.034223f5e897")).tag(true) }
-                }.pickerStyle(.segmented)
+                HStack {
+                    Picker(L10n.tr("ipad.52a0f9b65b27"), selection: $traditional) {
+                        Text(L10n.tr("5c30b533510f")).tag(false)
+                        if panorama == nil { Text(L10n.tr("ipad.034223f5e897")).tag(true) }
+                    }.pickerStyle(.segmented).accessibilityIdentifier("lcc.method")
+                    ToolTutorialButton().buttonStyle(.borderless)
+                }.tourTarget("lcc.method").id("lcc.method")
                 if panorama == nil {
                     LCCSensorFormatPicker(format:$sensorFormat,recorded:embedded?.frames.first?.sensor ?? sourceInfo?.sensor)
                     LCCNativePanoramaPicker(format:$sensorFormat,hasGeometry:embedded?.frames.allSatisfy { $0.sensor != nil } == true,missing:missingGeometry)
                 }
                 if traditional {
-                    Button(flat?.lastPathComponent ?? L10n.tr("ipad.0e482b24c61f")) { flatPicker = true }
+                    Button(flat?.lastPathComponent ?? L10n.tr("ipad.0e482b24c61f")) { flatPicker = true }.tourTarget("flat.select").id("flat.select")
                     Text(L10n.tr("ipad.2a748956e4a0")).font(.caption).foregroundStyle(.secondary)
                 } else {
                     Picker(L10n.tr("5c30b533510f"), selection: $profileID) {
                         Text(L10n.tr("ipad.416c3478ef2c")).tag(UUID?.none)
                         ForEach(model.profiles) { Text($0.name).tag(Optional($0.id)) }
-                    }
+                    }.tourTarget("profile.gear").id("profile.gear")
                     MobileCameraBodyPicker(selection:$bodyType)
                     PanoramaBodyOrientationPicker(cameraBody: bodyType, selection: $orientation)
                     if panorama != nil {
@@ -140,7 +144,7 @@ struct MobileLCCSheet: View {
                             position=result.manifest?.pictureCenter(offset:offset) ?? CGPoint(x:-offset.x,y:-offset.y)
                         }
                         libraryReading=nil;manual=enabled
-                    }))
+                    })).tourTarget("profile.manual").id("profile.manual")
                     if manual {
                         if let plan = panorama {
                             Picker(L10n.tr("lcc.position.reference"), selection: $reference) {
@@ -193,11 +197,13 @@ struct MobileLCCSheet: View {
                             position: manual ? position : nil, refine:false, sensorFormat:sensorFormat, body: bodyType, orientation: orientation)
                     }
                     dismiss()
-                }.disabled(operation != nil || missingGeometry || !sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc")
+                }.disabled(operation != nil || missingGeometry || !sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc").tourTarget("lcc.solve").id("lcc.solve")
             } footer: {
                 Text(L10n.tr("ipad.a304e0f5b8e8"))
             }
-        }.navigationTitle(L10n.tr("ipad.40c527f3f714"))
+        }.scrollToTourSteps()
+            .firstVisitTutorial(panorama == nil ? (traditional ? .lccFlat : .lccProfile) : nil)
+            .navigationTitle(L10n.tr("ipad.40c527f3f714"))
             .onAppear {
                 profileID=panorama?.lccState?.profileID ?? model.profiles.first?.id
                 cropToLCC=panorama?.lccState?.cropRect != nil

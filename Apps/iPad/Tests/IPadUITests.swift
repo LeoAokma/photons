@@ -116,6 +116,51 @@ final class IPadUITests: XCTestCase {
     }
 
     @MainActor
+    func testStandaloneLCCTutorialsFollowTheSelectedMethod() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo", "--test-onboarding"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launchEnvironment["PHOTONS_GUIDE_TEST_BUILD"] = "lcc-" + UUID().uuidString
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let close = app.buttons["guide-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 20))
+        close.tap()
+        let photo = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 60))
+        photo.tap()
+        app.buttons["tools-menu"].tap()
+        app.buttons["LCC correction"].tap()
+        let title = app.staticTexts["guide-step-title"]
+        func check(_ expected: String) {
+            XCTAssertTrue(title.wait(for: \.label, toEqual: expected, timeout: 10))
+        }
+        check("Choose a profile and sensor format")
+        app.buttons["guide-next"].tap()
+        check("Calculate a correction preview")
+        app.buttons["guide-next"].tap()
+        check("Refine the optical-field position")
+        app.buttons["guide-next"].tap()
+        check("Apply the reviewed correction")
+        for _ in 0..<3 { app.buttons["guide-previous"].tap() }
+        close.tap()
+        let methods = app.segmentedControls["lcc.method"]
+        methods.buttons["Matching LCC frame"].tap()
+        check("Match the flat to the exposure")
+        app.buttons["guide-next"].tap()
+        check("Pick the matching flat file")
+        app.buttons["guide-next"].tap()
+        check("Run the flat correction")
+        app.buttons["guide-previous"].tap()
+        close.tap()
+        methods.buttons["Lens profile"].tap()
+        XCTAssertFalse(title.exists)
+        app.buttons["tutorial.replay.lccProfile"].tap()
+        check("Choose a profile and sensor format")
+    }
+
+    @MainActor
     func testAllGuidesSupportSwipingWithoutChangingPhotosOrPanorama() throws {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchArguments = ["--demo","--reset-demo","--test-onboarding"]
