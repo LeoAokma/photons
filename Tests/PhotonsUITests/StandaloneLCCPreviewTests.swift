@@ -1,3 +1,4 @@
+import AppKit
 import CoreImage
 import XCTest
 @testable import PhotonsPanorama
@@ -39,6 +40,46 @@ final class StandaloneLCCPreviewTests: XCTestCase {
         model.sensorFormat.choice = .fullFrame
         XCTAssertNil(model.correctedManifest)
         XCTAssertTrue(model.displayedPlan?.preview === before)
+    }
+
+    func testManualReviewAppliesOnlyTheLastRenderedPhysicalOffset() async throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_STANDALONE_LCC_RAW"] else {
+            throw XCTSkip("Set PHOTONS_STANDALONE_LCC_RAW to a compatible 43XL + IIIc RAW")
+        }
+        _ = NSApplication.shared
+        let source = try PanoramaSource(url: URL(fileURLWithPath:path))
+        let model = LCCWindowModel(urls:[source.url])
+        let parent = NSWindow(contentRect:NSRect(x:0,y:0,width:1100,height:750),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+        parent.isReleasedWhenClosed=false; model.window=parent
+        defer { model.cancelCorrection(); parent.close() }
+        model.scenes=[source];model.loadProfilePreview()
+        try await waitUntilIdle(model)
+        model.alignManually()
+        try await waitUntilIdle(model)
+        let first=try XCTUnwrap(model.alignmentWindow)
+        XCTAssertTrue(first.window?.sheetParent === parent)
+        first.model.x=5
+        first.close()
+        XCTAssertNil(model.correctedManifest)
+        model.alignManually()
+        try await waitUntilIdle(model)
+        let editor=try XCTUnwrap(model.alignmentWindow?.model)
+        editor.x = -2; editor.y = -3
+        let deadline=Date().addingTimeInterval(90)
+        while editor.working,Date()<deadline { try await Task.sleep(for:.milliseconds(30)) }
+        XCTAssertTrue(editor.canApply,editor.error ?? "")
+        let initial=try XCTUnwrap(editor.preview.preview)
+        editor.x = 2.75
+        XCTAssertFalse(editor.canApply)
+        while editor.working,Date()<deadline { try await Task.sleep(for:.milliseconds(30)) }
+        let latest=try XCTUnwrap(editor.preview.preview)
+        XCTAssertGreaterThan(zip(samples(initial),samples(latest)).map { abs($0-$1) }.max() ?? 0,0.005)
+        editor.apply()
+        XCTAssertNil(model.alignmentWindow)
+        XCTAssertTrue(model.displayedPlan?.preview === latest)
+        XCTAssertEqual(model.correctedManifest?.profileOffsetMM,CGPoint(x:2.75,y:-3))
+        XCTAssertEqual(model.shiftX,-2.75,accuracy:1e-10)
+        XCTAssertEqual(model.shiftY,3,accuracy:1e-10)
     }
 
     private func samples(_ image: CGImage) -> [Float] {

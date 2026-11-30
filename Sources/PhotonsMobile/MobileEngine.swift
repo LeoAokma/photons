@@ -417,12 +417,14 @@ actor MobileEngine {
         try Task.checkCancellation()
         return try PanoramaEngine().applyingTone(plan,settings: settings,cancellation: .init(isCancelled: { Task.isCancelled }))
     }
-    func originalLCCFrame(_ photo: MobilePhoto, hdr: Bool, cancellation: PanoramaCancellation) throws -> MobileFrame {
-        let source = try PanoramaSource(url: photo.url)
-        return try frame(PanoramaEngine().singlePhoto(source, cancellation: cancellation), hdr: hdr)
+    func originalLCCFrame(_ photo: MobilePhoto, format:LCCSensorFormat, hdr: Bool, cancellation: PanoramaCancellation) throws -> (MobileFrame, PanoramaManifest) {
+        let source = try format.applying(to:PanoramaSource(url: photo.url))
+        let plan = try PanoramaEngine().singlePhoto(source,cancellation:cancellation)
+        let geometry = try PanoramaManifest.read(from:photo.url).map { format.applying(to:$0) } ?? PanoramaManifest(plan:plan)
+        return (try frame(plan,hdr:hdr),geometry)
     }
 
-    func correct(_ photo: MobilePhoto, flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool, sensorFormat: LCCSensorFormat = .init(),
+    func correct(_ photo: MobilePhoto, flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool, sensorFormat: LCCSensorFormat = .init(), physicalPosition:Bool = false,
                  body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
                  cancellation: PanoramaCancellation,
                  progress: @Sendable @escaping (String, Double?) -> Void) throws -> (PanoramaPlan, PanoramaManifest?) {
@@ -443,7 +445,7 @@ actor MobileEngine {
                 cancellation: cancellation, progress: { progress($0, nil) })
             return (result.plan, result.manifest)
         }
-        return (try LCCCorrectionEngine.single(scene: scene, profile: profile, position: position, refine: refine,
+        return (try LCCCorrectionEngine.single(scene: scene, profile: profile, position: position, refine: refine, physicalPosition:physicalPosition,
             body: body, orientation: orientation, cancellation: cancellation, progress: { progress($0, nil) }).plan, nil)
     }
     /// Rebuild only seams on the frozen, possibly LCC-corrected source previews.

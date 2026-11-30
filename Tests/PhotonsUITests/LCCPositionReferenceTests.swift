@@ -12,6 +12,14 @@ final class LCCPositionReferenceTests:XCTestCase {
             to:url,format:.RGBA16,colorSpace:CGColorSpace(name:CGColorSpace.extendedLinearSRGB)!)
         var manifest=PanoramaManifest(plan:try PanoramaEngine().singlePhoto(PanoramaSource(url:url)),sensor:.init(width:36,height:24,source:"test"))
         manifest.crop=CGRect(x:0.1,y:0.3,width:0.6,height:0.6)
+        var rotated=manifest
+        rotated.outputTransform=[0,-1,1,1,0,0,0,0,1]
+        for point in [CGPoint(x:0.2,y:0.3),CGPoint(x:0.6,y:0.8)] {
+            let physical=try XCTUnwrap(rotated.physicalPoint(u:point.x,v:point.y))
+            let recovered=try XCTUnwrap(rotated.outputPoint(physical:physical))
+            XCTAssertEqual(recovered.x,point.x,accuracy:1e-10)
+            XCTAssertEqual(recovered.y,point.y,accuracy:1e-10)
+        }
         let model=LCCWindowModel(urls:[])
         model.manifests=[0:manifest];model.resolvedOffset=CGPoint(x:-3,y:7)
         model.shiftX=99;model.shiftY=99 // Stale pre-solve controls must not move the estimate.

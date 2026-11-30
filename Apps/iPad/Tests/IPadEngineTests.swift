@@ -951,6 +951,35 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertLessThan(abs(sample[1] - sample[4 * 4 + 1]), 0.08, "LCC should flatten the generated falloff")
     }
 
+    @MainActor
+    func testStandaloneLCCReviewsChosenFormatAndAppliesExactManualPreview() async throws {
+        let flat = try makeFlat(name:"review-flat.dng",exposure:1)
+        let scene = try makeFlat(name:"review-scene.dng",exposure:0.5)
+        var capture = try LCCCreationFrame(url:flat)
+        capture.shiftConfirmed=true
+        let profile = try LCCProfileBuilder.create(name:"Standalone review test",aperture:nil,notes:"",
+            frames:[capture],sensorLongEdge:36,sensorShortEdge:24)
+        let profileURL = try LCCProfileStore().save(profile)
+        defer { try? FileManager.default.removeItem(at:profileURL) }
+        var format = LCCSensorFormat()
+        format.choice = .custom; format.width=36;format.height=24
+        let photo=MobilePhoto(id:"review",name:scene.lastPathComponent,url:scene,rating:0,width:0,height:0)
+        let worker=engine(), workspace=MobileWorkspaceModel(engine:worker)
+        let (original,geometry)=try await worker.originalLCCFrame(photo,format:format,hdr:false,cancellation:.init())
+        XCTAssertEqual(geometry.frames.first?.sensor?.width,36)
+        let position=CGPoint(x:0.45,y:-0.3)
+        let (plan,manifest)=try await worker.correct(photo,flat:nil,profileID:profile.id,position:position,refine:false,
+            sensorFormat:format,physicalPosition:true,body:.alpa12Max,orientation:.degrees0,cancellation:.init(),progress:{_,_ in})
+        try LCCCorrectionEngine.validatePreview(plan)
+        let frame=try await worker.frame(plan,hdr:false)
+        XCTAssertEqual(original.image.width,frame.image.width)
+        XCTAssertNil(workspace.plan)
+        workspace.acceptLCCPreview(plan,manifest:manifest,frame:frame)
+        XCTAssertEqual(workspace.plan?.lccState?.offsetMM,CGPoint(x:-0.45,y:0.3))
+        XCTAssertTrue(workspace.frame?.image === frame.image)
+        XCTAssertFalse(workspace.showGrid)
+    }
+
     func testLCCCoverageCropUpdatesPreviewExportAndCanBeRemoved() async throws {
         let flat = try makeFlat(name: "crop-flat.dng", exposure: 1)
         let scene = try makeFlat(name: "crop-scene.dng", exposure: 0.5)

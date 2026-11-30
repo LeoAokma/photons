@@ -1914,6 +1914,7 @@
   "panorama.updateSeams": "更新接缝",
   "panorama.deghost.updating": "正在更新防伪影",
   "zoom.doubleClickTarget": "双击放大倍率",
+  "lcc.alignment.drag": "在预览上拖动校正位置，或输入 X、Y 的实际毫米值。调整后会自动更新预览。",
   "lcc.preview.original": "原图",
   "lcc.preview.corrected": "校正后",
   "lcc.preview.noCoverage": "当前位置没有匹配的实测校正数据。请检查画幅、机身方向和所选镜头配置。",

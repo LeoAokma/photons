@@ -18,8 +18,8 @@ struct MobileLCCSheet: View {
     @State private var profileID: UUID?
     @State private var manual = false
     @State private var position = CGPoint.zero
+    @State private var refine = false
     @State private var reference = -1
-    @State private var refine = true
     @State private var bodyType = PanoramaCameraBody.alpa12Max
     @State private var orientation = PanoramaBodyOrientation.degrees0
     @State private var cropToLCC = false
@@ -35,9 +35,13 @@ struct MobileLCCSheet: View {
     }
     private var input: Input {
         Input(photo:model.active?.id, profile:profileID, format:sensorFormat, body:bodyType,
-              orientation:orientation, position:manual ? position : nil, refine:refine, traditional:traditional)
+              orientation:orientation, position:manual ? position : nil, refine:manual && refine, traditional:traditional)
     }
     @State private var original: MobileFrame?
+    @State private var geometry: PanoramaManifest?
+    @State private var dragOrigin: CGPoint?
+    @State private var reviewedInput: Input?
+    @State private var pendingPreview: Task<Void,Never>?
     @State private var reviewed: (plan: PanoramaPlan, manifest: PanoramaManifest?, frame: MobileFrame)?
     @State private var showingOriginal = false
     @State private var operation: PanoramaCancellation?
@@ -46,16 +50,31 @@ struct MobileLCCSheet: View {
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         Form {
-            if panorama == nil, !traditional, let reviewed {
+            if panorama == nil, !traditional, let image = (showingOriginal ? original?.image : reviewed?.frame.image) ?? original?.image {
                 Section {
-                    LCCPreviewComparison(showingOriginal:$showingOriginal)
-                    MobilePhotoCanvas(image:(showingOriginal ? original?.image : nil) ?? reviewed.frame.image,
-                        hdr:model.hdr, identity:model.active?.id ?? "lcc", accessibilityID:"lcc.preview.image",
-                        fullSize:reviewed.plan.outputSize).frame(height:300)
+                    if reviewed != nil { LCCPreviewComparison(showingOriginal:$showingOriginal) }
+                    GeometryReader { viewport in
+                        MobilePhotoCanvas(image:image,hdr:model.hdr,identity:(model.active?.id ?? "lcc") + (manual ? "-align" : "-review"),
+                            accessibilityID:"lcc.preview.image",fullSize:reviewed?.plan.outputSize)
+                            .allowsHitTesting(!manual)
+                        if manual, let geometry {
+                            let scale=min(viewport.size.width/CGFloat(image.width),viewport.size.height/CGFloat(image.height))
+                            let size=CGSize(width:CGFloat(image.width)*scale,height:CGFloat(image.height)*scale)
+                            Color.clear.frame(width:size.width,height:size.height).contentShape(Rectangle())
+                                .gesture(DragGesture().onChanged { drag in
+                                    guard let start=geometry.physicalPoint(u:drag.startLocation.x/size.width,v:drag.startLocation.y/size.height),
+                                          let end=geometry.physicalPoint(u:drag.location.x/size.width,v:drag.location.y/size.height) else { return }
+                                    let anchor=dragOrigin ?? position
+                                    dragOrigin=anchor;position=CGPoint(x:anchor.x+start.x-end.x,y:anchor.y+start.y-end.y)
+                                }.onEnded { _ in dragOrigin=nil })
+                                .position(x:viewport.size.width/2,y:viewport.size.height/2)
+                        }
+                    }.frame(height:300)
                     Button(L10n.tr("c5160c4ce0c4")) {
+                        guard let reviewed,reviewedInput == input else { return }
                         model.acceptLCCPreview(reviewed.plan, manifest:reviewed.manifest, frame:reviewed.frame)
                         dismiss()
-                    }.accessibilityIdentifier("lcc.preview.apply")
+                    }.disabled(reviewedInput != input || operation != nil).accessibilityIdentifier("lcc.preview.apply")
                 }
             }
             Section(L10n.tr("ipad.ecfd2c203987")) {
@@ -77,7 +96,12 @@ struct MobileLCCSheet: View {
                     if panorama != nil {
                         Toggle(L10n.tr("ipad.2c1f86e2653a"), isOn: $cropToLCC).toggleStyle(MobileCheckboxStyle()).accessibilityIdentifier("lcc-crop-coverage")
                     }
-                    Toggle(L10n.tr("ipad.866dd753c78b"), isOn: $manual)
+                    Toggle(L10n.tr("ipad.866dd753c78b"), isOn: Binding(get:{ manual },set:{ enabled in
+                        if enabled, panorama == nil, let result=reviewed,let offset=result.plan.lccState?.offsetMM {
+                            position=result.manifest?.pictureCenter(offset:offset) ?? CGPoint(x:-offset.x,y:-offset.y)
+                        }
+                        manual=enabled
+                    }))
                     if manual {
                         if let plan = panorama {
                             Picker(L10n.tr("lcc.position.reference"), selection: $reference) {
@@ -86,7 +110,11 @@ struct MobileLCCSheet: View {
                             }
                         }
                         MobilePositionFields(position: $position)
-                        if panorama == nil { Toggle(L10n.tr("ipad.22563b53a721"), isOn: $refine) }
+                        if panorama == nil {
+                            Toggle(L10n.tr("ipad.22563b53a721"), isOn:$refine)
+                            Text(L10n.tr("lcc.alignment.drag")).font(.caption).foregroundStyle(.secondary)
+                            Button(L10n.tr("4cc3885c182e")) { position = .zero }
+                        }
                     }
                     Text(L10n.tr("ipad.3792ce8c11f1")).font(.caption).foregroundStyle(.secondary)
                 }
@@ -109,7 +137,7 @@ struct MobileLCCSheet: View {
                         model.correctPanorama(profileID: profileID, offset: offset, body: bodyType, orientation: orientation, cropToCoverage: cropToLCC)
                     } else {
                         model.correct(flat: traditional ? flat : nil, profileID: profileID,
-                            position: manual ? position : nil, refine: refine, sensorFormat:sensorFormat, body: bodyType, orientation: orientation)
+                            position: manual ? position : nil, refine:false, sensorFormat:sensorFormat, body: bodyType, orientation: orientation)
                     }
                     dismiss()
                 }.disabled(operation != nil || !sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc")
@@ -119,10 +147,21 @@ struct MobileLCCSheet: View {
         }.navigationTitle(L10n.tr("ipad.40c527f3f714"))
             .onAppear { profileID = model.profiles.first?.id; cropToLCC = panorama?.lccState?.cropRect != nil }
             .onChange(of:input) { previous, next in
-                operation?.cancel(); operation=nil; reviewed=nil; failure=nil
-                if previous.photo != next.photo { original=nil }
+                pendingPreview?.cancel()
+                operation?.cancel(); operation=nil; reviewedInput=nil; failure=nil
+                if previous.photo != next.photo || previous.format != next.format { original=nil; geometry=nil }
+                if previous.profile != next.profile || previous.format != next.format || previous.photo != next.photo ||
+                    previous.orientation != next.orientation || previous.body != next.body || previous.traditional != next.traditional || !manual {
+                    reviewed=nil
+                }
+                if panorama == nil, manual, !traditional, profileID != nil, sensorFormat.valid {
+                    pendingPreview=Task { @MainActor in
+                        do { try await Task.sleep(for:.milliseconds(250)) } catch { return }
+                        calculatePreview()
+                    }
+                }
             }
-            .onDisappear { operation?.cancel(); operation=nil }
+            .onDisappear { pendingPreview?.cancel(); operation?.cancel(); operation=nil }
             .fileImporter(isPresented: $flatPicker, allowedContentTypes: [.rawImage]) { result in
                 do { flat = try result.get() } catch { model.error = error.localizedDescription }
             }
@@ -135,17 +174,17 @@ struct MobileLCCSheet: View {
         Task { @MainActor in
             do {
                 if original == nil {
-                    let frame=try await model.engine.originalLCCFrame(photo, hdr:hdr, cancellation:token)
+                    let (frame,placement)=try await model.engine.originalLCCFrame(photo,format:settings.format,hdr:hdr,cancellation:token)
                     try token.check()
-                    original=frame
+                    original=frame;geometry=placement
                 }
                 let result=try await model.engine.correct(photo, flat:nil, profileID:profileID,
-                    position:settings.position, refine:settings.refine, sensorFormat:settings.format,
+                    position:settings.position, refine:settings.refine, sensorFormat:settings.format, physicalPosition:true,
                     body:settings.body, orientation:settings.orientation, cancellation:token, progress:{ _,_ in })
                 try LCCCorrectionEngine.validatePreview(result.0)
                 let frame=try await model.engine.frame(result.0, hdr:hdr)
                 try token.check()
-                reviewed=(result.0,result.1,frame); showingOriginal=false
+                reviewed=(result.0,result.1,frame); reviewedInput=settings; showingOriginal=false
             } catch {
                 guard operation === token else { return }
                 failure=error.localizedDescription; reviewed=nil

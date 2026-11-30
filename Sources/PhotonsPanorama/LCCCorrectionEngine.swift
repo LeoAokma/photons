@@ -26,7 +26,7 @@ public enum LCCCorrectionEngine {
         guard plan.preview != nil else { throw PanoramaFailure(L10n.tr("ipad.9d1d128ebb9f")) }
     }
 
-    public static func single(scene:PanoramaSource,profile:LCCLensProfile,position:CGPoint? = nil,refine:Bool,
+    public static func single(scene:PanoramaSource,profile:LCCLensProfile,position:CGPoint? = nil,refine:Bool,physicalPosition:Bool = false,
                               body:PanoramaCameraBody = .alpa12Max,orientation:PanoramaBodyOrientation = .degrees0,
                               cancellation:PanoramaCancellation = .init(),progress:PanoramaEngine.Progress = {_ in}) throws->(plan:PanoramaPlan,position:CGPoint) {
         guard let sensor=scene.sensor else {throw PanoramaFailure(L10n.tr("2b2e356aa95e"))}
@@ -34,7 +34,7 @@ public enum LCCCorrectionEngine {
         let engine=PanoramaEngine(),fields=try fields(profile,cancellation:cancellation)
         let plan=try engine.prepareLCCImages(engine.singlePhoto(scene,cancellation:cancellation),cancellation:cancellation,progress:progress)
         var offset = position.map { reading in
-            let p = profile.endStopCalibration?.position(forReading: reading, body: body, orientation: orientation) ?? reading
+            let p = physicalPosition ? reading : (profile.endStopCalibration?.position(forReading: reading, body: body, orientation: orientation) ?? reading)
             return CGPoint(x: -p.x, y: -p.y)
         } ?? .zero
         if refine || position == nil {
@@ -120,9 +120,14 @@ public enum LCCCorrectionEngine {
             exposureEV:0,protectHighlights:false)
         plan.previewImages=[engine.applyGain(plan.previewImages[0],gain:image,scale:plan.previewScale)]
         engine.renderPreview(&plan)
+        return (plan, postProcessManifest(original,profile:profile,offset:chosenOffset,cameraBody:cameraBody))
+    }
+
+    public static func postProcessManifest(_ original: PanoramaManifest, profile: LCCLensProfile,
+                                           offset: CGPoint, cameraBody: PanoramaCameraBody) -> PanoramaManifest {
         var manifest=original;manifest.profileID=profile.id;manifest.profileName=profile.name
         manifest.cameraBody=original.cameraBody ?? cameraBody
-        manifest.profileOffsetMM=chosenOffset;manifest.correctionApplied=true;manifest.correctionMethod="rendered-rgb-post-correction"
-        return (plan,manifest)
+        manifest.profileOffsetMM=offset;manifest.correctionApplied=true;manifest.correctionMethod="rendered-rgb-post-correction"
+        return manifest
     }
 }

@@ -21,11 +21,21 @@ public extension PanoramaManifest {
     /// Center of the visible exported picture, including crop and output transforms. Its
     /// physical position is distinct from the optical origin and from any source-frame center.
     func pictureCenter(offset:CGPoint = .zero) -> CGPoint? {
+        guard let physical = physicalPoint(u:0.5,v:0.5) else { return nil }
+        return CGPoint(x:physical.x-offset.x,y:physical.y-offset.y)
+    }
+    /// Optical-plane coordinates at a point of the displayed (possibly cropped or rotated) export.
+    func physicalPoint(u: Double, v: Double) -> CGPoint? {
         guard let frame=frames.first,let sensor=frame.sensor else {return nil}
-        let r=frame.sensorRect ?? frame.rect,p=canvasPoint(u:0.5,v:0.5)
+        let r=frame.sensorRect ?? frame.rect,p=canvasPoint(u:u,v:v)
         guard r.width>0,r.height>0,p.x.isFinite,p.y.isFinite else {return nil}
-        return CGPoint(x:(p.x-0.5)*sensor.width/r.width-offset.x,
-                       y:(0.5-p.y)*sensor.height/r.height-offset.y)
+        return CGPoint(x:(p.x-0.5)*sensor.width/r.width,
+                       y:(0.5-p.y)*sensor.height/r.height)
+    }
+    func outputPoint(physical point: CGPoint) -> CGPoint? {
+        guard let frame=frames.first,let sensor=frame.sensor, sensor.width>0,sensor.height>0 else {return nil}
+        let r=frame.sensorRect ?? frame.rect
+        return outputPoint(canvas:CGPoint(x:0.5+point.x*r.width/sensor.width,y:0.5-point.y*r.height/sensor.height))
     }
     func offset(pictureCenter position:CGPoint) -> CGPoint? {
         pictureCenter().map {CGPoint(x:$0.x-position.x,y:$0.y-position.y)}

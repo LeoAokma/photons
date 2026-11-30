@@ -1914,6 +1914,7 @@
   "panorama.updateSeams": "Update seams",
   "panorama.deghost.updating": "Updating deghosting",
   "zoom.doubleClickTarget": "Double-click magnification",
+  "lcc.alignment.drag": "Drag the profile on the preview, or enter the physical X and Y position in millimetres. The preview updates after each adjustment.",
   "lcc.preview.original": "Original",
   "lcc.preview.corrected": "Corrected",
   "lcc.preview.noCoverage": "No measured profile coverage at this position. Check the sensor format, camera orientation and selected profile.",

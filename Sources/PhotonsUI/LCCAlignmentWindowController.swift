@@ -46,6 +46,7 @@ final class LCCAlignmentModel: ObservableObject {
     let base: PanoramaPlan
     let sensor: SensorSize
     let explanation: String?
+    let geometry: PanoramaManifest?
     @Published var x: Double { didSet { if x != oldValue { schedule() } } }
     @Published var y: Double { didSet { if y != oldValue { schedule() } } }
     @Published private(set) var preview: PanoramaPlan
@@ -59,7 +60,7 @@ final class LCCAlignmentModel: ObservableObject {
     private var readyOffset: CGPoint?
     private var closed = false
 
-    init(plan: PanoramaPlan, sensor: SensorSize, offset: CGPoint, explanation: String?,
+    init(plan: PanoramaPlan, sensor: SensorSize, offset: CGPoint, explanation: String?, geometry: PanoramaManifest? = nil,
          renderPreview: @escaping (CGPoint, PanoramaCancellation) throws -> PanoramaPlan,
          onApply: @escaping (PanoramaPlan) -> Void) {
         base = plan
@@ -68,8 +69,21 @@ final class LCCAlignmentModel: ObservableObject {
         x = offset.x
         y = offset.y
         self.explanation = explanation
+        self.geometry = geometry
         self.renderPreview = renderPreview
         self.onApply = onApply
+    }
+
+    func physicalPoint(_ point: CGPoint) -> CGPoint? {
+        if let geometry { return geometry.physicalPoint(u:point.x,v:point.y) }
+        return CGPoint(x:(point.x-0.5)*base.size.width*sensor.width/base.sources[0].size.width,
+                       y:(0.5-point.y)*base.size.height*sensor.height/base.sources[0].size.height)
+    }
+
+    var opticalCenter: CGPoint? {
+        if let geometry { return geometry.outputPoint(physical:CGPoint(x:x,y:y)) }
+        return CGPoint(x:0.5+x*base.sources[0].size.width/(sensor.width*base.size.width),
+                       y:0.5-y*base.sources[0].size.height/(sensor.height*base.size.height))
     }
 
     func close() {
@@ -148,7 +162,6 @@ private struct LCCAlignmentView:View {
                     }
                     if model.showOutline {
                         Canvas { context,size in
-                            let mx=model.sensor.width/model.base.sources[0].size.width,my=model.sensor.height/model.base.sources[0].size.height
                             for r in model.preview.lccState?.footprintRects ?? [] {
                                 let q=r.applying(CGAffineTransform(scaleX:scale,y:scale))
                                 context.stroke(Path(q),with:.color(.cyan.opacity(0.25)),lineWidth:0.7)
@@ -156,16 +169,22 @@ private struct LCCAlignmentView:View {
                             if let r=model.preview.lccState?.suggestedCropRect {
                                 context.stroke(Path(r.applying(CGAffineTransform(scaleX:scale,y:scale))),with:.color(.orange),style:StrokeStyle(lineWidth:1.5,dash:[6,4]))
                             }
-                            let center=CGPoint(x:(model.base.size.width/2+model.x/mx)*scale,y:(model.base.size.height/2-model.y/my)*scale)
+                            guard let p=model.opticalCenter else { return }
+                            let center=CGPoint(x:p.x*width,y:p.y*height)
                             var cross=Path();cross.move(to:CGPoint(x:center.x-8,y:center.y));cross.addLine(to:CGPoint(x:center.x+8,y:center.y));cross.move(to:CGPoint(x:center.x,y:center.y-8));cross.addLine(to:CGPoint(x:center.x,y:center.y+8))
                             context.stroke(cross,with:.color(.cyan),lineWidth:2)
                         }.frame(width:width,height:height).clipped()
                     }
                 }.contentShape(Rectangle()).gesture(DragGesture().onChanged { value in
-                    if dragOrigin==nil {dragOrigin=CGPoint(x:model.x,y:model.y)}
-                    model.x=dragOrigin!.x+value.translation.width/scale*model.sensor.width/model.base.sources[0].size.width
-                    model.y=dragOrigin!.y-value.translation.height/scale*model.sensor.height/model.base.sources[0].size.height
-                }.onEnded {_ in dragOrigin=nil})
+                    func unit(_ p: CGPoint) -> CGPoint {
+                        CGPoint(x:(p.x-(geometry.size.width-width)/2)/width,y:(p.y-(geometry.size.height-height)/2)/height)
+                    }
+                    guard let start=model.physicalPoint(unit(value.startLocation)),let end=model.physicalPoint(unit(value.location)) else { return }
+                    let origin=dragOrigin ?? CGPoint(x:model.x,y:model.y)
+                    dragOrigin=origin
+                    model.x=origin.x+end.x-start.x
+                    model.y=origin.y+end.y-start.y
+                }.onEnded {_ in dragOrigin=nil}).accessibilityElement(children:.contain).accessibilityIdentifier("lcc.alignment.canvas")
                 .overlay(alignment: .top) {
                     if model.working {
                         ProgressView(L10n.tr("0cd2df38d720")).controlSize(.small).padding(8)
@@ -191,15 +210,14 @@ private struct LCCAlignmentView:View {
             }
             HStack {
                 VStack(alignment:.leading,spacing:4) {
-                    Text(model.preview.lccState?.warning ?? L10n.tr("7aeb211ca8bb")).font(.callout).foregroundStyle(model.preview.lccState?.complete == true ? Color.secondary:Color.orange)
+                    Text(model.error ?? model.preview.lccState?.warning ?? L10n.tr("7aeb211ca8bb")).font(.callout).foregroundStyle(model.error == nil && model.preview.lccState?.complete == true ? Color.secondary:Color.orange)
                     Text(L10n.tr("8c1e47e38eb8")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer();Button(L10n.tr("4cc3885c182e")) {model.x=0;model.y=0}
                 Button(L10n.tr("2cd0f3be8738")) {model.window?.close()}
-                Button(L10n.tr("c5160c4ce0c4")) {model.apply()}.buttonStyle(.borderedProminent).disabled(!model.canApply)
+                Button(L10n.tr("c5160c4ce0c4")) {model.apply()}.buttonStyle(.borderedProminent).disabled(!model.canApply).accessibilityIdentifier("lcc.alignment.apply")
             }
         }.padding(18)
-        .alert(L10n.tr("5836a4495ac1"),isPresented:Binding(get:{model.error != nil},set:{if !$0 {model.error=nil}})) {Button(L10n.tr("f867f3417859")) {model.error=nil}} message: {Text(model.error ?? "")}
     }
 
     private func positionControl(_ axis: Axis, length: CGFloat) -> some View {
@@ -216,6 +234,7 @@ private struct LCCAlignmentView:View {
                 .frame(width: horizontal ? length : nil, height: horizontal ? nil : length)
                 .accessibilityLabel(name)
             TextField(name, value: value, format: .number.precision(.fractionLength(2)))
+                .accessibilityIdentifier(horizontal ? "lcc.alignment.x" : "lcc.alignment.y")
                 .labelsHidden().textFieldStyle(.roundedBorder).controlSize(.small)
                 .multilineTextAlignment(.center).monospacedDigit().frame(width: 56)
         }

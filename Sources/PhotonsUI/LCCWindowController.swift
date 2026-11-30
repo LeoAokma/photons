@@ -58,10 +58,11 @@ final class LCCWindowModel: ObservableObject {
     @Published var showingOriginal = false
     var displayedPlan: PanoramaPlan? { showingOriginal ? uncorrectedPreview : profilePreview }
     private let profileStore: LCCProfileStore
+    private(set) var alignmentWindow:LCCAlignmentWindowController?
     private var resultWindow:NSWindow?
     private var exportWindow:PanoramaExportController?
     private var cancellation=PanoramaCancellation()
-    func cancelCorrection() { cancellation.cancel() }
+    func cancelCorrection() { cancellation.cancel(); alignmentWindow?.close() }
     var onExported: (URL, @escaping (String?) -> Void) -> Void = { _, done in done(nil) }
 
     private var sourceAccess: [FileAccess] = []
@@ -195,6 +196,66 @@ final class LCCWindowModel: ObservableObject {
             } catch {DispatchQueue.main.async {guard (try? token.check()) != nil else {return};self?.busy=false;self?.error=error.localizedDescription}}
         }
     }
+    func alignManually() {
+        guard !busy, let base=uncorrectedPreview, scenes.indices.contains(selected), sensorFormat.valid,
+              let id=UUID(uuidString:profileID), alignmentWindow == nil else { return }
+        let source=sensorFormat.applying(to:scenes[selected])
+        let manifest=manifests[selected].map { sensorFormat.applying(to:$0) }
+        guard manifest?.correctionApplied != true else { return }
+        guard let sensor=manifest?.frames.first?.sensor ?? source.sensor else { error=L10n.tr("2b2e356aa95e"); return }
+        let body=cameraBody, orientation=bodyOrientation, offset=resolvedOffset ?? .zero, store=profileStore
+        cancellation.cancel()
+        let token=PanoramaCancellation()
+        cancellation=token;busy=true;error=nil;status=L10n.tr("c7bbd14f9634")
+        queue.async { [weak self] in
+            do {
+                let profile=try store.load(id)
+                let render: (CGPoint, PanoramaCancellation) throws -> PanoramaPlan
+                if let manifest {
+                    render = { point, token in
+                        try LCCCorrectionEngine.postProcess(scene:source,manifest:manifest,profile:profile,
+                            offset:point,cameraBody:body,cancellation:token).plan
+                    }
+                } else {
+                    let engine=PanoramaEngine()
+                    let input = base.sources.first?.sensor == sensor ? base : try engine.singlePhoto(source,cancellation:token)
+                    let session=try LCCEditingSession(plan:input,profile:profile,sensor:sensor,engine:engine,token:token,progress:{ _ in })
+                    render = { point, token in
+                        let plan=try engine.applyingLCC(session.preparedPlan,profile:profile,fields:session.fields,
+                            offsetMM:point,sensor:sensor,crop:false,cancellation:token,rebuildSeams:false,
+                            protectHighlights:false,whiteBalanceOverride:session.preparedPlan.whiteBalance,
+                            cameraBody:body,bodyOrientation:orientation)
+                        try LCCCorrectionEngine.validatePreview(plan)
+                        return plan
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard let self,!self.closed,self.cancellation === token else { return }
+                    self.busy=false;self.status=""
+                    let editor=LCCAlignmentModel(plan:self.profilePreview ?? base,sensor:sensor,offset:offset,
+                        explanation:nil,geometry:manifest,renderPreview:render) { [weak self] result in
+                        guard let self,let point=result.lccState?.offsetMM else { return }
+                        self.profilePreview=result;self.showingOriginal=false
+                        self.correctedManifest=manifest.map { LCCCorrectionEngine.postProcessManifest($0,profile:profile,offset:point,cameraBody:body) } ?? PanoramaManifest(plan:result)
+                        self.resolvedOffset=point;self.positionConfirmed=true;self.refine=false
+                        self.updateReferencePosition();self.positionExplanation=L10n.tr("lcc.position.manual")
+                        self.status=L10n.tr("f31f21c22b68")
+                    }
+                    let controller=LCCAlignmentWindowController(model:editor)
+                    controller.onClose={ [weak self] in self?.alignmentWindow=nil }
+                    self.alignmentWindow=controller
+                    if let window=self.window,let sheet=controller.window { window.beginSheet(sheet) }
+                    else { controller.showWindow(nil) }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard let self,!self.closed,self.cancellation === token else { return }
+                    self.busy=false;self.error=error.localizedDescription
+                }
+            }
+        }
+    }
+
     var placementManifest:PanoramaManifest? {
         if let manifest=manifests[selected] { return sensorFormat.applying(to:manifest) }
         return uncorrectedPreview.map { sensorFormat.applying(to:PanoramaManifest(plan:$0,bodyOrientation:bodyOrientation,cameraBody:cameraBody)) }
@@ -483,6 +544,9 @@ struct LCCProfileCorrectionView:View {
                 }
                 Text(model.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
+                Button(L10n.tr("3a579ac6686e")) { model.alignManually() }
+                    .disabled(model.busy || !model.sensorFormat.valid || model.placementManifest == nil || model.manifests[model.selected]?.correctionApplied == true)
+                    .accessibilityIdentifier("lcc.alignment.open")
                 Button(L10n.tr("lcc.preview.calculate")) {model.correct(traditional:false)}
                     .disabled(model.busy || !model.sensorFormat.valid || model.scenes.isEmpty || model.manifests[model.selected]?.correctionApplied == true)
                     .accessibilityIdentifier("lcc.calculate")
