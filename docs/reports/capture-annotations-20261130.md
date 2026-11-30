@@ -25,3 +25,11 @@
 根据用户实际试用 build 19 后的反馈，本项调整 CAP-02（313da5f3）的交互。Mac 信息卡直接显示两项器材和四个读数，iPad 检查器的“信息”区同样直接编辑。器材选择随选随存，数字在回车、离开输入框或切换照片时写入原图对应记录。中间输入的符号和非法数值保留此前有效读数。错误在原位置提示，遇到其他窗口写入可以重新读取。存储沿用 CAP-01（0cf4b319）。
 
 本次运行 PHOTONS_LANGUAGE=zh-Hans swift test --skip-build --filter 'CaptureAnnotation|CatalogSmokeTests|InspectorMetadataTests'，21 项通过。首次使用测试进程默认的英文运行时，两项旧的 InspectorMetadataTests 断言固定的中文占位符失败。上述复核使用其预期的中文环境。swift build -c release 成功。在 iPad Pro 11-inch（M5）模拟器原有样例库中，IPadUITests.testInlineCaptureAnnotationsFollowTheSelectedPhoto 通过，覆盖无浮窗、零值、负小数、输入时直接换图、切回和重启读取。本轮未使用实体 iPad。修改位于共享编辑器、两端检查器、iPad 图库访问、中英资源和相应测试。
+
+## CAP-04 · 安装并打开已有图库
+
+安装位置为 ~/Applications/Photons Studio.app，版本 0.3.5 (20)，应用内源码戳 11ca7cb，对应 CAP-03 提交 11ca7cb3。已核对七个内置镜头配置和中英文资源，通过 codesign --verify --deep --strict。打开前后，原有 local/Panorama-Demo.photonslibrary 都有 277 张照片。原位升级至 v8，升级前备份在包内 backups/library.bak-v7.db，旧版可从该备份恢复至升级前状态。最近图库和最终前台窗口均指向 Panorama-Demo，标注表空，右栏四个数值输入和两个器材选择均可用。
+
+Mac 实机交互核验使用已有的 LCC-Review 图库和其中的一张 B0001201.3FR。从同一个信息卡选 Alpa 12 XY、APO-Digitar 43XL + 2i，填水平 0 mm、俯仰 −1.25°，余下两轴留空。退出并重新启动安装版，界面与 SQLite 读数一致。随后通过原栏清空，测试标注行数回到零。原始 RAW 的 SHA-256 b1856fd90d74c88f1f63d0097e996cc61dcee5486b18114a08e7e941a7c6b2be，以及图库内 EXIF/XMP 查询结果的 SHA-256，均与填写前一致。截图位于 local/capture-notes-1130/Mac-inline-20.png。
+
+最初验收中产生的临时图库已从最近列表移除并移入废纸篓，路径为 ~/.Trash/Photons-CaptureNotes-Review-build19。中间版本 build 19 已移入 ~/.Trash/studio-035-19-capture-annotations。此项只记录安装与验收，本地应用的源码来自 CAP-03。iPad 验证范围为模拟器，未分发此版本到 TestFlight。
