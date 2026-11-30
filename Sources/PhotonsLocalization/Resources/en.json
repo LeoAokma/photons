@@ -1,4 +1,5 @@
 {
+  "panorama.bind.marginMatch": "Checking fine detail along the edges of strips {0} and {1}",
   "panorama.bind.regionMatch": "Checking separate overlap regions of strips {0} and {1}",
   "panorama.bind.title": "Photo Bindings",
   "panorama.bind.count": "{0} groups",

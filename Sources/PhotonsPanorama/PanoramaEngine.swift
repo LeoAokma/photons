@@ -37,7 +37,7 @@ public final class PanoramaEngine {
     }
 
     public func analyze(urls: [URL], options: PanoramaOptions = .init(),knownPositions:[Int:CGPoint]=[:],
-                        shiftHints:[Int:PanoramaShiftPosition]=[:],axisBindings: PanoramaAxisBindings = .init(), sensorOverride:SensorSize?=nil,
+                        shiftHints:[Int:PanoramaShiftPosition]=[:],axisBindings: PanoramaAxisBindings = .init(), allowLowConfidence: Bool = false, sensorOverride:SensorSize?=nil,
                         registrationMode:PanoramaRegistrationMode = .shift,
                         cancellation: PanoramaCancellation = .init(), progress: Progress = { _ in }) throws -> PanoramaPlan {
         guard urls.count >= 2 else { throw PanoramaFailure(urls.isEmpty ? L10n.tr("977f178f562a") : L10n.tr("2e0b7140c7cc")) }
@@ -64,13 +64,15 @@ public final class PanoramaEngine {
         let positions = knownPositions.mapValues(PanoramaShiftPosition.init).merging(shiftHints) { _, hint in hint }
         var transforms: [PanoramaTransform]
         let scores: [Double], projective: Bool
+        var narrowSeams: [PanoramaNarrowSeam] = []
         if registrationMode == .shift && !axisBindings.isEmpty {
             let pixelsPerMM = (sensorOverride ?? first.sensor).map {
                 CGSize(width: Double(grays[0].width) / $0.width, height: Double(grays[0].height) / $0.height)
             }
             let result = try PanoramaSliceRegistration.solve(fine: grays, coarse: coarse, positions: positions,
-                pixelsPerMM: pixelsPerMM, bindings: axisBindings, cancellation: cancellation, progress: progress)
+                pixelsPerMM: pixelsPerMM, bindings: axisBindings, allowLowConfidence: allowLowConfidence, cancellation: cancellation, progress: progress)
             transforms = result.origins.map { .translation(CGPoint(x: $0.x / scale, y: $0.y / scale)) }
+            narrowSeams = result.narrowSeams
             scores = result.scores
             projective = false
         } else {
@@ -88,6 +90,7 @@ public final class PanoramaEngine {
                                 gains:[Double](repeating:1,count:sources.count),ownership:[],maskWidth:0,maskHeight:0,
                                 optical:OpticalEstimate(center:nil,confidence:0,explanation:L10n.tr("bef4c76fe825"),occludedEdges:[]),
                                 options:options,previewScale:scale,previewImages:images,preview:nil)
+        plan.lowConfidenceSeams = narrowSeams
         plan.registrationMode = registrationMode
         if projective {plan.warps=transforms}
         plan = try update(plan,options:options,cancellation:cancellation,progress:progress)

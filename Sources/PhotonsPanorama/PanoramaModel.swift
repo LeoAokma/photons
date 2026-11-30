@@ -156,6 +156,7 @@ public enum PanoramaPreviewStatus: Equatable, Sendable {
 /// renderers. Export cannot call registration. Stored coordinates use an upper-left origin;
 /// only the Core Image compositor converts them to lower-left coordinates.
 public struct PanoramaPlan {
+    public internal(set) var lowConfidenceSeams: [PanoramaNarrowSeam] = []
     public var tone = PanoramaToneSettings()
     public var registrationMode: PanoramaRegistrationMode = .shift
     public var isRegistered = true

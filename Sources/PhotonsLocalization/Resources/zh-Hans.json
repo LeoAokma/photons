@@ -1,4 +1,5 @@
 {
+  "panorama.bind.marginMatch": "正在检查条带 {0} 与 {1} 边缘的细节",
   "panorama.bind.regionMatch": "正在核对条带 {0} 与 {1} 的不同重叠区域",
   "panorama.bind.title": "照片绑定",
   "panorama.bind.count": "{0} 组",

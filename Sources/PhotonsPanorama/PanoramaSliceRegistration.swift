@@ -11,11 +11,16 @@ enum PanoramaSliceRegistration {
         let origin: CGPoint // upper-left of the matching raster relative to its anchor frame
         let coarse: GrayRaster
         let fine: GrayRaster
+        var axis: PanoramaAxisBindings.Axis? = nil
     }
-    struct Result { let origins: [CGPoint]; let scores: [Double] }
+    struct Result {
+        let origins: [CGPoint]
+        let scores: [Double]
+        var narrowSeams: [PanoramaNarrowSeam] = []
+    }
 
     static func solve(fine: [GrayRaster], coarse: [GrayRaster], positions: [Int: PanoramaShiftPosition],
-                      pixelsPerMM: CGSize?, bindings: PanoramaAxisBindings, cancellation: PanoramaCancellation,
+                      pixelsPerMM: CGSize?, bindings: PanoramaAxisBindings, allowLowConfidence: Bool = false, cancellation: PanoramaCancellation,
                       progress: PanoramaEngine.Progress) throws -> Result {
         let frames = Array(fine.indices)
         guard (bindings.rows + bindings.columns).joined().allSatisfy(frames.indices.contains) else {
@@ -119,10 +124,36 @@ enum PanoramaSliceRegistration {
                 }
             }}
         }
+        var narrowSeams: [PanoramaNarrowSeam] = []
+        if allowLowConfidence && slices.count > 1 && fit(frames, edges: edges, columns: column, rows: row, angle: angle) == nil {
+            for (i, a) in slices.enumerated() { for j in slices.indices where j > i {
+                let b = slices[j]
+                guard let axis = a.axis, b.axis == axis,
+                      !edges.contains(where: { $0.a == a.anchor && $0.b == b.anchor }) else { continue }
+                try cancellation.check()
+                progress(L10n.tr("panorama.bind.marginMatch", String(i+1), String(j+1)))
+                let dx = b.origin.x - a.origin.x, dy = b.origin.y - a.origin.y
+                let hint = expected(a.anchor,b.anchor)
+                let rasterHint = PanoramaShiftPosition(x: hint.x.map { $0 + dx }, y: hint.y.map { $0 + dy })
+                if let m = try PanoramaStripOverlap.match(a.fine, b.fine, axis: axis, expected: rasterHint,
+                                                          radius: radius, cancellation: cancellation) {
+                    let lengthA = Double(axis == .row ? a.fine.height : a.fine.width)
+                    let lengthB = Double(axis == .row ? b.fine.height : b.fine.width)
+                    let shift = axis == .row ? m.offset.y : m.offset.x
+                    let overlap = max(0, min(lengthA, shift+lengthB) - max(0, shift)) / min(lengthA,lengthB)
+                    narrowSeams.append(.init(first: runs.first { $0.frames.first == a.anchor }!.frames,
+                                             second: runs.first { $0.frames.first == b.anchor }!.frames, overlapFraction: overlap))
+                    edges.append(Edge(a: a.anchor, b: b.anchor,
+                                      offset: CGPoint(x: m.offset.x-dx, y: m.offset.y-dy), score: m.score))
+                }
+            }}
+        }
         guard !edges.isEmpty, let origins = fit(frames, edges: edges, columns: column, rows: row, angle: angle) else {
             throw PanoramaFailure(L10n.tr("panorama.bind.insufficient"))
         }
-        return result(frames, origins: origins, edges: edges)
+        var solution = result(frames, origins: origins, edges: edges)
+        solution.narrowSeams = narrowSeams
+        return solution
     }
 
     private static func result(_ frames: [Int], origins: [CGPoint], edges: [Edge]) -> Result {
@@ -263,6 +294,6 @@ enum PanoramaSliceRegistration {
             }
         }
         return Slice(anchor: group[0], origin: CGPoint(x: x0,y: y0),
-                     coarse: .init(width: w/2,height: h/2,values: half), fine: .init(width: w,height: h,values: values))
+                     coarse: .init(width: w/2,height: h/2,values: half), fine: .init(width: w,height: h,values: values), axis: axis)
     }
 }
