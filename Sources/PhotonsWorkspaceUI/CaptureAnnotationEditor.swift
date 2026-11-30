@@ -70,6 +70,8 @@ struct CaptureAnnotationDraft {
             guard let value = Double(number), value.isFinite else { return nil }
             result[keyPath: reading.field] = value
         }
+        if reading == .shiftX && saved.shiftXMM != result.shiftXMM { result.shiftXSolved=nil }
+        if reading == .shiftY && saved.shiftYMM != result.shiftYMM { result.shiftYSolved=nil }
         return result
     }
 }
@@ -114,6 +116,10 @@ public struct CaptureAnnotationEditor: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .help(L10n.tr("captureAnnotation.hint"))
+        .onReceive(NotificationCenter.default.publisher(for:.solvedCapturePositionsSaved)) { note in
+            guard let ids=note.object as? Set<String>,ids.contains(assetID),focused == nil else {return}
+            Task { await load() }
+        }
         .onChange(of: focused) { previous, _ in
             if let previous { commit([previous]) }
         }

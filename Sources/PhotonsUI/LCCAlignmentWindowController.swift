@@ -54,6 +54,7 @@ final class LCCAlignmentModel: ObservableObject {
     @Published var showOutline = true
     @Published var error: String?
     private let renderPreview: (CGPoint, PanoramaCancellation) throws -> PanoramaPlan
+    var beforeApply: ((PanoramaPlan,@escaping ()->Void)->Void)?
     private let onApply: (PanoramaPlan) -> Void
     private let queue = DispatchQueue(label: "Photons.lcc.alignment", qos: .userInitiated)
     private var token = PanoramaCancellation()
@@ -96,9 +97,9 @@ final class LCCAlignmentModel: ObservableObject {
     func apply() {
         window?.makeFirstResponder(nil)
         guard canApply else { return }
-        close()
-        onApply(preview)
-        window?.close()
+        let result=preview
+        let accept = { [self] in close(); onApply(result); window?.close() }
+        if let beforeApply { beforeApply(result,accept) } else { accept() }
     }
 
     func schedule() {

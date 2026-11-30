@@ -437,6 +437,9 @@ final class PanoramaWindowModel: ObservableObject {
         var manifest=exportManifest(for:plan)
         if cropUncovered { manifest.initialCrop = plan.coverage?.editableCrop }
         let controller=PanoramaExportController(plan:plan,manifest:manifest)
+        controller.captureWriteback = { [captureLibrary] in
+            try CapturePositionWriteback(library:captureLibrary,positions:CapturePositionWriteback.positions(plan:plan,manifest:manifest,standalone:false))
+        }
         controller.onExported=onExported
         controller.onQueued={ [weak self] in self?.exportWindow=nil;self?.window?.close() }
         exportWindow=controller

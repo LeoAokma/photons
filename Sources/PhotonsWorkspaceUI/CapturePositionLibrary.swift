@@ -12,7 +12,7 @@ public struct CapturePositionLibrary {
     }
 
     public func annotation(_ url: URL) throws -> CaptureAnnotation? {
-        guard let id = assetIDs[url.standardizedFileURL] else { return nil }
+        guard let id = try assetIDs[url.standardizedFileURL] ?? catalog.captureAssetID(at:url) else { return nil }
         return try catalog.captureAnnotation(for: id)
     }
     public func equipment(for urls: [URL]) throws -> (body: PanoramaCameraBody?, lens: UUID?) {

@@ -1,5 +1,6 @@
 import PhotonsLocalization
 import AppKit
+import PhotonsWorkspaceUI
 import PhotonsFileAccess
 import SwiftUI
 import CoreImage
@@ -34,6 +35,7 @@ final class PanoramaExportController {
     private var window: NSWindow?
     private let plan: PanoramaPlan
     private let manifest: PanoramaManifest
+    var captureWriteback: (() throws -> CapturePositionWriteback?)?
     var onQueued: (() -> Void)?
     var onExported: (URL,@escaping(String?)->Void)->Void = {_,done in done(nil)}
 
@@ -96,6 +98,15 @@ final class PanoramaExportController {
             guard FileManager.default.isWritableFile(atPath:access.url.path) else {
                 throw PanoramaFailure(L10n.tr("e8183b25e9ba"))
             }
+            guard let window else {return}
+            presentCaptureWriteback(try captureWriteback?(), in:window) { [weak self] in self?.queueExport() }
+        } catch {
+            if let window {NSAlert(error:error).beginSheetModal(for:window)}
+        }
+    }
+
+    private func queueExport() {
+        do {
             try BackgroundTasks.shared.submit(plan:plan,manifest:manifest,preset:model.effectivePreset,
                 dng:model.usesLinearDNG,directory:model.outputDirectory,completion:onExported)
             dismiss()
@@ -105,4 +116,19 @@ final class PanoramaExportController {
             if let window {alert.beginSheetModal(for:window)}
         }
     }
+}
+
+@MainActor
+func presentCaptureWriteback(_ proposal: CapturePositionWriteback?, in parent:NSWindow, proceed:@escaping ()->Void) {
+    guard let proposal else {proceed();return}
+    let sheet=NSWindow(contentRect:NSRect(x:0,y:0,width:540,height:360),styleMask:[.titled],backing:.buffered,defer:false)
+    let hosting=NSHostingController(rootView:CapturePositionWritebackView(proposal:proposal) { [weak sheet,weak parent] accepted in
+        guard let sheet,let parent else {return}
+        parent.endSheet(sheet);sheet.orderOut(nil)
+        if accepted {proceed()}
+    })
+    hosting.sizingOptions=[]
+    sheet.contentViewController=hosting
+    sheet.setContentSize(NSSize(width:540,height:360))
+    parent.beginSheet(sheet)
 }

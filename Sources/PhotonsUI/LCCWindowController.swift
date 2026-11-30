@@ -62,6 +62,8 @@ final class LCCWindowModel: ObservableObject {
     private let profileStore: LCCProfileStore
     private(set) var alignmentWindow:LCCAlignmentWindowController?
     private var resultWindow:NSWindow?
+    private var reviewedPositions: [(URL,CGPoint)] = []
+    private var reviewedSource: URL?
     private var exportWindow:PanoramaExportController?
     private var cancellation=PanoramaCancellation()
     func cancelCorrection() { cancellation.cancel(); alignmentWindow?.close() }
@@ -244,6 +246,16 @@ final class LCCWindowModel: ObservableObject {
                         self.updateReferencePosition();self.positionExplanation=L10n.tr("lcc.position.manual")
                         self.status=L10n.tr("f31f21c22b68")
                     }
+                    editor.beforeApply = { [weak self,weak editor] result,accept in
+                        guard let self,let window=editor?.window,let point=result.lccState?.offsetMM else {accept();return}
+                        let solved=manifest.map { LCCCorrectionEngine.postProcessManifest($0,profile:profile,offset:point,cameraBody:body) } ?? PanoramaManifest(plan:result)
+                        do {
+                            let proposal=try self.writeback(result,manifest:solved)
+                            presentCaptureWriteback(proposal,in:window) {
+                                self.reviewedPositions=CapturePositionWriteback.positions(plan:result,manifest:solved,standalone:true);self.reviewedSource=result.sources.first?.url;accept()
+                            }
+                        } catch {editor?.error=error.localizedDescription}
+                    }
                     let controller=LCCAlignmentWindowController(model:editor)
                     controller.onClose={ [weak self] in self?.alignmentWindow=nil }
                     self.alignmentWindow=controller
@@ -378,9 +390,18 @@ final class LCCWindowModel: ObservableObject {
             } catch {DispatchQueue.main.async {guard (try? token.check()) != nil else {return};self?.busy=false;self?.error=error.localizedDescription}}
         }
     }
+    private func writeback(_ plan:PanoramaPlan,manifest:PanoramaManifest) throws -> CapturePositionWriteback? {
+        let positions=CapturePositionWriteback.positions(plan:plan,manifest:manifest,standalone:true)
+        return try CapturePositionWriteback(library:captureLibrary,positions:positions)
+    }
     func exportProfileCorrection() {
         guard let plan=profilePreview,let manifest=correctedManifest,let window,!busy else {return}
         let controller=PanoramaExportController(plan:plan,manifest:manifest)
+        controller.captureWriteback = { [weak self] in
+            guard let self else {return nil}
+            if self.reviewedSource == plan.sources.first?.url, self.reviewedPositions.elementsEqual(CapturePositionWriteback.positions(plan:plan,manifest:manifest,standalone:true),by: ==) {return nil}
+            return try self.writeback(plan,manifest:manifest)
+        }
         controller.model.preset.nameTemplate=sourceNameForLCC(plan)
         controller.onExported=onExported
         controller.onQueued={ [weak self] in self?.window?.close() }

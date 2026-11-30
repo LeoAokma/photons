@@ -21,7 +21,7 @@ import GRDB
 /// write timestamp and a place to park blobs that will not decode.
 public enum Schema {
     /// Bump on every additive migration; `PRAGMA user_version` follows it.
-    public static let version = 8
+    public static let version = 9
     /// Version of the identity-hash recipe. Bump when `content_hash` changes meaning.
     public static let uniqueHashVersion = 1
 
@@ -56,6 +56,12 @@ public enum Schema {
                     shift_x_mm REAL, shift_y_mm REAL, tilt_deg REAL, swing_deg REAL
                 )
                 """)
+        },
+        Step(name: "v9") { db in
+            let names=Set(try db.columns(in:"capture_annotations").map(\.name))
+            for axis in ["shift_x_solved", "shift_y_solved"] where !names.contains(axis) {
+                try db.execute(sql:"ALTER TABLE capture_annotations ADD COLUMN " + axis + " INTEGER")
+            }
         },
     ]
 

@@ -34,4 +34,31 @@ final class CapturePositionLibraryTests: XCTestCase {
         XCTAssertEqual(single.libraryReading,.init(y:0))
         XCTAssertFalse(single.positionConfirmed)
     }
+    func testWritebackRequiresConsentAndIsAtomicOnConflict() throws {
+        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:dir)}
+        let urls=["a.tiff","b.tiff"].map {dir.appendingPathComponent($0)}
+        for (i,url) in urls.enumerated() {
+            try CIContext().writeTIFFRepresentation(of:CIImage(color:.gray).cropped(to:CGRect(x:0,y:0,width:30+i,height:30)),
+                to:url,format:.RGBA16,colorSpace:CGColorSpace(name:CGColorSpace.extendedLinearSRGB)!)
+        }
+        let db=try Catalog.create(at:dir.appendingPathComponent("test.photonslibrary"))
+        _=try ImportService(catalog:db).run(sources:urls,options:.init(mode:.reference))
+        let library=CapturePositionLibrary(catalog:db,sources:[])
+        let positions=Array(zip(urls,[CGPoint(x:0,y:8),CGPoint(x:7,y:2)]))
+        let first=try XCTUnwrap(library.annotation(urls[0]))
+        let second=try XCTUnwrap(library.annotation(urls[1]))
+        let stale=try XCTUnwrap(CapturePositionWriteback(library:library,positions:positions))
+        XCTAssertNil(try db.captureAnnotation(for:first.assetID).shiftXMM)
+        var manual=second
+        manual.shiftYMM=2;manual.tiltDegrees=1
+        try db.saveCaptureAnnotation(manual,replacing:second)
+        XCTAssertThrowsError(try stale.save())
+        XCTAssertNil(try db.captureAnnotation(for:first.assetID).shiftXMM)
+        try XCTUnwrap(CapturePositionWriteback(library:library,positions:positions)).save()
+        let one=try db.captureAnnotation(for:first.assetID), two=try db.captureAnnotation(for:second.assetID)
+        XCTAssertEqual(one.shiftXMM,0);XCTAssertEqual(one.shiftXSolved,true)
+        XCTAssertEqual(two.shiftXSolved,true);XCTAssertNil(two.shiftYSolved);XCTAssertEqual(two.tiltDegrees,1)
+    }
 }

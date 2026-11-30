@@ -52,6 +52,12 @@ struct MobileLCCSheet: View {
     @State private var showingOriginal = false
     @State private var operation: PanoramaCancellation?
     @State private var failure: String?
+    @State private var writeback: CapturePositionWriteback?
+    private func acceptReview() {
+        guard let reviewed,reviewedInput == input else {return}
+        model.acceptLCCPreview(reviewed.plan,manifest:reviewed.manifest,frame:reviewed.frame)
+        dismiss()
+    }
     private var panorama: PanoramaPlan? { model.plan.flatMap { $0.sources.count > 1 ? $0 : nil } }
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
@@ -78,8 +84,15 @@ struct MobileLCCSheet: View {
                     }.frame(height:300)
                     Button(L10n.tr("c5160c4ce0c4")) {
                         guard let reviewed,reviewedInput == input else { return }
-                        model.acceptLCCPreview(reviewed.plan, manifest:reviewed.manifest, frame:reviewed.frame)
-                        dismiss()
+                        Task { @MainActor in
+                            do {
+                                let library=try await model.engine.capturePositions(model.active.map {[$0]} ?? [])
+                                let manifest=reviewed.manifest ?? PanoramaManifest(plan:reviewed.plan)
+                                let positions=CapturePositionWriteback.positions(plan:reviewed.plan,manifest:manifest,standalone:true)
+                                if let proposal=try CapturePositionWriteback(library:library,positions:positions) { writeback=proposal }
+                                else { acceptReview() }
+                            } catch {failure=error.localizedDescription}
+                        }
                     }.disabled(reviewedInput != input || operation != nil).accessibilityIdentifier("lcc.preview.apply")
                 }
             }
@@ -216,6 +229,12 @@ struct MobileLCCSheet: View {
             .onChange(of:missingGeometry) { _, missing in if missing {showGeometryWarning=true} }
             .alert(L10n.tr("a4f7cbe44e92"),isPresented:$showGeometryWarning) { Button(L10n.tr("slices.ok")) {} } message: { Text(L10n.tr("lcc.native.missing")) }
             .onDisappear { pendingPreview?.cancel(); operation?.cancel(); operation=nil }
+            .sheet(item:$writeback) { proposal in
+                CapturePositionWritebackView(proposal:proposal) { accepted in
+                    writeback=nil
+                    if accepted {acceptReview()}
+                }
+            }
             .fileImporter(isPresented: $flatPicker, allowedContentTypes: [.rawImage]) { result in
                 do { flat = try result.get() } catch { model.error = error.localizedDescription }
             }
@@ -332,6 +351,12 @@ struct MobileExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var settings = MobileExportSettings()
     @State private var exportError: String?
+    @State private var writeback: CapturePositionWriteback?
+    private func startExport() {
+        var request=settings
+        request.cropUncovered=cropUncovered
+        model.export(request,onFailure:{exportError=$0},onSaved:{onExport();dismiss()})
+    }
     @State private var sampledSize: (ExportSizeRequest, ExportFileSizeEstimate)?
     private var contentSize: ImageSize? {
         if let size = model.plan?.outputSize { return ImageSize(width: Int(size.width), height: Int(size.height)) }
@@ -404,11 +429,23 @@ struct MobileExportSheet: View {
                 } else {
                     Button(L10n.tr("ipad.bf930788929a")) {
                         exportError = nil
-                        var request = settings
-                        request.cropUncovered = cropUncovered
-                        model.export(request, onFailure: { exportError = $0 }, onSaved: { onExport(); dismiss() })
+                        guard let plan=model.plan,plan.sources.count > 1 else {startExport();return}
+                        let positions=CapturePositionWriteback.positions(plan:plan,manifest:model.manifest ?? PanoramaManifest(plan:plan),standalone:false)
+                        guard !positions.isEmpty else {startExport();return}
+                        Task { @MainActor in
+                            do {
+                                let library=try await model.engine.capturePositions(model.selectedPhotos)
+                                if let proposal=try CapturePositionWriteback(library:library,positions:positions) {writeback=proposal}
+                                else {startExport()}
+                            } catch {exportError=error.localizedDescription}
+                        }
                     }.accessibilityIdentifier("confirm-export")
                 }
+            }
+        }.sheet(item:$writeback) { proposal in
+            CapturePositionWritebackView(proposal:proposal) { accepted in
+                writeback=nil
+                if accepted { startExport() }
             }
         }.interactiveDismissDisabled(model.busy).navigationTitle(L10n.tr("76420433f22d")).onAppear { settings.hdr = model.hdr }
     }

@@ -12,6 +12,8 @@ public struct CaptureAnnotation: Codable, Equatable, Sendable, FetchableRecord, 
     public var lensName: String?
     public var shiftXMM: Double?
     public var shiftYMM: Double?
+    public var shiftXSolved: Bool?
+    public var shiftYSolved: Bool?
     public var tiltDegrees: Double?
     public var swingDegrees: Double?
 
@@ -20,6 +22,7 @@ public struct CaptureAnnotation: Codable, Equatable, Sendable, FetchableRecord, 
         case assetID = "asset_id", bodyID = "body_id", bodyName = "body_name"
         case lensID = "lens_id", lensName = "lens_name"
         case shiftXMM = "shift_x_mm", shiftYMM = "shift_y_mm"
+        case shiftXSolved = "shift_x_solved", shiftYSolved = "shift_y_solved"
         case tiltDegrees = "tilt_deg", swingDegrees = "swing_deg"
     }
 }
@@ -33,21 +36,41 @@ public extension Catalog {
 
     /// Compare in the same transaction as the write so two windows cannot silently overwrite a draft.
     func saveCaptureAnnotation(_ draft: CaptureAnnotation, replacing original: CaptureAnnotation) throws {
-        guard draft.assetID == original.assetID,
-              (draft.bodyID == nil) == (draft.bodyName == nil),
-              (draft.lensID == nil) == (draft.lensName == nil),
-              [draft.shiftXMM, draft.shiftYMM, draft.tiltDegrees, draft.swingDegrees].compactMap({ $0 }).allSatisfy(\.isFinite)
-        else { throw CatalogError.fileOperationFailed(L10n.tr("captureAnnotation.invalid")) }
+        try saveCaptureAnnotations([.init(original:original, value:draft)])
+    }
+
+    /// Either every named photo is updated or the transaction rolls back.
+    func saveCaptureAnnotations(_ changes: [CaptureAnnotationChange]) throws {
         try dbQueue.write { db in
-            let empty = CaptureAnnotation(assetID: draft.assetID)
-            let current = try CaptureAnnotation.fetchOne(db, key: draft.assetID) ?? empty
-            guard current != draft else { return }
-            guard current == original else { throw CatalogError.fileOperationFailed(L10n.tr("captureAnnotation.conflict")) }
-            if draft == empty {
-                _ = try CaptureAnnotation.deleteOne(db, key: draft.assetID)
-            } else {
-                try draft.save(db)
+            for change in changes {
+                let draft=change.value, original=change.original
+                guard draft.assetID == original.assetID,
+                      (draft.bodyID == nil) == (draft.bodyName == nil),
+                      (draft.lensID == nil) == (draft.lensName == nil),
+                      [draft.shiftXMM,draft.shiftYMM,draft.tiltDegrees,draft.swingDegrees].compactMap({$0}).allSatisfy(\.isFinite)
+                else { throw CatalogError.fileOperationFailed(L10n.tr("captureAnnotation.invalid")) }
+                let empty = CaptureAnnotation(assetID:draft.assetID)
+                let current = try CaptureAnnotation.fetchOne(db,key:draft.assetID) ?? empty
+                guard current != draft else {continue}
+                guard current == original else {throw CatalogError.fileOperationFailed(L10n.tr("captureAnnotation.conflict"))}
+                if draft == empty { _ = try CaptureAnnotation.deleteOne(db,key:draft.assetID) }
+                else { try draft.save(db) }
             }
         }
     }
+
+    /// Refuse ambiguous copies when resolving frames of an older embedded stitch by path.
+    func captureAssetID(at url: URL) throws -> String? {
+        let candidates = try dbQueue.read { db in
+            try Asset.fetchAll(db,sql:"SELECT * FROM assets WHERE deleted=0 AND filename=? COLLATE NOCASE",arguments:[url.lastPathComponent])
+        }
+        let matches=try candidates.filter {try fileURL(for:$0).standardizedFileURL == url.standardizedFileURL}
+        return matches.count == 1 ? matches[0].id : nil
+    }
+}
+
+public struct CaptureAnnotationChange: Sendable {
+    public let original: CaptureAnnotation
+    public let value: CaptureAnnotation
+    public init(original: CaptureAnnotation,value: CaptureAnnotation) {self.original=original;self.value=value}
 }
