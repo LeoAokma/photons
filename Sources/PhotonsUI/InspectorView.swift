@@ -560,12 +560,11 @@ public struct InspectorView: View {
                         .accessibilityIdentifier("inspector.info.missing")
                 }
                 if let photo = session.anchorAsset, let library = session.libraryURL {
-                    CaptureAnnotationButton(filename: photo.filename, load: {
-                        try session.captureAnnotationCatalog(in: library).captureAnnotation(for: photo.id)
-                    }, save: { draft, original in
-                        try session.captureAnnotationCatalog(in: library).saveCaptureAnnotation(draft, replacing: original)
-                    })
-                    .buttonStyle(.link).font(.caption).padding(.top, 4)
+                    Divider().padding(.vertical, 3)
+                    CaptureAnnotationEditor(assetID: photo.id) {
+                        try session.captureAnnotationCatalog(in: library)
+                    }
+                    .controlSize(.small)
                     .id(library.appendingPathComponent(photo.id))
                 }
             }

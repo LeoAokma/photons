@@ -8,11 +8,14 @@ final class CaptureAnnotationDraftTests: XCTestCase {
         record.swingDegrees = -1.25
         var draft = CaptureAnnotationDraft(record, locale: Locale(identifier: "fr_FR"))
         XCTAssertEqual(draft.text[.swing], "-1,25")
-        XCTAssertEqual(draft.validated, record)
+        XCTAssertEqual(draft.applying(.swing, to: record), record)
         draft.text[.shiftX] = "0"
         draft.text[.shiftY] = " −17,5 "
         draft.text[.swing] = ""
-        let saved = try XCTUnwrap(draft.validated)
+        var saved = record
+        for reading in CaptureReading.allCases {
+            saved = try XCTUnwrap(draft.applying(reading, to: saved))
+        }
         XCTAssertEqual(saved.shiftXMM, 0)
         XCTAssertEqual(saved.shiftYMM, -17.5)
         XCTAssertNil(saved.tiltDegrees)
@@ -25,10 +28,10 @@ final class CaptureAnnotationDraftTests: XCTestCase {
         var draft = CaptureAnnotationDraft(record, locale: Locale(identifier: "en_US"))
         for invalid in ["-", "NaN", "+inf", "1.2.3", "five", "1e999"] {
             draft.text[.tilt] = invalid
-            XCTAssertNil(draft.validated)
+            XCTAssertNil(draft.applying(.tilt, to: record))
             XCTAssertEqual(draft.record, record)
         }
         draft.text[.tilt] = "+0.25"
-        XCTAssertEqual(draft.validated?.tiltDegrees, 0.25)
+        XCTAssertEqual(draft.applying(.tilt, to: record)?.tiltDegrees, 0.25)
     }
 }

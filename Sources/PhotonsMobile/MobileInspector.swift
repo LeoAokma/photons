@@ -87,11 +87,9 @@ struct MobileInspector: View {
                     if tab == "ipad.fd8a7d7b3e7b" {
                         Section(L10n.tr("e7028601e7da")) {
                             Text(photo.name).font(.caption).lineLimit(1)
-                            CaptureAnnotationButton(filename: photo.name, load: {
-                                try await model.engine.captureAnnotation(for: photo.id)
-                            }, save: { draft, original in
-                                try await model.engine.saveCaptureAnnotation(draft, replacing: original)
-                            }).id(photo.id)
+                            CaptureAnnotationEditor(assetID: photo.id) {
+                                try await model.engine.captureAnnotationCatalog()
+                            }.id(photo.id)
                         }
                     }
                     switch tab {

@@ -2,40 +2,43 @@ import XCTest
 
 final class IPadUITests: XCTestCase {
     @MainActor
-    func testCaptureAnnotationsPersistPartialReadingsAndCancel() throws {
+    func testInlineCaptureAnnotationsFollowTheSelectedPhoto() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchArguments = ["--demo"]
         app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
-        let photo = app.buttons["photo-Sample-01.tiff"]
+        let photo = app.buttons["photo-Sample-02.tiff"]
         XCTAssertTrue(photo.waitForExistence(timeout: 60))
         photo.doubleTap()
-        let open = app.buttons["captureAnnotation.open"]
-        if !open.waitForExistence(timeout: 5) { app.buttons["toggle-inspector"].tap() }
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
-        open.tap()
         let shift = app.textFields["captureAnnotation.shiftX"]
         let tilt = app.textFields["captureAnnotation.tilt"]
+        if !shift.waitForExistence(timeout: 5) { app.buttons["toggle-inspector"].tap() }
         XCTAssertTrue(shift.waitForExistence(timeout: 10))
-        shift.tap()
-        shift.typeText("0")
-        tilt.tap()
-        tilt.typeText("-1.25")
-        app.buttons["captureAnnotation.save"].tap()
-        open.tap()
+        XCTAssertFalse(app.sheets.firstMatch.exists)
+        func enter(_ text: String, in field: XCUIElement) {
+            field.tap()
+            if field.value as? String != field.placeholderValue {
+                field.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+            }
+            field.typeText(text)
+        }
+        enter("0", in: shift)
+        enter("-1.25", in: tilt)
+        app.buttons["next-photo"].tap()
+        XCTAssertTrue(tilt.waitForExistence(timeout: 10))
+        XCTAssertEqual(tilt.value as? String, tilt.placeholderValue)
+        app.buttons["previous-photo"].tap()
         XCTAssertTrue(shift.waitForExistence(timeout: 10))
         XCTAssertEqual(Double(shift.value as? String ?? ""), 0)
         XCTAssertEqual(Double(tilt.value as? String ?? ""), -1.25)
-        let swing = app.textFields["captureAnnotation.swing"]
-        swing.tap()
-        swing.typeText("3")
-        app.buttons["captureAnnotation.cancel"].tap()
-        open.tap()
-        XCTAssertTrue(swing.waitForExistence(timeout: 10))
-        XCTAssertEqual(swing.value as? String, swing.placeholderValue)
-        app.buttons["captureAnnotation.cancel"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(photo.waitForExistence(timeout: 30))
+        photo.doubleTap()
+        XCTAssertTrue(tilt.waitForExistence(timeout: 10))
+        XCTAssertEqual(Double(tilt.value as? String ?? ""), -1.25)
     }
 
     @MainActor

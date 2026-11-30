@@ -1918,6 +1918,7 @@
   "lcc.preview.original": "原图",
   "lcc.preview.corrected": "校正后",
   "lcc.preview.noCoverage": "当前位置没有匹配的实测校正数据。请检查画幅、机身方向和所选镜头配置。",
+  "captureAnnotation.reload": "重新读取已保存的读数",
   "captureAnnotation.title": "拍摄标注",
   "captureAnnotation.unfilled": "未填写",
   "captureAnnotation.body": "机身",
@@ -1928,6 +1929,6 @@
   "captureAnnotation.swing": "摇摆",
   "captureAnnotation.hint": "未知读数留空。水平向右、竖直向上为正，俯仰和摇摆按器材刻度记录正负。标注保存在当前图库。",
   "captureAnnotation.invalid": "请输入有效的拍摄读数。",
-  "captureAnnotation.conflict": "另一窗口已修改这张照片的拍摄信息。请重新打开表单查看已保存的读数。",
+  "captureAnnotation.conflict": "另一窗口已修改这张照片的拍摄信息。请重新读取已保存的读数。",
   "zoom.customValue": "自定义（{0}）…"
 }

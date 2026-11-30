@@ -132,13 +132,7 @@ actor MobileEngine {
         catalog = db
         return db
     }
-    func captureAnnotation(for assetID: String) throws -> CaptureAnnotation {
-        try database().captureAnnotation(for: assetID)
-    }
-
-    func saveCaptureAnnotation(_ draft: CaptureAnnotation, replacing original: CaptureAnnotation) throws {
-        try database().saveCaptureAnnotation(draft, replacing: original)
-    }
+    func captureAnnotationCatalog() throws -> Catalog { try database() }
 
     func photos() throws -> [MobilePhoto] {
         let db = try database()
