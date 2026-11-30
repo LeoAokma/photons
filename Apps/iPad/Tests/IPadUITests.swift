@@ -20,9 +20,10 @@ final class IPadUITests: XCTestCase {
         func enter(_ text: String, in field: XCUIElement) {
             field.tap()
             if field.value as? String != field.placeholderValue {
-                field.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+                field.typeKey("a", modifierFlags: .command)
+                field.typeText(XCUIKeyboardKey.delete.rawValue)
             }
-            field.typeText(text)
+            if !text.isEmpty { field.typeText(text) }
         }
         enter("0", in: shift)
         enter("-1.25", in: tilt)
@@ -33,11 +34,18 @@ final class IPadUITests: XCTestCase {
         XCTAssertTrue(shift.waitForExistence(timeout: 10))
         XCTAssertEqual(Double(shift.value as? String ?? ""), 0)
         XCTAssertEqual(Double(tilt.value as? String ?? ""), -1.25)
+
+        // Clearing a previously confirmed zero must keep the other readings on this photo.
+        enter("", in: shift)
+        app.buttons["next-photo"].tap()
+        XCTAssertTrue(app.staticTexts["current-photo-name"]
+            .wait(for: \.label, toEqual: "Sample-03.tiff", timeout: 10))
         app.terminate()
         app.launch()
         XCTAssertTrue(photo.waitForExistence(timeout: 30))
         photo.doubleTap()
         XCTAssertTrue(tilt.waitForExistence(timeout: 10))
+        XCTAssertEqual(shift.value as? String, shift.placeholderValue)
         XCTAssertEqual(Double(tilt.value as? String ?? ""), -1.25)
     }
 

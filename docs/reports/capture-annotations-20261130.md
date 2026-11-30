@@ -6,6 +6,7 @@
 | CAP-02 | Mac 和 iPad 照片信息下提供可选标注编辑器 | CAP-01 |
 | CAP-03 | 按用户反馈将表单改为信息卡内直接填写，自动保存 | CAP-02 |
 | CAP-04 | 安装内联版本，验证已有图库和源文件完整性 | CAP-03 |
+| CAP-05 | 核验单轴的实测零值可清空为未知 | CAP-01、CAP-03 |
 
 ## CAP-01 · 图库存储
 
@@ -33,3 +34,9 @@
 Mac 实机交互核验使用已有的 LCC-Review 图库和其中的一张 B0001201.3FR。从同一个信息卡选 Alpa 12 XY、APO-Digitar 43XL + 2i，填水平 0 mm、俯仰 −1.25°，余下两轴留空。退出并重新启动安装版，界面与 SQLite 读数一致。随后通过原栏清空，测试标注行数回到零。原始 RAW 的 SHA-256 b1856fd90d74c88f1f63d0097e996cc61dcee5486b18114a08e7e941a7c6b2be，以及图库内 EXIF/XMP 查询结果的 SHA-256，均与填写前一致。截图位于 local/capture-notes-1130/Mac-inline-20.png。
 
 最初验收中产生的临时图库已从最近列表移除并移入废纸篓，路径为 ~/.Trash/Photons-CaptureNotes-Review-build19。中间版本 build 19 已移入 ~/.Trash/studio-035-19-capture-annotations。此项只记录安装与验收，本地应用的源码来自 CAP-03。iPad 验证范围为模拟器，未分发此版本到 TestFlight。
+
+## CAP-05 · 某一轴的读数未知
+
+水平和竖直移轴分别标注。不确定的轴留空，对应 SQL NULL。记录 0 mm 表示确认该轴位于零位。build 20 已支持这两种状态。
+
+本次在 iPad 模拟器的既有样例库复核了完整操作。对 Sample-02.tiff 填水平 0 mm、俯仰 −1.25°，换图切回后仍显示零。再清空水平读数、切换照片并重启应用，水平恢复“未填写”，俯仰仍是 −1.25°。只读查询得到水平 NULL、竖直 NULL、俯仰 −1.25、摇摆 NULL。IPadUITests.testInlineCaptureAnnotationsFollowTheSelectedPhoto 通过，Mac 的两项草稿测试和一项图库回归也通过。此提交只增强测试与记录，未操作个人图库。
