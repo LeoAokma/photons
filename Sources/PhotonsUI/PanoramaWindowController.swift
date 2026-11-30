@@ -123,13 +123,12 @@ final class PanoramaWindowModel: ObservableObject {
         return .init(sourceIndex: reference.sourceIndex, positionMM: point)
     }
     private func reference(at offset: CGPoint, in plan: PanoramaPlan, sensor: SensorSize) -> PanoramaPositionReference {
-        let r = plan.sensorRect(0)
-        return PanoramaPositionReference(sourceIndex: 0, positionMM: CGPoint(
-            x: (r.midX - plan.size.width / 2) * sensor.width / r.width - offset.x,
-            y: (plan.size.height / 2 - r.midY) * sensor.height / r.height - offset.y))
+        let center=plan.relativeShiftCenter(0,sensor:sensor)
+        return .init(sourceIndex:0,positionMM:CGPoint(x:center.x-offset.x,y:center.y-offset.y))
     }
     var overviewReference: PanoramaPositionReference? {
         if hasManualLCCPosition, let plan, let sensor { return reference(at: lccOffset, in: plan, sensor: sensor) }
+        if let plan,let state=plan.lccState { return reference(at:state.offsetMM,in:plan,sensor:state.sensor) }
         return measuredReference ?? estimatedReference
     }
     func usePositionReference() {
@@ -255,12 +254,12 @@ final class PanoramaWindowModel: ObservableObject {
                     self.status = previousStatus
                     guard (try? token.check()) != nil else { return }
                     self.lccSession = session
-                    if let result {
-                        self.lccOffset = resolved
+                    if let result,let state=result.lccState {
+                        self.lccOffset = state.offsetMM
                         self.plan = result
                         self.selectLensProfile()
                         if let explanation {
-                            self.estimatedReference = self.reference(at: resolved, in: result, sensor: sensor)
+                            self.estimatedReference = self.reference(at: state.offsetMM, in: result, sensor: sensor)
                             self.positionExplanation = explanation
                         } else if let issue { self.positionExplanation = issue }
                         self.error = issue
@@ -795,13 +794,13 @@ struct PanoramaPositionOverview: View {
                            y: (plan.size.height / 2 - rect.midY) * size.height / rect.height)
             let reading = resolved[i] ?? .init()
             // Unknown axes retain their image/draft layout. Pixel coordinates cannot be mixed with millimetres.
-            let shown = sensor == nil ? center : CGPoint(x: reading.x ?? center.x, y: reading.y ?? center.y)
+            let shown = sensor == nil || plan.lccState != nil ? center : CGPoint(x: reading.x ?? center.x, y: reading.y ?? center.y)
             let hint = hints[i] ?? .init()
             let caption = [reading.x.map { axisText(hint.x, value: $0, horizontal: true) },
                            reading.y.map { axisText(hint.y, value: $0, horizontal: false) }]
                 .compactMap { $0 }.joined(separator: " · ")
             return .init(name: plan.sources[i].url.lastPathComponent, center: shown, sensor: size,
-                         reading: caption.isEmpty ? nil : caption)
+                         reading: caption.isEmpty || plan.lccState != nil ? nil : caption)
         }
     }
 

@@ -69,9 +69,8 @@ struct MobileInspector: View {
                                     let rect = plan.sourceRect(index)
                                     Text(String(format: L10n.tr("ipad.7134affd85e6"), rect.midX, rect.midY)).font(.caption).foregroundStyle(.secondary)
                                 } else if let sensor = source.sensor {
-                                    let rect = plan.sensorRect(index), offset = plan.lccState?.offsetMM ?? .zero
-                                    let x = (rect.midX - plan.size.width / 2) * sensor.width / source.size.width - offset.x
-                                    let y = (plan.size.height / 2 - rect.midY) * sensor.height / source.size.height - offset.y
+                                    let center = plan.relativeShiftCenter(index,sensor:sensor), offset = plan.lccState?.offsetMM ?? .zero
+                                    let x = center.x-offset.x, y = center.y-offset.y
                                     Text(String(format: L10n.tr("ipad.9126f1282784"), x,y)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                 }
                             }

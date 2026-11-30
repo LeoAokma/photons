@@ -40,6 +40,8 @@ public struct PanoramaManifest: Codable {
         /// Measured footprint of a flattened native-pixel composite, distinct from the calibration back.
         public var nativeFootprintMM: CGSize? = nil
         public var footprint: CGSize? { nativeFootprintMM ?? sensor.map { CGSize(width:$0.width,height:$0.height) } }
+        /// Small difference between a registered center and its feasible LCC placement in mm.
+        public var centerAdjustmentMM: CGPoint? = nil
         public var shiftMM: CGPoint?
         public var imageToCanvas: PanoramaTransform? = nil
         public var sensorRect: CGRect? = nil
@@ -116,11 +118,11 @@ public struct PanoramaManifest: Codable {
             let physical=plan.lccState?.sensor ?? sensor ?? source.sensor
             var shift:CGPoint?
             if let physical,let offset=plan.lccState?.offsetMM ?? offsetMM {
-                shift=CGPoint(x:(sensorRect.midX-plan.size.width/2)*physical.width/sensorRect.width-offset.x,
-                              y:(plan.size.height/2-sensorRect.midY)*physical.height/sensorRect.height-offset.y)
+                let center = plan.relativeShiftCenter(i,sensor:physical)
+                shift=CGPoint(x:center.x-offset.x,y:center.y-offset.y)
             }
             var frame=Frame(filename:source.url.lastPathComponent,camera:source.camera,orientation:source.orientation,
-                            rect:rect.applying(transform),sensor:physical,shiftMM:shift)
+                            rect:rect.applying(transform),sensor:physical,centerAdjustmentMM:plan.lccState?.centerAdjustments?[i],shiftMM:shift)
             if let warp=plan.warps?[i] {
                 frame.imageToCanvas=PanoramaTransform.scale(1/plan.size.width,1/plan.size.height).multiplied(by:warp).multiplied(by:.scale(source.size.width,source.size.height))
                 frame.sensorRect=sensorRect.applying(transform)
@@ -181,6 +183,7 @@ public struct PanoramaManifest: Codable {
                   guard warp.isValid(for:CGSize(width:1,height:1)),let sensor=frame.sensorRect,sensor.width.isFinite,sensor.height.isFinite,sensor.width>0,sensor.height>0 else {return false}
                   return warp.corners(CGSize(width:1,height:1)).allSatisfy {$0.x.isFinite && $0.y.isFinite && (-0.001...1.001).contains($0.x) && (-0.001...1.001).contains($0.y)}
               }),
+              frames.allSatisfy({ $0.centerAdjustmentMM.map { $0.x.isFinite && $0.y.isFinite } ?? true }),
               frames.allSatisfy({ $0.nativeFootprintMM.map { s in s.width.isFinite && s.height.isFinite && s.width > 0 && s.height > 0 } ?? true }),
               frames.allSatisfy({$0.rect.width>0 && $0.rect.height>0 && $0.rect.minX>=0 && $0.rect.minY>=0 && $0.rect.maxX<=1.001 && $0.rect.maxY<=1.001}) else {
             throw PanoramaFailure(L10n.tr("43898da0de51"))

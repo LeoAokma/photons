@@ -33,17 +33,16 @@ public enum LCCPositionSolver {
                              cancellation:PanoramaCancellation = .init(),progress:PanoramaEngine.Progress = {_ in}) throws -> LCCPositionSolution {
         let engine=PanoramaEngine(),records=allowPairedFlats ? LCCPairingStore().records():[]
         var observations:[Observation]=[],flats=0
-        let w=plan.sources[0].size.width,h=plan.sources[0].size.height
-        let centers=plan.sources.indices.map {i in CGPoint(x:(plan.sensorRect(i).midX-plan.size.width/2)*sensor.width/w,
-            y:(plan.size.height/2-plan.sensorRect(i).midY)*sensor.height/h)}
-        guard let bounds=LCCEndStopCalibration.originBounds(centers:centers,body:cameraBody,orientation:bodyOrientation,
-            calibration:fields.values.first?.endStopCalibration) else {
-            throw PanoramaFailure(L10n.tr("cd505be730c2" , String(describing: (cameraBody.name)), String(describing: (bodyOrientation.rawValue))))
-        }
-        let x0=max(bounds.minX,approximateOffset.map {$0.x-searchRadius} ?? bounds.minX)
-        let x1=min(bounds.maxX,approximateOffset.map {$0.x+searchRadius} ?? bounds.maxX)
-        let y0=max(bounds.minY,approximateOffset.map {$0.y-searchRadius} ?? bounds.minY)
-        let y1=min(bounds.maxY,approximateOffset.map {$0.y+searchRadius} ?? bounds.maxY)
+        let registered = plan.sources.indices.map { plan.registeredShiftCenter($0,sensor:sensor) }
+        let constraint = try LCCTravelConstraint(centers:registered,body:cameraBody,orientation:bodyOrientation,
+                                                 calibration:fields.values.first?.endStopCalibration)
+        let x = constraint.horizontal, y = constraint.vertical
+        let centers = zip(registered,constraint.centerAdjustments).map { CGPoint(x:$0.x+$1.x,y:$0.y+$1.y) }
+        let seed = approximateOffset.map(constraint.constrained)
+        let x0=max(x.lowerBound,seed.map {$0.x-searchRadius} ?? x.lowerBound)
+        let x1=min(x.upperBound,seed.map {$0.x+searchRadius} ?? x.upperBound)
+        let y0=max(y.lowerBound,seed.map {$0.y-searchRadius} ?? y.lowerBound)
+        let y1=min(y.upperBound,seed.map {$0.y+searchRadius} ?? y.upperBound)
         guard x0<=x1,y0<=y1 else {throw PanoramaFailure(L10n.tr("3735a180c3c7"))}
 
         let xRange = guidedRange(x0...x1, origins: centers.indices.compactMap { i in shiftHints[i]?.x.map { centers[i].x - $0 } })
@@ -88,7 +87,7 @@ public enum LCCPositionSolver {
         if min(result.point.x-x0,x1-result.point.x,result.point.y-y0,y1-result.point.y)<0.2 {
             explanation += L10n.tr("6cb863df7b95")
         }
-        return LCCPositionSolution(offsetMM:result.point,explanation:explanation,flatCount:flats,residual:result.error,requiresManualSeed:!useFlats && approximateOffset == nil)
+        return LCCPositionSolution(offsetMM:constraint.constrained(result.point),explanation:explanation,flatCount:flats,residual:result.error,requiresManualSeed:!useFlats && approximateOffset == nil)
     }
     static func search(observations:[Observation],xRange:ClosedRange<Double>,yRange:ClosedRange<Double>,flat:Bool,
                        cancellation:PanoramaCancellation,accept: (CGPoint)->Bool = {_ in true}) throws -> (point:CGPoint,error:Double) {

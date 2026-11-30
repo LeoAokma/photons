@@ -47,8 +47,8 @@ final class LCCAlignmentModel: ObservableObject {
     let sensor: SensorSize
     let explanation: String?
     let geometry: PanoramaManifest?
-    @Published var x: Double { didSet { if x != oldValue { schedule() } } }
-    @Published var y: Double { didSet { if y != oldValue { schedule() } } }
+    @Published var x: Double { didSet { if x != oldValue && !syncingOffset { schedule() } } }
+    @Published var y: Double { didSet { if y != oldValue && !syncingOffset { schedule() } } }
     @Published private(set) var preview: PanoramaPlan
     @Published private(set) var working = false
     @Published var showOutline = true
@@ -58,6 +58,7 @@ final class LCCAlignmentModel: ObservableObject {
     private let onApply: (PanoramaPlan) -> Void
     private let queue = DispatchQueue(label: "Photons.lcc.alignment", qos: .userInitiated)
     private var token = PanoramaCancellation()
+    private var syncingOffset = false
     private var readyOffset: CGPoint?
     private var closed = false
 
@@ -127,7 +128,11 @@ final class LCCAlignmentModel: ObservableObject {
                 switch outcome {
                 case .success(let plan):
                     self.preview = plan
-                    self.readyOffset = offset
+                    let applied = plan.lccState?.offsetMM ?? offset
+                    self.syncingOffset = true
+                    self.x = applied.x; self.y = applied.y
+                    self.syncingOffset = false
+                    self.readyOffset = applied
                 case .failure(let error):
                     self.error = error.localizedDescription
                 }

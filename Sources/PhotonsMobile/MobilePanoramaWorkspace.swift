@@ -427,9 +427,8 @@ struct MobilePanoramaWorkspace: View {
     }
     private func framePositions(_ plan: PanoramaPlan, offset: CGPoint) -> [Int: CGPoint] {
         Dictionary(uniqueKeysWithValues: plan.sources.indices.map { i in
-            let r = plan.sensorRect(i)
-            return (i, CGPoint(x: (r.midX - plan.size.width / 2) * sensor.width / r.width - offset.x,
-                               y: (plan.size.height / 2 - r.midY) * sensor.height / r.height - offset.y))
+            let center = plan.relativeShiftCenter(i,sensor:sensor)
+            return (i, CGPoint(x:center.x-offset.x,y:center.y-offset.y))
         })
     }
 }

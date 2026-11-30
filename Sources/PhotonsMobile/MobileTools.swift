@@ -146,7 +146,8 @@ struct MobileLCCSheet: View {
             }
             if panorama == nil, !traditional, let geometry, let sensor=geometry.frames.first?.sensor,
                let center=geometry.pictureCenter(offset:reviewed?.plan.lccState?.offsetMM ?? geometry.profileOffsetMM ?? .zero) {
-                let current = manual ? position : CGPoint(x:libraryReading?.x ?? center.x, y:libraryReading?.y ?? center.y)
+                let current = reviewedInput == input && reviewed != nil ? center :
+                    (manual ? position : CGPoint(x:libraryReading?.x ?? center.x, y:libraryReading?.y ?? center.y))
                 Section(L10n.tr("ipad.d381b5a2772c")) {
                     if let size=geometry.visiblePhysicalSize {
                         Text(String(format:L10n.tr("lcc.native.size"),size.width,size.height)).font(.caption)

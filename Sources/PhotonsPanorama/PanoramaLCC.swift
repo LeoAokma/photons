@@ -194,6 +194,8 @@ struct LCCOrientedField {
 public struct PanoramaLCCState {
     public var profileID:UUID
     public var profileName:String
+    /// Per-frame corrections to the registered millimetre centers at mechanical stops.
+    public var centerAdjustments: [CGPoint]? = nil
     /// Optical/profile origin relative to the panorama center, right/up positive, in mm.
     public var offsetMM:CGPoint
     public var gainImages:[CIImage]
@@ -264,12 +266,23 @@ extension PanoramaEngine {
         var plan=original
         let summary=LCCProfileSummary(profile),sw=plan.sources[0].size.width,sh=plan.sources[0].size.height
         let mx=sensor.width/sw,my=sensor.height/sh
+        let constraint = try cameraBody.map { body in
+            try LCCTravelConstraint(centers:plan.sources.indices.map { plan.registeredShiftCenter($0,sensor:sensor) },
+                                    body:body,orientation:bodyOrientation,calibration:profile.endStopCalibration)
+        }
+        let offset = constraint?.constrained(offsetMM) ?? offsetMM
+        let offsets = plan.sources.indices.map { i in
+            let delta = constraint?.centerAdjustments[i] ?? .zero
+            return CGPoint(x:offset.x-delta.x,y:offset.y-delta.y)
+        }
         let matches=plan.sources.map { source -> LCCOrientedField? in
             guard let match=summary.placement(camera:source.camera,exifOrientation:source.orientation,sensor:source.sensor ?? sensor,
                 cameraBody:cameraBody,bodyOrientation:bodyOrientation),let field=fields[match.variant.orientation] else {return nil}
             return LCCOrientedField(field:field,bodyOrientation:match.bodyOrientation)
         }
-        func fieldPoint(_ p:CGPoint)->CGPoint {CGPoint(x:(p.x-plan.size.width/2)*mx-offsetMM.x,y:(plan.size.height/2-p.y)*my-offsetMM.y)}
+        func fieldPoint(_ p:CGPoint,frame:Int)->CGPoint {
+            CGPoint(x:(p.x-plan.size.width/2)*mx-offsets[frame].x,y:(plan.size.height/2-p.y)*my-offsets[frame].y)
+        }
         var gainImages:[CIImage]=[]
         for i in plan.sources.indices {
             try cancellation.check()
@@ -280,7 +293,7 @@ extension PanoramaEngine {
                     if y%16==0 {try cancellation.check()}
                     for x in 0..<w {
                         let p=CGPoint(x:plan.origins[i].x+(Double(x)+0.5)/Double(w)*sw,y:plan.origins[i].y+(Double(y)+0.5)/Double(h)*sh)
-                        if let gain=field.gain(at:fieldPoint(p)) {
+                        if let gain=field.gain(at:fieldPoint(p,frame:i)) {
                             let j=(y*w+x)*4;pixels[j]=Float(gain.x);pixels[j+1]=Float(gain.y);pixels[j+2]=Float(gain.z)
                         }
                     }
@@ -307,7 +320,7 @@ extension PanoramaEngine {
                 }
                 guard !relevant.isEmpty else {continue};used+=1
                 let good = relevant.allSatisfy { i, overlap in
-                    let a=fieldPoint(CGPoint(x:overlap.minX,y:overlap.maxY)),b=fieldPoint(CGPoint(x:overlap.maxX,y:overlap.minY))
+                    let a=fieldPoint(CGPoint(x:overlap.minX,y:overlap.maxY),frame:i),b=fieldPoint(CGPoint(x:overlap.maxX,y:overlap.minY),frame:i)
                     let fieldRect=CGRect(x:a.x,y:a.y,width:b.x-a.x,height:b.y-a.y)
                     guard let field=matches[i],field.region.covers(fieldRect) else {return false}
                     return field.gain(at:CGPoint(x:fieldRect.midX,y:fieldRect.midY)) != nil
@@ -325,13 +338,16 @@ extension PanoramaEngine {
         }
         if crop && candidate==nil {throw PanoramaFailure(L10n.tr("b3cde958b3bb"))}
         var footprints:[CGRect]=[]
-        for field in matches.compactMap({$0}) {
+        for (i,match) in matches.enumerated() {
+            guard let field=match else {continue}
             for r in field.region.rectangles {
-                footprints.append(CGRect(x:plan.size.width/2+(r.minX+offsetMM.x)/mx,
-                    y:plan.size.height/2-(r.maxY+offsetMM.y)/my,width:r.width/mx,height:r.height/my))
+                footprints.append(CGRect(x:plan.size.width/2+(r.minX+offsets[i].x)/mx,
+                    y:plan.size.height/2-(r.maxY+offsets[i].y)/my,width:r.width/mx,height:r.height/my))
             }
         }
-        plan.lccState=PanoramaLCCState(profileID:profile.id,profileName:profile.name,offsetMM:offsetMM,gainImages:gainImages,
+        let adjustments = constraint?.centerAdjustments
+        plan.lccState=PanoramaLCCState(profileID:profile.id,profileName:profile.name,
+            centerAdjustments:adjustments?.allSatisfy({$0 == .zero}) == false ? adjustments : nil,offsetMM:offset,gainImages:gainImages,
             usesFixedDecode:matches.map {$0 != nil},complete:covered==used && used>0,coveredFraction:used>0 ? Double(covered)/Double(used):0,
             suggestedCropRect:candidate,cropRect:crop ? candidate:nil,footprintRects:footprints,sensor:sensor,
             exposureEV:exposureEV,protectHighlights:protectHighlights,cameraBody:cameraBody,bodyOrientation:bodyOrientation)
@@ -341,7 +357,7 @@ extension PanoramaEngine {
         for i in plan.sources.indices {
             guard let field=matches[i],field.isCameraSpace else {continue}
             guard let raw=plan.lccRawPreviews?[i] else {throw PanoramaFailure(L10n.tr("8c0a27d8b9db" , String(describing: (plan.sources[i].url.lastPathComponent))))}
-            let map=LCCCameraGainMap(field:field.field,source:plan.sources[i],origin:plan.origins[i],panoramaSize:plan.size,sensor:sensor,offset:offsetMM,bodyOrientation:field.bodyOrientation)
+            let map=LCCCameraGainMap(field:field.field,source:plan.sources[i],origin:plan.origins[i],panoramaSize:plan.size,sensor:sensor,offset:offsets[i],bodyOrientation:field.bodyOrientation)
             cameraGains[i]=map
             if let flat=plan.lccFlatPreviews?[i] {
                 flatReadings.append(try LCCCameraPipeline.whiteBalance(flat,gain:map,whitePlate:true))

@@ -43,7 +43,8 @@ public enum LCCCorrectionEngine {
         }
         let corrected=try engine.applyingLCC(plan,profile:profile,fields:fields,offsetMM:offset,sensor:sensor,crop:false,
             cancellation:cancellation,rebuildSeams:false,protectHighlights:false,whiteBalanceOverride:plan.whiteBalance,cameraBody:body,bodyOrientation:orientation)
-        return (corrected,CGPoint(x:-offset.x,y:-offset.y))
+        let applied = corrected.lccState?.offsetMM ?? offset
+        return (corrected,CGPoint(x:-applied.x,y:-applied.y))
     }
     /// Rendered images have lost their original camera channels. Use measured rendered-RGB
     /// fields, never misinterpret a CFA map as an RGB map. Recorded blend weights handle mixed

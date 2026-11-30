@@ -148,14 +148,12 @@ public struct PanoramaPositionReference:Equatable {
     public let positionMM:CGPoint
     public init(sourceIndex:Int,positionMM:CGPoint) {self.sourceIndex=sourceIndex;self.positionMM=positionMM}
     public func position(of index:Int,in plan:PanoramaPlan,sensor:SensorSize)->CGPoint {
-        let a=plan.sensorRect(sourceIndex),b=plan.sensorRect(index)
-        return CGPoint(x:positionMM.x+(b.midX-a.midX)*sensor.width/a.width,
-                       y:positionMM.y-(b.midY-a.midY)*sensor.height/a.height)
+        let a = plan.relativeShiftCenter(sourceIndex,sensor:sensor), b = plan.relativeShiftCenter(index,sensor:sensor)
+        return CGPoint(x:positionMM.x+b.x-a.x,y:positionMM.y+b.y-a.y)
     }
     public func profileOffset(in plan:PanoramaPlan,sensor:SensorSize)->CGPoint {
-        let r=plan.sensorRect(sourceIndex)
-        return CGPoint(x:(r.midX-plan.size.width/2)*sensor.width/r.width-positionMM.x,
-                       y:(plan.size.height/2-r.midY)*sensor.height/r.height-positionMM.y)
+        let center = plan.relativeShiftCenter(sourceIndex,sensor:sensor)
+        return CGPoint(x:center.x-positionMM.x,y:center.y-positionMM.y)
     }
 }
 

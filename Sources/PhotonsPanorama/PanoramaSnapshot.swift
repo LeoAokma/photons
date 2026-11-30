@@ -26,12 +26,14 @@ public struct PanoramaSnapshot: Codable {
     }
     struct LCC: Codable {
         var profileID:UUID,profileName:String,offset:CGPoint,sensor:SensorSize
+        var centerAdjustments:[CGPoint]?
         var gains:[Image],fixed:[Bool],cameraGains:[LCCCameraGainMap?]
         var crop:CGRect?,whiteBalance:[Float]?,neutral:[Double]?
         var exposure:Double,highlight:Double,protect:Bool
         var body:PanoramaCameraBody?,orientation:PanoramaBodyOrientation
         init(_ state:PanoramaLCCState,context:CIContext) {
             profileID=state.profileID;profileName=state.profileName;offset=state.offsetMM;sensor=state.sensor
+            centerAdjustments=state.centerAdjustments
             gains=state.gainImages.map {Image($0,width:$0.extent.width >= $0.extent.height ? 384:288,
                 height:$0.extent.width >= $0.extent.height ? 288:384,context:context)}
             fixed=state.usesFixedDecode;cameraGains=state.cameraGains;crop=state.cropRect
@@ -40,7 +42,7 @@ public struct PanoramaSnapshot: Codable {
             body=state.cameraBody;orientation=state.bodyOrientation
         }
         func state() throws->PanoramaLCCState {
-            var state=PanoramaLCCState(profileID:profileID,profileName:profileName,offsetMM:offset,gainImages:try gains.map {try $0.image()},
+            var state=PanoramaLCCState(profileID:profileID,profileName:profileName,centerAdjustments:centerAdjustments,offsetMM:offset,gainImages:try gains.map {try $0.image()},
                 usesFixedDecode:fixed,complete:true,coveredFraction:1,suggestedCropRect:nil,cropRect:crop,footprintRects:[],sensor:sensor,
                 exposureEV:exposure,protectHighlights:protect,highlightEV:highlight,cameraBody:body,bodyOrientation:orientation)
             state.cameraGains=cameraGains
@@ -80,7 +82,7 @@ public struct PanoramaSnapshot: Codable {
               warps == nil || (warps!.count==sources.count && warps!.enumerated().allSatisfy({$0.element.isValid(for:sources[$0.offset].size)})),
               maskWidth>0,maskHeight>0,maskWidth<=8192,maskHeight<=8192,
               ownership.count==maskWidth*maskHeight,masks.isEmpty || (masks.count==sources.count && masks.allSatisfy({$0.count==maskWidth*maskHeight*4})),
-              lcc == nil || (lcc!.gains.count==sources.count && lcc!.fixed.count==sources.count),
+              lcc == nil || (lcc!.gains.count==sources.count && lcc!.fixed.count==sources.count && (lcc!.centerAdjustments.map { $0.count == sources.count && $0.allSatisfy { $0.x.isFinite && $0.y.isFinite } } ?? true)),
               size.width>0,size.height>0,size.width*size.height<600_000_000 else {throw PanoramaFailure(L10n.tr("6319cde4e732"))}
         for source in sources {try source.checkUnchanged()}
         let wb=whiteBalance.flatMap {$0.count==2 ? ($0[0],$0[1]):nil}

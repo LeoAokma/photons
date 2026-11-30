@@ -8,7 +8,8 @@ public extension PanoramaManifest {
         guard frames.indices.contains(index),let sensor=frames[index].footprint else {return nil}
         let r=frames[index].sensorRect ?? frames[index].rect
         guard r.width>0,r.height>0 else {return nil}
-        return CGPoint(x:(r.midX-0.5)*sensor.width/r.width,y:(0.5-r.midY)*sensor.height/r.height)
+        let adjustment = frames[index].centerAdjustmentMM ?? .zero
+        return CGPoint(x:(r.midX-0.5)*sensor.width/r.width+adjustment.x,y:(0.5-r.midY)*sensor.height/r.height+adjustment.y)
     }
     func position(of index:Int,offset:CGPoint?) -> CGPoint? {
         guard let center=relativePosition(of:index) else {return nil}

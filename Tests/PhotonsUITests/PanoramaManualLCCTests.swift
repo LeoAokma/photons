@@ -244,7 +244,7 @@ final class PanoramaManualLCCTests: XCTestCase {
         XCTAssertTrue(controller.model.canApply)
     }
 
-    func testHolyoke496Through501ManualPlacementReplacesAutomaticPixels() async throws {
+    func testHolyoke496Through501OutwardManualDragStopsAtPhysicalTravel() async throws {
         guard let path = ProcessInfo.processInfo.environment["PHOTONS_HOLYOKE_DIR"] else {
             throw XCTSkip("Set PHOTONS_HOLYOKE_DIR to the external Holyoke RAW fixtures")
         }
@@ -268,6 +268,12 @@ final class PanoramaManualLCCTests: XCTestCase {
         model.alignLCC()
         try await wait(timeout: 120) { !model.busy }
         let editor = try XCTUnwrap(model.alignmentWindow?.model)
+        // This six-frame layout reaches a stop in both requested directions.
+        // Check the active frames, independent of the editor's offset clamp.
+        let positions = PanoramaManifest(plan:try XCTUnwrap(model.plan)).frames.compactMap(\.shiftMM)
+        XCTAssertEqual(positions.count,6)
+        XCTAssertEqual(try XCTUnwrap(positions.map(\.x).min()),-18,accuracy:0.001)
+        XCTAssertEqual(try XCTUnwrap(positions.map(\.y).max()),24.81,accuracy:0.001)
         editor.x = initial.offsetMM.x + 3
         editor.y = initial.offsetMM.y - 2
         try await wait(timeout: 600) { !editor.working }
@@ -288,7 +294,9 @@ final class PanoramaManualLCCTests: XCTestCase {
             (0..<3).contains { abs(Int(before[i + $0]) - Int(after[i + $0])) >= 2 }
         }.count
         print("Holyoke 496–501 manual LCC: automatic \(initial.offsetMM), manual \(editor.x), \(editor.y); \(changed)/1024 samples changed by at least two code values")
-        XCTAssertGreaterThan(changed, 10)
+        XCTAssertEqual(editor.x,initial.offsetMM.x,accuracy:1e-8)
+        XCTAssertEqual(editor.y,initial.offsetMM.y,accuracy:1e-8)
+        XCTAssertEqual(changed,0)
         editor.apply()
         let accepted = try XCTUnwrap(model.plan)
         XCTAssertTrue(accepted.preview === visible)
