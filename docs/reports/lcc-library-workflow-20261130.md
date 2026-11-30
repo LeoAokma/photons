@@ -51,3 +51,20 @@
 依赖 LCC-06a（42e805fc）、LCC-05（bd93a09b）和 LCC-04（d88b2c63）。导入时识别 XMP 标签、独立 EXIF 注释行或旧 Photons 多帧清单。图库迁移至 v10，从原有缓存复核候选，即使原片离线也可识别。文件名及“Photons Linear Panorama”机型不作为锁定依据。两端右栏的全景移轴输入置灰，机身、镜头、俯仰、摇摆仍可填写；混选只把移轴应用于原片。写回时排除全景资产，旧全景历史上录入的移轴保留在旧数据中，但不作为新解算输入。
 
 本次 Mac 定向测试 5 项通过，涵盖真正的 XMP-only / EXIF-only / legacy 清单文件、普通单张 LCC、库迁移、离线旧库、四个可编辑字段及拒绝对全景写移轴。iPad 模拟器两项 UI 测试通过，其中一项从实际注册两张源图、查看回写问号、跳过回写、导出、自动入库，到验证两项禁用四项可用，随后与原片混选验证移轴重新启用。未测实体 iPad。涉及 PhotonsCatalog、PanoramaSource、共享标注、解算读数与回写。
+
+## LCC-07 · 安装并复核原图库
+
+功能源码为 ae495fc3。Release 编译后，本地 macOS Photons Studio 0.3.5（21）安装于 ~/Applications/Photons Studio.app。版本戳 ae495fc，校验七份内置镜头配置及中英文资源，通过 codesign --verify --deep --strict。旧版正常退出后获取读数快照，打开原有的 local/Panorama-Demo.photonslibrary，原位从 v8 升至 v10。迁移前备份为该包中的 backups/library.bak-v8.db。安装前后同为 277 张照片，29 条已有标注的照片 ID、器材、两轴移轴及俯仰/摇摆全部逐值相同，既有读数均保留人工来源。识别到 12 张既有 Photons 全景，含 B0000628_pano.dng。新版实际显示 B0001217_pano.dng 时，通过 macOS 辅助功能接口核对两轴禁用，另外四项可用。
+
+最终 macOS 综合回归 16 项全部通过，包括 B0000487.3FR 的自动校正预览和手动应用，以及 B0000628_pano.dng 的实际画幅。这一轮 iPad 使用模拟器；本地 build 21 未上传 TestFlight。源码提交保存在本地 main。
+
+| 编号 | 独立提交 | 用途 |
+| --- | --- | --- |
+| LCC-01 | 0c6d9a7a | 图库读数引导解算 |
+| LCC-02 | 1c83f8b5 | 独立示意图拖动 |
+| LCC-03 | 5f177492 | 全景实际画幅 |
+| LCC-04 | d88b2c63 | 解算回写确认 |
+| LCC-05 | bd93a09b | 多选批量填写 |
+| LCC-06a | 42e805fc | 输出 EXIF / XMP 全景标签 |
+| LCC-06b | ae495fc3 | 新旧图库识别、单选和混选保护 |
+| LCC-07 | 本节提交 Verify local build 21 and the existing marked photo library | 本地安装、迁移和原图库验收 |
