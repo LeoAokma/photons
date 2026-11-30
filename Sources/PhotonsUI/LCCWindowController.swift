@@ -54,6 +54,10 @@ final class LCCWindowModel: ObservableObject {
     @Published var referenceFrame=0
     @Published var usePictureCenter=false
     private var uncorrectedPreview:PanoramaPlan?
+    private var previewSourceURL: URL?
+    @Published var showingOriginal = false
+    var displayedPlan: PanoramaPlan? { showingOriginal ? uncorrectedPreview : profilePreview }
+    private let profileStore: LCCProfileStore
     private var resultWindow:NSWindow?
     private var exportWindow:PanoramaExportController?
     private var cancellation=PanoramaCancellation()
@@ -62,7 +66,8 @@ final class LCCWindowModel: ObservableObject {
 
     private var sourceAccess: [FileAccess] = []
     private let queue = DispatchQueue(label:"Photons.lcc",qos:.userInitiated)
-    init(urls:[URL]) {
+    init(urls:[URL], profileStore: LCCProfileStore = .init()) {
+        self.profileStore = profileStore
         sourceAccess = urls.map { FileAccessStore.shared.access(to: $0) }
         self.urls = sourceAccess.map(\.url)
     }
@@ -141,7 +146,7 @@ final class LCCWindowModel: ObservableObject {
         let flat=traditional ? flats[assignments[index]].source.url:nil
         let id=UUID(uuidString:profileID),position=CGPoint(x:shiftX,y:shiftY),refine=self.refine
         let suppliedPosition=positionConfirmed,body=cameraBody,orientation=bodyOrientation,reference=referenceFrame
-        let pictureCenter=usePictureCenter
+        let pictureCenter=usePictureCenter, store=profileStore
         busy=true;error=nil;status=L10n.tr("c7bbd14f9634");cancellation=PanoramaCancellation()
         let token=cancellation
         queue.async { [weak self] in
@@ -154,7 +159,7 @@ final class LCCWindowModel: ObservableObject {
                     var data=PanoramaManifest(plan:plan);data.correctionMethod="strict-flat-field";provenance=data
                 } else {
                     guard let id else {throw PanoramaFailure(L10n.tr("18758dce1d62"))}
-                    let profile=try LCCProfileStore().load(id)
+                    let profile=try store.load(id)
                     if let manifest {
                         let offset:CGPoint
                         if suppliedPosition {
@@ -177,12 +182,13 @@ final class LCCWindowModel: ObservableObject {
                         explanation=L10n.tr(suppliedPosition && !refine ? "lcc.position.manual":"lcc.position.estimated")
                     }
                 }
+                try LCCCorrectionEngine.validatePreview(plan)
                 DispatchQueue.main.async {
-                    guard let self,!self.closed,(try? token.check()) != nil else {return}
+                    guard let self,!self.closed,self.cancellation === token,(try? token.check()) != nil else {return}
                     self.busy=false;self.status=L10n.tr("f31f21c22b68")
                     if traditional {self.showResult(plan,manifest:provenance)}
                     else {
-                        self.profilePreview=plan;self.correctedManifest=provenance;self.resolvedOffset=solvedOffset;self.positionExplanation=explanation
+                        self.showingOriginal=false;self.profilePreview=plan;self.correctedManifest=provenance;self.resolvedOffset=solvedOffset;self.positionExplanation=explanation
                         self.updateReferencePosition()
                     }
                 }
@@ -194,7 +200,7 @@ final class LCCWindowModel: ObservableObject {
         return uncorrectedPreview.map { sensorFormat.applying(to:PanoramaManifest(plan:$0,bodyOrientation:bodyOrientation,cameraBody:cameraBody)) }
     }
     func invalidateCorrection() {
-        correctedManifest=nil;profilePreview=uncorrectedPreview
+        showingOriginal=false;correctedManifest=nil;profilePreview=uncorrectedPreview
         if positionConfirmed {
             let position=CGPoint(x:shiftX,y:shiftY)
             let profile = LCCProfileLibraryModel.shared.profiles.first { $0.id.uuidString == profileID }
@@ -244,8 +250,10 @@ final class LCCWindowModel: ObservableObject {
     }
     func loadProfilePreview() {
         guard scenes.indices.contains(selected) else {return}
-        cancellation.cancel();cancellation=PanoramaCancellation();let token=cancellation
         let source=scenes[selected],manifest=manifests[selected]
+        guard previewSourceURL != source.url || (uncorrectedPreview == nil && !busy) else { return }
+        cancellation.cancel();cancellation=PanoramaCancellation();let token=cancellation
+        previewSourceURL=source.url;showingOriginal=false
         profilePreview=nil;uncorrectedPreview=nil;correctedManifest=nil;referenceFrame=0;positionConfirmed=false;usePictureCenter=false
         resolvedOffset=manifest?.profileOffsetMM
         useRecordedProfile(manifest?.profileID)
@@ -410,8 +418,8 @@ struct LCCProfileCorrectionView:View {
             HStack(spacing:0) {
                 ZStack {
                     Color(nsColor:.canvasMatte)
-                    if let image=model.profilePreview?.preview {
-                        PanoramaHDRPreview(image:image)
+                    if let plan=model.displayedPlan, let image=plan.preview {
+                        PanoramaHDRPreview(image:image,outputPixels:plan.outputSize)
                     } else {Text(L10n.tr("lcc.preview.empty")).foregroundStyle(.secondary)}
                     if model.busy {ProgressView().padding(16).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -470,6 +478,9 @@ struct LCCProfileCorrectionView:View {
             }
             Divider()
             HStack {
+                if model.correctedManifest != nil {
+                    LCCPreviewComparison(showingOriginal:$model.showingOriginal).frame(maxWidth:240)
+                }
                 Text(model.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
                 Button(L10n.tr("lcc.preview.calculate")) {model.correct(traditional:false)}

@@ -19,6 +19,13 @@ public enum LCCCorrectionEngine {
         for orientation in profile.orientations {fields[orientation]=try LCCCorrectionField(profile:profile,orientation:orientation,cancellation:cancellation)}
         return fields
     }
+    public static func validatePreview(_ plan: PanoramaPlan) throws {
+        guard let state = plan.lccState, state.coveredFraction > 0 else {
+            throw PanoramaFailure(L10n.tr("lcc.preview.noCoverage"))
+        }
+        guard plan.preview != nil else { throw PanoramaFailure(L10n.tr("ipad.9d1d128ebb9f")) }
+    }
+
     public static func single(scene:PanoramaSource,profile:LCCLensProfile,position:CGPoint? = nil,refine:Bool,
                               body:PanoramaCameraBody = .alpa12Max,orientation:PanoramaBodyOrientation = .degrees0,
                               cancellation:PanoramaCancellation = .init(),progress:PanoramaEngine.Progress = {_ in}) throws->(plan:PanoramaPlan,position:CGPoint) {

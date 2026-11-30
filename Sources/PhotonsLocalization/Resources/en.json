@@ -1914,5 +1914,8 @@
   "panorama.updateSeams": "Update seams",
   "panorama.deghost.updating": "Updating deghosting",
   "zoom.doubleClickTarget": "Double-click magnification",
+  "lcc.preview.original": "Original",
+  "lcc.preview.corrected": "Corrected",
+  "lcc.preview.noCoverage": "No measured profile coverage at this position. Check the sensor format, camera orientation and selected profile.",
   "zoom.customValue": "Custom ({0})…"
 }

@@ -23,10 +23,41 @@ struct MobileLCCSheet: View {
     @State private var bodyType = PanoramaCameraBody.alpa12Max
     @State private var orientation = PanoramaBodyOrientation.degrees0
     @State private var cropToLCC = false
+    private struct Input: Equatable {
+        let photo: String?
+        let profile: UUID?
+        let format: LCCSensorFormat
+        let body: PanoramaCameraBody
+        let orientation: PanoramaBodyOrientation
+        let position: CGPoint?
+        let refine: Bool
+        let traditional: Bool
+    }
+    private var input: Input {
+        Input(photo:model.active?.id, profile:profileID, format:sensorFormat, body:bodyType,
+              orientation:orientation, position:manual ? position : nil, refine:refine, traditional:traditional)
+    }
+    @State private var original: MobileFrame?
+    @State private var reviewed: (plan: PanoramaPlan, manifest: PanoramaManifest?, frame: MobileFrame)?
+    @State private var showingOriginal = false
+    @State private var operation: PanoramaCancellation?
+    @State private var failure: String?
     private var panorama: PanoramaPlan? { model.plan.flatMap { $0.sources.count > 1 ? $0 : nil } }
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         Form {
+            if panorama == nil, !traditional, let reviewed {
+                Section {
+                    LCCPreviewComparison(showingOriginal:$showingOriginal)
+                    MobilePhotoCanvas(image:(showingOriginal ? original?.image : nil) ?? reviewed.frame.image,
+                        hdr:model.hdr, identity:model.active?.id ?? "lcc", accessibilityID:"lcc.preview.image",
+                        fullSize:reviewed.plan.outputSize).frame(height:300)
+                    Button(L10n.tr("c5160c4ce0c4")) {
+                        model.acceptLCCPreview(reviewed.plan, manifest:reviewed.manifest, frame:reviewed.frame)
+                        dismiss()
+                    }.accessibilityIdentifier("lcc.preview.apply")
+                }
+            }
             Section(L10n.tr("ipad.ecfd2c203987")) {
                 Picker(L10n.tr("ipad.52a0f9b65b27"), selection: $traditional) {
                     Text(L10n.tr("5c30b533510f")).tag(false)
@@ -62,7 +93,10 @@ struct MobileLCCSheet: View {
             }
             if let plan = panorama { Section(L10n.tr("ipad.d381b5a2772c")) { MobilePositionDiagram(plan: plan).frame(height: 260) } }
             Section {
-                Button(L10n.tr("ipad.01e027a09783")) {
+                if let failure { Text(failure).foregroundStyle(.orange) }
+                if operation != nil { ProgressView(L10n.tr("lcc.preview.calculate")) }
+                Button(L10n.tr(panorama == nil && !traditional ? "lcc.preview.calculate" : "ipad.01e027a09783")) {
+                    if panorama == nil && !traditional { calculatePreview(); return }
                     if let plan = panorama, let profileID {
                         var offset: CGPoint?
                         if manual {
@@ -78,15 +112,46 @@ struct MobileLCCSheet: View {
                             position: manual ? position : nil, refine: refine, sensorFormat:sensorFormat, body: bodyType, orientation: orientation)
                     }
                     dismiss()
-                }.disabled(!sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc")
+                }.disabled(operation != nil || !sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc")
             } footer: {
                 Text(L10n.tr("ipad.a304e0f5b8e8"))
             }
         }.navigationTitle(L10n.tr("ipad.40c527f3f714"))
             .onAppear { profileID = model.profiles.first?.id; cropToLCC = panorama?.lccState?.cropRect != nil }
+            .onChange(of:input) { previous, next in
+                operation?.cancel(); operation=nil; reviewed=nil; failure=nil
+                if previous.photo != next.photo { original=nil }
+            }
+            .onDisappear { operation?.cancel(); operation=nil }
             .fileImporter(isPresented: $flatPicker, allowedContentTypes: [.rawImage]) { result in
                 do { flat = try result.get() } catch { model.error = error.localizedDescription }
             }
+    }
+    private func calculatePreview() {
+        guard let photo=model.active, let profileID else { return }
+        operation?.cancel()
+        let token=PanoramaCancellation(), settings=input, hdr=model.hdr
+        operation=token; failure=nil
+        Task { @MainActor in
+            do {
+                if original == nil {
+                    let frame=try await model.engine.originalLCCFrame(photo, hdr:hdr, cancellation:token)
+                    try token.check()
+                    original=frame
+                }
+                let result=try await model.engine.correct(photo, flat:nil, profileID:profileID,
+                    position:settings.position, refine:settings.refine, sensorFormat:settings.format,
+                    body:settings.body, orientation:settings.orientation, cancellation:token, progress:{ _,_ in })
+                try LCCCorrectionEngine.validatePreview(result.0)
+                let frame=try await model.engine.frame(result.0, hdr:hdr)
+                try token.check()
+                reviewed=(result.0,result.1,frame); showingOriginal=false
+            } catch {
+                guard operation === token else { return }
+                failure=error.localizedDescription; reviewed=nil
+            }
+            if operation === token { operation=nil }
+        }
     }
 }
 struct MobilePositionFields: View {

@@ -417,6 +417,11 @@ actor MobileEngine {
         try Task.checkCancellation()
         return try PanoramaEngine().applyingTone(plan,settings: settings,cancellation: .init(isCancelled: { Task.isCancelled }))
     }
+    func originalLCCFrame(_ photo: MobilePhoto, hdr: Bool, cancellation: PanoramaCancellation) throws -> MobileFrame {
+        let source = try PanoramaSource(url: photo.url)
+        return try frame(PanoramaEngine().singlePhoto(source, cancellation: cancellation), hdr: hdr)
+    }
+
     func correct(_ photo: MobilePhoto, flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool, sensorFormat: LCCSensorFormat = .init(),
                  body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
                  cancellation: PanoramaCancellation,
@@ -431,7 +436,7 @@ actor MobileEngine {
         }
         guard let profileID else { throw MobileError.message(L10n.tr("ipad.02a8ea1eb9fc")) }
         let profile = try LCCProfileStore().load(profileID)
-        if let recorded = try PanoramaManifest.read(from: photo.url), recorded.frames.count > 1 {
+        if let recorded = try PanoramaManifest.read(from: photo.url) {
             let manifest = sensorFormat.applying(to:recorded)
             let result = try LCCCorrectionEngine.postProcess(scene: scene, manifest: manifest, profile: profile,
                 offset: position.flatMap { manifest.offset(pictureCenter: $0) }, cameraBody: body,

@@ -13,3 +13,9 @@
 独立 LCC 在 Mac 和 iPad 共用画幅选择器。自动沿用文件记录，预设包含 43.8 × 32.9、54 × 40 和 36 × 24 mm，也可自定义宽高。覆盖值按照源帧的横竖方向传入求解和校正。重新导入的全景使用记录的各帧几何。切换画幅会清除 Mac 上一次校正，已有 profile 的相机和方向匹配检查继续生效。
 
 范围包括 PhotonsPanorama 的画幅解析、共享选择器、Mac 和 iPad 独立 LCC 入口。依赖 PANO-1202-04（b8a3f39e）的验收顺序。macOS release、iPad Simulator 构建成功；LCCSensorFormatTests 两项通过。未逐一实拍所有画幅组合。
+
+### LCC-02 · 自动解算结果可见
+
+依赖 LCC-01（1aeb59fb）。Mac 校正成功后默认显示校正图，可切换原图、缩放并从同一份校正结果导出。往返配对和 profile 标签保留当前照片的预览。iPad 的独立 profile 求解保留面板，在面板里查看原图和校正图，确认后才采用结果。重新选择输入、取消和过期的计算不会应用旧结果。无覆盖或无图像时显示错误。
+
+主要范围为两个独立 LCC 窗口及工作区、共享对比选择器、渲染结果验证及中英本地化。iPad Simulator 构建成功。以 B0001201.3FR、内置 43XL + IIIc 运行 StandaloneLCCPreviewTests 和 LCCPositionReferenceTests，两项通过；16 × 16 的线性浮点采样测得原图与校正图最大通道差 0.321，测试还检查切换、重入和更换画幅。未测 iPad 实机 HDR 显示。

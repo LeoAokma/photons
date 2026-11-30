@@ -445,6 +445,17 @@ final class MobileWorkspaceModel: ObservableObject {
             self.plan = result.0; self.manifest = result.1; self.frame = try await self.engine.frame(result.0, hdr: self.hdr); self.showGrid = false
         }
     }
+    func acceptLCCPreview(_ corrected: PanoramaPlan, manifest: PanoramaManifest?, frame: MobileFrame) {
+        previewTask?.cancel()
+        generation += 1
+        rendering = false
+        invalidateDetail(clearViewport: true)
+        self.plan = corrected
+        self.manifest = manifest
+        self.frame = frame
+        showGrid = false
+    }
+
     func updatePanoramaOptions(_ options: PanoramaOptions) {
         guard !busy, let original = plan, original.isRegistered else { return }
         let previous = manifest
