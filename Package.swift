@@ -58,7 +58,7 @@ let package = Package(
             .product(name: "GRDB", package: "GRDB.swift"),
         ]),
         .executableTarget(name: "photonsctl", dependencies: ["PhotonsCore", "PhotonsExport", "PhotonsCatalog"]),
-        .target(name: "PhotonsWorkspaceUI", dependencies: ["PhotonsPanorama", "PhotonsLocalization"]),
+        .target(name: "PhotonsWorkspaceUI", dependencies: ["PhotonsPanorama", "PhotonsCatalog", "PhotonsLocalization"]),
         .target(name: "PhotonsMobile", dependencies: ["PhotonsWorkspaceUI", "PhotonsCore", "PhotonsCatalog", "PhotonsPanorama", "PhotonsExport", "PhotonsJobs", "PhotonsFileAccess", "PhotonsLocalization"]),
         // `PhotonsExport` is here because the export sheet (M5) drives `BatchExporter` from the
         // window: the engine is the only implementation of "render + name + encode + report", and a

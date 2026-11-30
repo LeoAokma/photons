@@ -401,6 +401,11 @@ public final class CatalogSession {
 
     private nonisolated(unsafe) var decoderSettingObserver: NSObjectProtocol?
 
+    func captureAnnotationCatalog(in library: URL) throws -> Catalog {
+        guard libraryURL == library, let catalog else { throw CocoaError(.fileNoSuchFile) }
+        return catalog
+    }
+
     private var catalog: Catalog?
 
     /// Where the filter bar's state is remembered (043). Injectable so a test runs against its own

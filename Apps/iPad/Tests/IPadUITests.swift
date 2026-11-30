@@ -2,6 +2,43 @@ import XCTest
 
 final class IPadUITests: XCTestCase {
     @MainActor
+    func testCaptureAnnotationsPersistPartialReadingsAndCancel() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let photo = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 60))
+        photo.doubleTap()
+        let open = app.buttons["captureAnnotation.open"]
+        if !open.waitForExistence(timeout: 5) { app.buttons["toggle-inspector"].tap() }
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let shift = app.textFields["captureAnnotation.shiftX"]
+        let tilt = app.textFields["captureAnnotation.tilt"]
+        XCTAssertTrue(shift.waitForExistence(timeout: 10))
+        shift.tap()
+        shift.typeText("0")
+        tilt.tap()
+        tilt.typeText("-1.25")
+        app.buttons["captureAnnotation.save"].tap()
+        open.tap()
+        XCTAssertTrue(shift.waitForExistence(timeout: 10))
+        XCTAssertEqual(Double(shift.value as? String ?? ""), 0)
+        XCTAssertEqual(Double(tilt.value as? String ?? ""), -1.25)
+        let swing = app.textFields["captureAnnotation.swing"]
+        swing.tap()
+        swing.typeText("3")
+        app.buttons["captureAnnotation.cancel"].tap()
+        open.tap()
+        XCTAssertTrue(swing.waitForExistence(timeout: 10))
+        XCTAssertEqual(swing.value as? String, swing.placeholderValue)
+        app.buttons["captureAnnotation.cancel"].tap()
+    }
+
+    @MainActor
     func testAllGuidesSupportSwipingWithoutChangingPhotosOrPanorama() throws {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchArguments = ["--demo","--reset-demo","--test-onboarding"]

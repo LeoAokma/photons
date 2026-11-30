@@ -1,6 +1,7 @@
 import PhotonsLocalization
 import AppKit
 import SwiftUI
+import PhotonsWorkspaceUI
 import PhotonsCatalog
 import PhotonsCore
 
@@ -451,6 +452,7 @@ public struct InspectorView: View {
     private var pinnedColumn: some View {
         VStack(spacing: 10) {
             infoCard
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("inspector.card.info")
             sectionView(.histogram)
                 .accessibilityIdentifier("inspector.card.histogram")
@@ -556,6 +558,15 @@ public struct InspectorView: View {
                 if let notice = InspectorPhotoInfo.missingNotice(isMissing: session.anchorAsset?.isMissing ?? false) {
                     MissingFileNotice(text: notice)
                         .accessibilityIdentifier("inspector.info.missing")
+                }
+                if let photo = session.anchorAsset, let library = session.libraryURL {
+                    CaptureAnnotationButton(filename: photo.filename, load: {
+                        try session.captureAnnotationCatalog(in: library).captureAnnotation(for: photo.id)
+                    }, save: { draft, original in
+                        try session.captureAnnotationCatalog(in: library).saveCaptureAnnotation(draft, replacing: original)
+                    })
+                    .buttonStyle(.link).font(.caption).padding(.top, 4)
+                    .id(library.appendingPathComponent(photo.id))
                 }
             }
         }
