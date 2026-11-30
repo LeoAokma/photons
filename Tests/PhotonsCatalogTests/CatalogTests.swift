@@ -215,6 +215,45 @@ final class CatalogTests: XCTestCase {
         XCTAssertNotNil(md.xmpBlob)
     }
 
+    func testCaptureAnnotationMigratesAndPreservesOriginalMetadata() throws {
+        let catalog = try newLibrary(), source = try sourceDir()
+        let a = try makeJPEG(at: source.appendingPathComponent("a.jpg"), rating: 1, label: "Blue", keywords: [])
+        _ = try makeJPEG(at: source.appendingPathComponent("b.jpg"), rating: 0, label: "None", keywords: [], seed: 99)
+        _ = try ImportService(catalog: catalog).run(sources: [source], options: ImportOptions())
+        let assets = try catalog.assets(AssetFilter()).sorted { $0.filename < $1.filename }
+        XCTAssertEqual(assets.count, 2)
+        let bytes = try Data(contentsOf: a)
+        let exif = try catalog.metadata(assetId: assets[0].id)
+        try catalog.dbQueue.write { db in
+            try db.execute(sql: "DROP TABLE capture_annotations")
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier='v8'")
+            try db.execute(sql: "PRAGMA user_version = 7")
+        }
+        let reopened = try Catalog.open(at: catalog.layout.packageURL)
+        let empty = try reopened.captureAnnotation(for: assets[0].id)
+        var draft = empty
+        draft.bodyID = "alpa12XY"; draft.bodyName = "Alpa 12 XY"
+        draft.lensID = UUID().uuidString; draft.lensName = "43XL + 2i"
+        draft.shiftXMM = 0; draft.tiltDegrees = -1.25; draft.swingDegrees = 2.5
+        try reopened.saveCaptureAnnotation(draft, replacing: empty)
+        let next = try Catalog.open(at: catalog.layout.packageURL)
+        XCTAssertEqual(try next.captureAnnotation(for: assets[0].id), draft)
+        XCTAssertEqual(try next.captureAnnotation(for: assets[1].id), CaptureAnnotation(assetID: assets[1].id))
+        var stale = empty
+        stale.shiftYMM = 5
+        XCTAssertThrowsError(try next.saveCaptureAnnotation(stale, replacing: empty))
+        var invalid = draft
+        invalid.tiltDegrees = .infinity
+        XCTAssertThrowsError(try next.saveCaptureAnnotation(invalid, replacing: draft))
+        XCTAssertEqual(try next.captureAnnotation(for: assets[0].id), draft)
+        XCTAssertEqual(try next.metadata(assetId: assets[0].id)?.exifJson, exif?.exifJson)
+        XCTAssertEqual(try next.metadata(assetId: assets[0].id)?.xmpBlob, exif?.xmpBlob)
+        XCTAssertEqual(try Data(contentsOf: a), bytes)
+        try next.saveCaptureAnnotation(empty, replacing: draft)
+        XCTAssertEqual(try next.captureAnnotation(for: assets[0].id), empty)
+        XCTAssertEqual(try next.dbQueue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM capture_annotations") }, 0)
+    }
+
     // MARK: - import semantics
 
     func testDuplicateContentIsSkippedAndReported() throws {

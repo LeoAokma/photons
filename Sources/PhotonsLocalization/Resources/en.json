@@ -1918,5 +1918,7 @@
   "lcc.preview.original": "Original",
   "lcc.preview.corrected": "Corrected",
   "lcc.preview.noCoverage": "No measured profile coverage at this position. Check the sensor format, camera orientation and selected profile.",
+  "captureAnnotation.invalid": "Enter a valid capture reading.",
+  "captureAnnotation.conflict": "This photo’s capture information changed in another window. Reopen the form to see the saved readings.",
   "zoom.customValue": "Custom ({0})…"
 }

@@ -21,7 +21,7 @@ import GRDB
 /// write timestamp and a place to park blobs that will not decode.
 public enum Schema {
     /// Bump on every additive migration; `PRAGMA user_version` follows it.
-    public static let version = 7
+    public static let version = 8
     /// Version of the identity-hash recipe. Bump when `content_hash` changes meaning.
     public static let uniqueHashVersion = 1
 
@@ -48,6 +48,15 @@ public enum Schema {
         Step(name: "v5") { db in try addMissingColumnIfAbsent(db) },
         Step(name: "v6") { db in try addStackColumnsIfAbsent(db) },
         Step(name: "v7") { db in try allowIndependentCopies(db) },
+        Step(name: "v8") { db in
+            try db.execute(sql: """
+                CREATE TABLE IF NOT EXISTS capture_annotations(
+                    asset_id TEXT PRIMARY KEY NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+                    body_id TEXT, body_name TEXT, lens_id TEXT, lens_name TEXT,
+                    shift_x_mm REAL, shift_y_mm REAL, tilt_deg REAL, swing_deg REAL
+                )
+                """)
+        },
     ]
 
     static var migrator: DatabaseMigrator {

@@ -1,0 +1,53 @@
+import Foundation
+import GRDB
+import PhotonsLocalization
+
+/// A photographer's readings for one library asset. Nil means unknown, including on a single axis.
+public struct CaptureAnnotation: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "capture_annotations"
+    public let assetID: String
+    public var bodyID: String?
+    public var bodyName: String?
+    public var lensID: String?
+    public var lensName: String?
+    public var shiftXMM: Double?
+    public var shiftYMM: Double?
+    public var tiltDegrees: Double?
+    public var swingDegrees: Double?
+
+    public init(assetID: String) { self.assetID = assetID }
+    enum CodingKeys: String, CodingKey {
+        case assetID = "asset_id", bodyID = "body_id", bodyName = "body_name"
+        case lensID = "lens_id", lensName = "lens_name"
+        case shiftXMM = "shift_x_mm", shiftYMM = "shift_y_mm"
+        case tiltDegrees = "tilt_deg", swingDegrees = "swing_deg"
+    }
+}
+
+public extension Catalog {
+    func captureAnnotation(for assetID: String) throws -> CaptureAnnotation {
+        try dbQueue.read { db in
+            try CaptureAnnotation.fetchOne(db, key: assetID) ?? CaptureAnnotation(assetID: assetID)
+        }
+    }
+
+    /// Compare in the same transaction as the write so two windows cannot silently overwrite a draft.
+    func saveCaptureAnnotation(_ draft: CaptureAnnotation, replacing original: CaptureAnnotation) throws {
+        guard draft.assetID == original.assetID,
+              (draft.bodyID == nil) == (draft.bodyName == nil),
+              (draft.lensID == nil) == (draft.lensName == nil),
+              [draft.shiftXMM, draft.shiftYMM, draft.tiltDegrees, draft.swingDegrees].compactMap({ $0 }).allSatisfy(\.isFinite)
+        else { throw CatalogError.fileOperationFailed(L10n.tr("captureAnnotation.invalid")) }
+        try dbQueue.write { db in
+            let empty = CaptureAnnotation(assetID: draft.assetID)
+            let current = try CaptureAnnotation.fetchOne(db, key: draft.assetID) ?? empty
+            guard current != draft else { return }
+            guard current == original else { throw CatalogError.fileOperationFailed(L10n.tr("captureAnnotation.conflict")) }
+            if draft == empty {
+                _ = try CaptureAnnotation.deleteOne(db, key: draft.assetID)
+            } else {
+                try draft.save(db)
+            }
+        }
+    }
+}

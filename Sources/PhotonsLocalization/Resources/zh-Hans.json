@@ -1918,5 +1918,7 @@
   "lcc.preview.original": "原图",
   "lcc.preview.corrected": "校正后",
   "lcc.preview.noCoverage": "当前位置没有匹配的实测校正数据。请检查画幅、机身方向和所选镜头配置。",
+  "captureAnnotation.invalid": "请输入有效的拍摄读数。",
+  "captureAnnotation.conflict": "另一窗口已修改这张照片的拍摄信息。请重新打开表单查看已保存的读数。",
   "zoom.customValue": "自定义（{0}）…"
 }
