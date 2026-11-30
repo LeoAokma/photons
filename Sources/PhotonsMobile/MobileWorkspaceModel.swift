@@ -405,6 +405,17 @@ final class MobileWorkspaceModel: ObservableObject {
             onAligned(result)
         }
     }
+    func acceptPlacement(_ placed: PanoramaPlan, onAligned: @escaping (PanoramaPlan) -> Void) {
+        let tone = plan?.tone ?? .panoramaDefault
+        run(L10n.tr("panorama.place.applying")) {
+            let result = try await self.engine.adjustPanoramaTone(placed,settings:tone)
+            let frame = try await self.engine.frame(result,hdr:self.hdr)
+            try Task.checkCancellation()
+            self.plan = result; self.frame = frame; self.manifest = nil; self.lccPositionNote = nil
+            self.showGrid = false
+            onAligned(result)
+        }
+    }
     func setPanoramaTone(_ tone: PanoramaToneSettings) {
         guard !busy, tone.isValid, var plan else { return }
         invalidateDetail()

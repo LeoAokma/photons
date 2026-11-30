@@ -122,6 +122,32 @@ final class IPadUITests: XCTestCase {
 
     }
 
+    @MainActor
+    func testLowConfidenceCanvasSupportsDragUndoAndApply() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo","--reset-demo"]; app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch(); XCUIDevice.shared.orientation = .landscapeLeft
+        let first = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout:60))
+        first.press(forDuration:0.7); app.buttons["photo-Sample-02.tiff"].tap()
+        app.buttons["panorama-tool"].tap(); app.buttons["choose-panorama-shift"].tap()
+        let export = app.buttons["panorama-export"]
+        XCTAssertTrue(export.wait(for:\.isEnabled,toEqual:true,timeout:60))
+        let open = app.buttons["panorama.placement.open"]
+        for _ in 0..<4 where !open.isHittable { app.scrollViews["panorama-controls"].swipeUp() }
+        open.tap()
+        let photo = app.descendants(matching:.any)["panorama.placement.frame.0"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:60))
+        let start = photo.coordinate(withNormalizedOffset:CGVector(dx:0.2,dy:0.45))
+        start.press(forDuration:0.15,thenDragTo:start.withOffset(CGVector(dx:30,dy:20)))
+        let undo = app.buttons["panorama.placement.undo"]
+        XCTAssertTrue(undo.wait(for:\.isEnabled,toEqual:true,timeout:20))
+        undo.tap(); app.buttons["panorama.placement.apply"].tap()
+        XCTAssertTrue(export.wait(for:\.isEnabled,toEqual:true,timeout:60))
+        XCTAssertTrue(photo.waitForNonExistence(timeout:20))
+    }
+
     func testPanoramaGuideHighlightsModulesWithoutChangingAlignment() throws {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchArguments = ["--demo","--reset-demo"]

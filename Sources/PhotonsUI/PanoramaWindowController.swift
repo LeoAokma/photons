@@ -100,7 +100,7 @@ final class PanoramaWindowModel: ObservableObject {
     var resolvedHints: [Int: PanoramaShiftPosition] {
         shiftHints.mapValues { $0.resolved(body: cameraBody, orientation: bodyOrientation, calibration: endStopCalibration) }
     }
-    private var registrationHints: [Int: PanoramaShiftPosition] {
+    fileprivate var registrationHints: [Int: PanoramaShiftPosition] {
         let all = resolvedHints
         return all.values.compactMap(\.x).count >= 2 || all.values.compactMap(\.y).count >= 2 ? all : [:]
     }
@@ -359,6 +359,13 @@ final class PanoramaWindowModel: ObservableObject {
             }
         }
     }
+    func acceptPlacement(_ placed: PanoramaPlan) {
+        guard !busy, registrationMode == .shift, placed.sources.map(\.url) == urls else { return }
+        appliedBindings = axisBindings; appliedRegistrationHints = registrationHints; alignmentNeedsUpdate = false
+        lccEnabled = false; cropToLCC = false; hasManualLCCPosition = false
+        lccSession = nil; estimatedReference = nil; lccOffset = .zero
+        run { _,_,_ in placed }
+    }
     private var previewStatus: PanoramaPreviewStatus {
         plan?.previewStatus(for: options, mode: registrationMode, alignmentChanged: alignmentNeedsUpdate) ?? .needsAlignment
     }
@@ -430,6 +437,7 @@ final class PanoramaWindowModel: ObservableObject {
 private struct PanoramaWorkspace: View {
     @ObservedObject var model: PanoramaWindowModel
     @State private var bindingSelection = PanoramaBindingSelection()
+    @State private var placing = false
     @ObservedObject private var profileLibrary = LCCProfileLibraryModel.shared
     var body: some View {
         Group {
@@ -448,6 +456,11 @@ private struct PanoramaWorkspace: View {
         .alert(L10n.tr("8b92765d86d0"),isPresented:Binding(get:{ model.error != nil },set:{ if !$0 { model.error = nil } })) {
             Button(L10n.tr("f867f3417859"),role:.cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
+        .sheet(isPresented:$placing) {
+            PanoramaPlacementEditor(urls:model.urls, bindings:model.axisBindings, hints:model.registrationHints,
+                sensor:model.sensor, options:model.options, previous:model.alignmentNeedsUpdate ? nil : model.plan,
+                accepted:model.acceptPlacement)
+        }
         .sheet(isPresented:Binding(get:{model.editingPosition != nil},set:{if !$0 {model.editingPosition=nil}})) {
             if let index=model.editingPosition,let plan=model.plan,let sensor=model.sensor {
                 let suggestion = model.overviewReference?.position(of:index,in:plan,sensor:sensor) ?? .zero
@@ -602,6 +615,11 @@ private struct PanoramaWorkspace: View {
                 CameraBodyPicker(selection:Binding(get:{model.cameraBody},set:{model.setBody($0)})).labelsHidden()
                 PanoramaBodyOrientationPicker(cameraBody:model.cameraBody,selection:Binding(get:{model.bodyOrientation},set:{model.setBodyOrientation($0)}))
                 Text(model.cameraBody.travel(at:model.bodyOrientation).summary).font(.caption).foregroundStyle(.secondary)
+            }
+            Button(L10n.tr("panorama.place.title")) { placing = true }
+                .accessibilityIdentifier("panorama.placement.open")
+            if let plan = model.plan {
+                PanoramaPlacementNotice(plan:plan)
             }
             if let plan = model.plan {
                 PanoramaBindingEditor(bindings: $model.axisBindings, selection: $bindingSelection)

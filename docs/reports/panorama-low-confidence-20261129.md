@@ -27,3 +27,9 @@
 低信度编辑器可取得每张原片的预览和已经通过常规验证的连通分组。配准不完整仍可得到可移动图块。移动一张会把同组的全部原点平移相同距离。松手后在拖到的位置附近寻找最近的、经图像验证的接缝，吸附成功的两组成为一个整体。未匹配的自由排布需要显式接受，才会据此重算接缝、覆盖和导出布局。弱接缝和手动状态进入导出清单及后台导出快照，旧清单可继续解码。模块为 PanoramaPlacement、PanoramaSliceRegistration、PanoramaEngine、PanoramaModel、PanoramaManifest、PanoramaSnapshot 和测试。依赖 01（`634729f1`）及 01b（`e41df482`）。
 
 本次 Release 模块构建通过。实际九张预览分成两个可拖动的整体（1–6、7–9）。将末排整体偏移 190、−100 原生像素，组内相对位置保持不变；在 235 原生像素的吸附半径内回到图像支持的窄缝并合并成九张，得到 25,055 × 20,990。未经允许的自由位置被拒绝。该验证通过生产会话接口运行。
+
+## PANO-1202-02b
+
+Mac 和 iPad 仅在移轴工作区提供「低信度拼接」。普通配准、模式选择与下一次拍摄仍按默认流程处理。打开后直接显示可拖动的低分辨率原片，组成员随同移动；可按编号选组、放大或缩小、开关就近吸附、撤销。仅在确认使用未匹配的手动位置时出现额外确认。取消保留原结果，应用后把新画布交回正常的接片、裁切与导出流程。工作区显示窄缝的照片编号和有效重叠比例。
+
+界面位于共享 PanoramaPlacementEditor、PanoramaWindowController、MobilePanoramaWorkspace、MobileWorkspaceModel 和双语资源。依赖 PANO-1202-02a（`c53329bb`）。本次 macOS Release 构建通过；iPad Pro 模拟器 testLowConfidenceCanvasSupportsDragUndoAndApply 通过（1 项，0 失败），实际操作包括用手势拖动预览、撤销和应用。未在实体 iPad 测试。

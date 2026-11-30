@@ -78,6 +78,7 @@ struct MobilePanoramaWorkspace: View {
     @State private var appliedLayout: MobilePanoramaLayout?
     @State private var appliedSelection = 0
     @State private var appliedProfileID: UUID?
+    @State private var placing = false
     @State private var export = false
     @State private var exportSaved = false
     @State private var profileID: UUID?
@@ -158,6 +159,13 @@ struct MobilePanoramaWorkspace: View {
             if !busy, previewStatus == .current, model.error == nil, let plan = model.plan, let lcc = plan.lccState {
                 positions = framePositions(plan, offset: lcc.offsetMM)
                 rememberLayout()
+            }
+        }
+        .sheet(isPresented:$placing) {
+            PanoramaPlacementEditor(urls:photos.map(\.url),bindings:bindings,hints:activeHints,
+                sensor:manualSensor ? sensor : nil,options:options,previous:previewStatus == .current ? model.plan : nil) { plan in
+                cropToLCC = false
+                model.acceptPlacement(plan,onAligned:accept)
             }
         }
         .sheet(isPresented: $export, onDismiss: {
@@ -249,6 +257,9 @@ struct MobilePanoramaWorkspace: View {
                         .accessibilityHint(L10n.tr("ipad.c6c279a60a1f"))
                         .accessibilityIdentifier("revert-panorama-layout")
                 }
+                Button(L10n.tr("panorama.place.title")) { placing = true }
+                    .disabled(model.busy || !validSensor).accessibilityIdentifier("panorama.placement.open")
+                if let plan = model.plan { PanoramaPlacementNotice(plan:plan) }
                 PanoramaBindingEditor(bindings: $bindings, selection: $bindingSelection)
                 if validSensor {
                     MobileDraggablePositions(names: photos.map(\.name), sensor: sensor, travel: bodyType.travel(at: orientation),
