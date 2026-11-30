@@ -45,3 +45,9 @@
 依赖 LCC-03 的画幅身份。多来源接片或已明确为整幅接片的物理画幅写入 EXIF UserComment（37510）的独立一行 Photons Panorama，另写入现有 Photons XMP 命名空间的 ImageType=Panorama。普通单张的 LCC 清单继续支持重新对齐，不标为全景。复制带标记的照片保留标记。保留全元数据时保留原有注释，剥离个人元数据时只写技术身份。DNG 写入独立 EXIF IFD，PNG 剥离个人信息时保留接片的结构性数据。
 
 本次真实编码并通过 ImageIO 重开 JPEG、HEIC、TIFF、PNG、AVIF 和线性 DNG，校验独立字段与注释，测试全元数据、剥离个人元数据和单张对照。另验证裁切副本变换。两项 Mac 测试及 iPad 模拟器编译通过；未对第三方软件的字段展示做验证。参见 [Apple ImageIO EXIF 字段](https://developer.apple.com/documentation/imageio/exif-dictionary-keys) 和 [CIPA Exif 规范](https://www.cipa.jp/std/documents/e/DC-X008-Translation-2019-E.pdf)。
+
+## LCC-06b · 图库全景的拍摄标注
+
+依赖 LCC-06a（42e805fc）、LCC-05（bd93a09b）和 LCC-04（d88b2c63）。导入时识别 XMP 标签、独立 EXIF 注释行或旧 Photons 多帧清单。图库迁移至 v10，从原有缓存复核候选，即使原片离线也可识别。文件名及“Photons Linear Panorama”机型不作为锁定依据。两端右栏的全景移轴输入置灰，机身、镜头、俯仰、摇摆仍可填写；混选只把移轴应用于原片。写回时排除全景资产，旧全景历史上录入的移轴保留在旧数据中，但不作为新解算输入。
+
+本次 Mac 定向测试 5 项通过，涵盖真正的 XMP-only / EXIF-only / legacy 清单文件、普通单张 LCC、库迁移、离线旧库、四个可编辑字段及拒绝对全景写移轴。iPad 模拟器两项 UI 测试通过，其中一项从实际注册两张源图、查看回写问号、跳过回写、导出、自动入库，到验证两项禁用四项可用，随后与原片混选验证移轴重新启用。未测实体 iPad。涉及 PhotonsCatalog、PanoramaSource、共享标注、解算读数与回写。

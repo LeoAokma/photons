@@ -23,7 +23,7 @@ public struct CapturePositionWriteback: Identifiable {
         guard let library else {return nil}
         var rows: [Row] = [], seen=Set<String>()
         for (url,p) in positions {
-            guard p.x.isFinite,p.y.isFinite, let original=try library.annotation(url),seen.insert(original.assetID).inserted else {continue}
+            guard p.x.isFinite,p.y.isFinite, let original=try library.annotation(url,requireSingleExposure:true),seen.insert(original.assetID).inserted else {continue}
             var value=original
             if value.shiftXMM != p.x { value.shiftXMM=p.x;value.shiftXSolved=true }
             if value.shiftYMM != p.y { value.shiftYMM=p.y;value.shiftYSolved=true }

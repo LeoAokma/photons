@@ -1922,6 +1922,8 @@
   "captureAnnotation.batch": "Capture annotations · {0} photos",
   "captureAnnotation.mixed": "Multiple values",
   "captureAnnotation.clear": "Clear {0} for selected photos",
+  "captureAnnotation.panorama": "A stitched panorama has no single camera shift.",
+  "captureAnnotation.mixedPanorama": "Camera shifts apply to {0} selected source photos.",
   "captureAnnotation.title": "Capture annotations",
   "captureAnnotation.unfilled": "Not recorded",
   "captureAnnotation.body": "Camera body",

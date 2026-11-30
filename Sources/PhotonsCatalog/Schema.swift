@@ -21,7 +21,7 @@ import GRDB
 /// write timestamp and a place to park blobs that will not decode.
 public enum Schema {
     /// Bump on every additive migration; `PRAGMA user_version` follows it.
-    public static let version = 9
+    public static let version = 10
     /// Version of the identity-hash recipe. Bump when `content_hash` changes meaning.
     public static let uniqueHashVersion = 1
 
@@ -61,6 +61,20 @@ public enum Schema {
             let names=Set(try db.columns(in:"capture_annotations").map(\.name))
             for axis in ["shift_x_solved", "shift_y_solved"] where !names.contains(axis) {
                 try db.execute(sql:"ALTER TABLE capture_annotations ADD COLUMN " + axis + " INTEGER")
+            }
+        },
+        Step(name: "v10") { db in
+            guard try !db.columns(in:"asset_metadata").contains(where:{$0.name == "is_photons_panorama"}) else {return}
+            try db.execute(sql:"ALTER TABLE asset_metadata ADD COLUMN is_photons_panorama INTEGER NOT NULL DEFAULT 0")
+            // Only candidate rows need XMP decoding. No original images are opened.
+            let ids=try String.fetchAll(db,sql:"""
+                SELECT asset_id FROM asset_metadata
+                WHERE instr(xmp_blob,'https://photons.app/ns/panorama/1.0/')>0 OR instr(exif_json,'Photons Panorama')>0
+                """)
+            for id in ids {
+                guard let row=try AssetMetadata.fetchOne(db,key:id),
+                      MetadataReader.cachedPhotonsPanorama(xmp:row.xmpBlob,exifJSON:row.exifJson) else {continue}
+                try db.execute(sql:"UPDATE asset_metadata SET is_photons_panorama=1 WHERE asset_id=?",arguments:[id])
             }
         },
     ]

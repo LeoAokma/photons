@@ -93,7 +93,10 @@ public struct PanoramaSource: Codable {
         if model.contains("CFV 100C") || model.contains("X2D 100C") { nativeSensorLongEdge = 11664 }
         let software=(tiff[kCGImagePropertyTIFFSoftware as String] as? String ?? "").lowercased()
         let stem=url.deletingPathExtension().lastPathComponent.lowercased()
+        let exif=props[kCGImagePropertyExifDictionary as String] as? [String:Any]
         panoramaTag=software.contains("panorama") || software.contains("ptgui") || stem.contains("pano") || stem.contains("全景")
+            || PhotonsPanoramaLabel.includesLabel(exif?[kCGImagePropertyExifUserComment as String] as? String)
+            || PhotonsPanoramaLabel.isMarked(CGImageSourceCopyMetadataAtIndex(src,0,nil))
         var identified = SensorSize.identify(properties: props)
         if isRAW, let initial = CIRAWFilter(imageURL: url) {
             let f = try LinearDNGCompatibility.filter(for: url, initial: initial)

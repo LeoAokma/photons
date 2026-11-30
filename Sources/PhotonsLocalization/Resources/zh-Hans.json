@@ -1922,6 +1922,8 @@
   "captureAnnotation.batch": "拍摄标注 · 已选 {0} 张",
   "captureAnnotation.mixed": "多个值",
   "captureAnnotation.clear": "清空所选照片的{0}",
+  "captureAnnotation.panorama": "全景由多处移轴位置合成，没有单一的水平或竖直移轴量。",
+  "captureAnnotation.mixedPanorama": "水平和竖直移轴只应用于选中的 {0} 张原片。",
   "captureAnnotation.title": "拍摄标注",
   "captureAnnotation.unfilled": "未填写",
   "captureAnnotation.body": "机身",

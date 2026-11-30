@@ -8,15 +8,24 @@ public struct CapturePositionLibrary {
     public let assetIDs: [URL: String]
     public init(catalog: Catalog, sources: [(URL, String)]) {
         self.catalog = catalog
-        assetIDs = Dictionary(sources.map { ($0.0.standardizedFileURL, $0.1) }, uniquingKeysWith: { first, _ in first })
+        let grouped=Dictionary(grouping:sources,by:{$0.0.standardizedFileURL})
+        assetIDs = grouped.compactMapValues { entries in
+            let ids=Set(entries.map { $0.1 })
+            return ids.count == 1 ? ids.first : nil
+        }
     }
 
-    public func annotation(_ url: URL) throws -> CaptureAnnotation? {
+    public func annotation(_ url: URL, requireSingleExposure: Bool = false) throws -> CaptureAnnotation? {
         guard let id = try assetIDs[url.standardizedFileURL] ?? catalog.captureAssetID(at:url) else { return nil }
-        return try catalog.captureAnnotation(for: id)
+        var record=try catalog.captureAnnotation(for:id)
+        if try catalog.panoramaIDs(in:[id]).contains(id) {
+            if requireSingleExposure {return nil}
+            record.shiftXMM=nil;record.shiftYMM=nil;record.shiftXSolved=nil;record.shiftYSolved=nil
+        }
+        return record
     }
     public func equipment(for urls: [URL]) throws -> (body: PanoramaCameraBody?, lens: UUID?) {
-        let records = try urls.compactMap(annotation)
+        let records = try urls.compactMap { try annotation($0) }
         let bodies = Set(records.compactMap(\.bodyID)), lenses = Set(records.compactMap(\.lensID))
         let body = bodies.count == 1 ? CameraBodyStore().catalog().bodies.first { $0.id == bodies.first } : nil
         return (body, lenses.count == 1 ? lenses.first.flatMap(UUID.init(uuidString:)) : nil)

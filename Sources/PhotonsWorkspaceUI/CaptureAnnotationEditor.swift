@@ -39,7 +39,8 @@ enum CaptureReading: String, CaseIterable {
         case .swing: return \.swingDegrees
         }
     }
-    var unit: String { self == .shiftX || self == .shiftY ? "mm" : "°" }
+    var isShift: Bool { self == .shiftX || self == .shiftY }
+    var unit: String { isShift ? "mm" : "°" }
 }
 
 /// Keep in-progress text separate from the last committed reading.
@@ -86,6 +87,7 @@ public struct CaptureAnnotationEditor: View {
     @State private var failure: String?
 
     private let assetIDs: [String]
+    @State private var panoramaIDs: Set<String> = []
     @State private var records: [CaptureAnnotation] = []
     @State private var dirty: Set<CaptureReading> = []
     private let mixedID = "__mixed_capture_equipment__"
@@ -108,6 +110,12 @@ public struct CaptureAnnotationEditor: View {
                 equipmentPicker("body", options: equipment.bodies, id: \.bodyID, name: \.bodyName)
                 equipmentPicker("lens", options: equipment.lenses, id: \.lensID, name: \.lensName)
                 HStack(spacing: 10) { field(.shiftX); field(.shiftY) }
+                    .disabled(!records.isEmpty && panoramaIDs.count == records.count)
+                if !panoramaIDs.isEmpty {
+                    Text(panoramaIDs.count == records.count ? L10n.tr("captureAnnotation.panorama")
+                         : L10n.tr("captureAnnotation.mixedPanorama",String(records.count-panoramaIDs.count)))
+                        .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("captureAnnotation.panorama")
+                }
                 HStack(spacing: 10) { field(.tilt); field(.swing) }
                 if CaptureReading.allCases.contains(where: { draft.applying($0, to: draft.record) == nil }) {
                     Text(L10n.tr("captureAnnotation.invalid")).font(.caption).foregroundStyle(.orange)
@@ -152,6 +160,7 @@ public struct CaptureAnnotationEditor: View {
         do {
             let db = try await openCatalog()
             try Task.checkCancellation()
+            panoramaIDs = try db.panoramaIDs(in:assetIDs)
             records = try db.captureAnnotations(for:assetIDs)
             dirty.removeAll()
             catalog = db
@@ -161,8 +170,11 @@ public struct CaptureAnnotationEditor: View {
         catch { failure = error.localizedDescription }
     }
 
+    private func eligible(_ reading:CaptureReading) -> [CaptureAnnotation] {
+        reading.isShift ? records.filter { !panoramaIDs.contains($0.assetID) } : records
+    }
     private func mixed(_ reading:CaptureReading) -> Bool {
-        let values = records.map { $0[keyPath:reading.field] }
+        let values = eligible(reading).map { $0[keyPath:reading.field] }
         return Set(values).count > 1
     }
 
@@ -172,6 +184,9 @@ public struct CaptureAnnotationEditor: View {
         for reading in CaptureReading.allCases {
             if dirty.contains(reading) {updated.text[reading]=draft?.text[reading]}
             else if mixed(reading) {updated.text[reading]=nil}
+            else if reading.isShift && !panoramaIDs.isEmpty {
+                updated.text[reading]=eligible(reading).first.flatMap { CaptureAnnotationDraft($0,locale:locale).text[reading] }
+            }
         }
         draft=updated
     }
@@ -195,7 +210,10 @@ public struct CaptureAnnotationEditor: View {
         let edited=dirty.intersection(readings).filter {draft.applying($0,to:draft.record) != nil}
         guard !edited.isEmpty else {return}
         persist(records.map { record in
-            edited.reduce(record) { value,reading in draft.applying(reading,to:value) ?? value }
+            edited.reduce(record) { value,reading in
+                if reading.isShift && panoramaIDs.contains(record.assetID) {return value}
+                return draft.applying(reading,to:value) ?? value
+            }
         },finished:Set(edited))
     }
 

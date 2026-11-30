@@ -299,7 +299,7 @@ public final class ImportService: @unchecked Sendable {
                                      focalLength: meta.focalLength,
                                      aperture: meta.aperture,
                                      shutter: meta.shutter,
-                                     orientation: meta.orientation)
+                                     orientation: meta.orientation, isPhotonsPanorama: meta.isPhotonsPanorama)
 
         let initialJSON = asset.developJson
         if let crop = meta.panoramaCrop {

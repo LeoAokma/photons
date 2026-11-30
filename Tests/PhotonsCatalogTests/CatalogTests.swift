@@ -226,7 +226,7 @@ final class CatalogTests: XCTestCase {
         let exif = try catalog.metadata(assetId: assets[0].id)
         try catalog.dbQueue.write { db in
             try db.execute(sql: "DROP TABLE capture_annotations")
-            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v8','v9')")
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v8','v9','v10')")
             try db.execute(sql: "PRAGMA user_version = 7")
         }
         let reopened = try Catalog.open(at: catalog.layout.packageURL)

@@ -47,6 +47,19 @@ public extension Catalog {
         }
     }
 
+    /// Read just the cached identity flag, without loading the potentially large EXIF/XMP blobs.
+    func panoramaIDs(in assetIDs: [String]) throws -> Set<String> {
+        try dbQueue.read { db in
+            var result = Set<String>()
+            for start in stride(from:0,to:assetIDs.count,by:400) {
+                let chunk=Array(assetIDs[start..<min(start+400,assetIDs.count)])
+                let request=AssetMetadata.filter(keys:chunk).filter(Column("is_photons_panorama") == true).select(Column("asset_id"))
+                result.formUnion(try String.fetchAll(db,request))
+            }
+            return result
+        }
+    }
+
     /// Compare in the same transaction as the write so two windows cannot silently overwrite a draft.
     func saveCaptureAnnotation(_ draft: CaptureAnnotation, replacing original: CaptureAnnotation) throws {
         try saveCaptureAnnotations([.init(original:original, value:draft)])
@@ -66,6 +79,11 @@ public extension Catalog {
                 let current = try CaptureAnnotation.fetchOne(db,key:draft.assetID) ?? empty
                 guard current != draft else {continue}
                 guard current == original else {throw CatalogError.fileOperationFailed(L10n.tr("captureAnnotation.conflict"))}
+                if draft.shiftXMM != current.shiftXMM || draft.shiftYMM != current.shiftYMM ||
+                    draft.shiftXSolved != current.shiftXSolved || draft.shiftYSolved != current.shiftYSolved {
+                    let panorama = try Bool.fetchOne(db,sql:"SELECT is_photons_panorama FROM asset_metadata WHERE asset_id=?",arguments:[draft.assetID])
+                    if panorama == true {throw CatalogError.fileOperationFailed(L10n.tr("captureAnnotation.panorama"))}
+                }
                 if draft == empty { _ = try CaptureAnnotation.deleteOne(db,key:draft.assetID) }
                 else { try draft.save(db) }
             }

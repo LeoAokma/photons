@@ -253,6 +253,7 @@ public struct AssetMetadata: CatalogRecord, Equatable, Sendable {
     public var assetId: String
     public var exifJson: String
     public var xmpBlob: String?
+    public var isPhotonsPanorama: Bool
     public var iso: Int?
     public var focalLength: Double?
     public var aperture: Double?
@@ -261,10 +262,11 @@ public struct AssetMetadata: CatalogRecord, Equatable, Sendable {
 
     public init(assetId: String, exifJson: String = "{}", xmpBlob: String? = nil,
                 iso: Int? = nil, focalLength: Double? = nil, aperture: Double? = nil,
-                shutter: String? = nil, orientation: Int? = nil) {
+                shutter: String? = nil, orientation: Int? = nil, isPhotonsPanorama: Bool = false) {
         self.assetId = assetId
         self.exifJson = exifJson
         self.xmpBlob = xmpBlob
+        self.isPhotonsPanorama = isPhotonsPanorama
         self.iso = iso
         self.focalLength = focalLength
         self.aperture = aperture

@@ -31,6 +31,7 @@ public struct PhotoMetadata: Sendable {
     public var exifJSON: String = "{}"
     public var xmpBlob: String?
     public var panoramaCrop: CropRect?
+    public var isPhotonsPanorama = false
     public var hadEmbeddedXMP = false
 }
 
@@ -74,7 +75,10 @@ public enum MetadataReader {
         let exif = (props[kCGImagePropertyExifDictionary as String] as? [String: Any]) ?? [:]
 
         let md = CGImageSourceCopyMetadataAtIndex(source, 0, nil)
-        if let md { meta.panoramaCrop = try? PanoramaManifest.read(from: md)?.initialCrop }
+        let manifest = md.flatMap { try? PanoramaManifest.read(from:$0) }
+        meta.panoramaCrop = manifest?.initialCrop
+        meta.isPhotonsPanorama = manifest?.isComposite == true || PhotonsPanoramaLabel.isMarked(md)
+            || PhotonsPanoramaLabel.includesLabel(exif[kCGImagePropertyExifUserComment as String] as? String)
         if let md, let data = CGImageMetadataCreateXMPData(md, nil) as Data?,
            let text = String(data: data, encoding: .utf8), !text.isEmpty {
             meta.xmpBlob = text
@@ -119,6 +123,18 @@ public enum MetadataReader {
 
         meta.exifJSON = jsonString(from: props) ?? "{}"
         return meta
+    }
+
+    /// Migrate the imported metadata snapshot, including photos whose original drive is offline.
+    static func cachedPhotonsPanorama(xmp: String?, exifJSON: String) -> Bool {
+        if let xmp, let metadata=CGImageMetadataCreateFromXMPData(Data(xmp.utf8) as CFData) {
+            if PhotonsPanoramaLabel.isMarked(metadata) {return true}
+            if let manifest=try? PanoramaManifest.read(from:metadata),manifest.isComposite {return true}
+        }
+        guard exifJSON.contains(PhotonsPanoramaLabel.comment),
+              let props=try? JSONSerialization.jsonObject(with:Data(exifJSON.utf8)) as? [String:Any],
+              let exif=props[kCGImagePropertyExifDictionary as String] as? [String:Any] else {return false}
+        return PhotonsPanoramaLabel.includesLabel(exif[kCGImagePropertyExifUserComment as String] as? String)
     }
 
     // MARK: - XMP access (by path, never by enumeration)

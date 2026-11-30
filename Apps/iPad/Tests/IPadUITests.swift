@@ -2,6 +2,44 @@ import XCTest
 
 final class IPadUITests: XCTestCase {
     @MainActor
+    func testExportedPanoramaLocksOnlyTheTwoShiftFields() throws {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments=["--demo","--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"]="en"
+        app.launch(); XCUIDevice.shared.orientation = .landscapeLeft
+        let first=app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout:60))
+        first.tap()
+        let x=app.textFields["captureAnnotation.shiftX"],y=app.textFields["captureAnnotation.shiftY"]
+        if !x.waitForExistence(timeout:3) {app.buttons["toggle-inspector"].tap()}
+        x.tap();x.typeText("0");y.tap();y.typeText("0")
+        app.textFields["captureAnnotation.tilt"].tap()
+        first.press(forDuration:0.7);app.buttons["photo-Sample-02.tiff"].tap()
+        app.buttons["panorama-tool"].tap();app.buttons["choose-panorama-shift"].tap()
+        let export=app.buttons["panorama-export"]
+        XCTAssertTrue(export.wait(for:\.isEnabled,toEqual:true,timeout:90)); export.tap()
+        app.buttons["confirm-export"].tap()
+        let help=app.buttons["lcc.store.help"]
+        XCTAssertTrue(help.waitForExistence(timeout:15));help.tap()
+        app.buttons["lcc.store.skip"].tap()
+        let panorama=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "photo-Sample-01_pano")).firstMatch
+        XCTAssertTrue(panorama.waitForExistence(timeout:90))
+        if app.buttons["finish-selection"].exists {app.buttons["finish-selection"].tap()}
+        panorama.doubleTap()
+        XCTAssertTrue(app.staticTexts["captureAnnotation.panorama"].waitForExistence(timeout:15))
+        XCTAssertFalse(x.isEnabled);XCTAssertFalse(y.isEnabled)
+        XCTAssertTrue(app.buttons["captureAnnotation.body"].isEnabled)
+        XCTAssertTrue(app.buttons["captureAnnotation.lens"].isEnabled)
+        XCTAssertTrue(app.textFields["captureAnnotation.tilt"].isEnabled)
+        XCTAssertTrue(app.textFields["captureAnnotation.swing"].isEnabled)
+        app.buttons["grid-view"].tap()
+        panorama.press(forDuration:0.7);first.tap()
+        XCTAssertTrue(app.staticTexts["captureAnnotation.panorama"].wait(for:\.label,toEqual:"Camera shifts apply to 1 selected source photos.",timeout:10))
+        XCTAssertTrue(x.isEnabled);XCTAssertEqual(Double(x.value as? String ?? ""),0)
+    }
+
+    @MainActor
     func testGridBatchCaptureReadingsWriteOnlyTheEditedAxis() throws {
         continueAfterFailure=false
         let app=XCUIApplication()
