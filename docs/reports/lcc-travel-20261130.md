@@ -1,15 +1,15 @@
 # LCC 移轴行程约束与 Boston 0604–0607
 
-| 编号 | 可验收行为 | 依赖 |
-| --- | --- | --- |
-| TRAVEL-01 | 原片独立 LCC 与移轴接片解算、渲染、预览、导出读数遵守行程 | build 21 |
-| TRAVEL-02 | 对已有全景进行独立 LCC 时约束旧清单、手动参考和自动解算 | TRAVEL-01 |
-| TRAVEL-03A | 应补充确认，核对同一输入切换机身并补齐 iPad 的自定义机身选择 | TRAVEL-01、02 |
-| TRAVEL-03 | 复核实拍、安装本地 Mac 应用、打开原图库 | TRAVEL-01、02、03A |
+| 编号 | 提交 | 可验收行为 | 依赖 |
+| --- | --- | --- | --- |
+| TRAVEL-01 | `789543a6` | 原片独立 LCC 与移轴接片解算、渲染、预览和导出读数遵守行程 | build 21 |
+| TRAVEL-02 | `705bcdf9` | 对已有全景进行独立 LCC 时约束旧清单、手动参考和自动解算 | TRAVEL-01 |
+| TRAVEL-03A | `ccd0c061` | 核对同一输入切换机身并补齐 iPad 的自定义机身选择 | TRAVEL-01、02 |
+| TRAVEL-03 | 本记录的交付提交，可用 `git log -1 --format=%h --grep="Verify local Studio build 22"` 查询 | 安装本地 Mac 应用、打开原图库并复核标注 | TRAVEL-01、02、03A |
 
 ## 旧版实测
 
-Boston 四张 B0000604.3FR 至 B0000607.3FR 都在用户图库中标注为 Alpa 12 Max 和 APO-Digitar 43XL + iiic，测试时均无水平和竖直移轴标注。使用原片、内置 43XL + iiic、0°、无读数辅助和无配对平场，生产解算器重现下排 −19.0625 和 −19.1000 mm。整张画布 21,315 × 16,174 px，供应校准覆盖率为 98.4161%。现有校准将这套机身的实际下止点估为 −18.35 mm，旧搜索又向外放宽 0.75 mm。水平配准推算出的全跨距比机身标称 36 mm 多约 0.24 mm。
+Boston 四张 B0000604.3FR 至 B0000607.3FR 都在用户图库中标注为 Alpa 12 Max 和 APO-Digitar 43XL + iiic，测试时均无水平和竖直移轴标注。使用原片、内置 43XL + iiic、0°、无读数辅助和无配对平场，生产解算器重现下排 −19.0625 和 −19.1000 mm。整张画布 21,315 × 16,174 px，镜头标定覆盖率为 98.4161%。现有校准将这套机身的实际下止点估为 −18.35 mm，旧搜索又向外放宽 0.75 mm。水平配准推算出的全跨距比机身标称 36 mm 多约 0.24 mm。
 
 ## TRAVEL-01 · 原片和接片的光学校正位置
 
@@ -43,3 +43,9 @@ Boston 四张 B0000604.3FR 至 B0000607.3FR 都在用户图库中标注为 Alpa 
 依赖 TRAVEL-01（`789543a6`）和 TRAVEL-02（`705bcdf9`）。内置机身的四个标称行程在各自预设中定义。解算时使用当前选中机身，并将机身方向转换到画面方向。特定机身标定的止点只用于对应组合。自定义机身的四向值从保存的配置中读取。Mac 的设置 → 机身信息可创建和编辑自定义机身。iPad 单张 LCC 和接片菜单共用同一机身目录，并能保留已存任务内的机身定义。
 
 用同一张 0607、同一份 43XL + IIIc、同一个 Y = −23 mm 手动参考，校正和清单读回 Max −18、XY −23、自定义（下行程 11）−11 mm。另以两帧水平相隔 40.5 mm 做自动解算，Max/STC 超程，XY 成功。`swift test -c release --filter 'testSame607ReferenceChangesWithSelectedBody|testLargeCalibrationDoesNotRelaxActiveBodyTravelLimits|testStrictBoundsForRotatedAndFixedAxes'` 三项通过。iPad `testPanoramaPickerSelectsCameraFromCatalog` 以模拟器临时配置运行，在接片菜单看到了 XY 并实际选中自定义机身，随后移除了验证配置。此项验证机身行程，镜头校准的实际覆盖仍取决于镜头所拍的平场。原片无需改动。回退此项只影响 iPad 机身菜单及对应测试。
+
+## TRAVEL-03 · 本地 Mac 交付
+
+从干净的 `ccd0c061` 构建 Release，`swift build -c release` 成功。应用与工作进程完成签名，`codesign --verify --deep --strict` 通过；逐份比对 7 个随包镜头标定及简体中文和英文本地化文件。已安装并打开 `~/Applications/Photons Studio.app` 0.3.5 (22)，应用内记录源码 `ccd0c06`。启动参数为既有的 `local/Panorama-Demo.photonslibrary`。通过辅助功能确认图库网格出现，并用只读数据库连接核对应用切换前后共 277 张有效照片、276 条拍摄标注的所有列和 schema 10 完全一致。
+
+确认旧进程已正常退出、旧产物目录只含 build 21 的软件后，将其移入 `~/.Trash/studio-035-21-lcc-library`，可从废纸篓恢复。当前 `local/out/studio-035-22-lcc-travel/Mac/Photons Studio.app` 指向已安装的 build 22。此交付仅完成本地安装及 iPad 模拟器验证；未向 TestFlight 上传或向 Git 远端推送。
