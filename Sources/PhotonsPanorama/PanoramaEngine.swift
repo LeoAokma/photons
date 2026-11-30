@@ -100,7 +100,7 @@ public final class PanoramaEngine {
     private func registerFrames(sources: [PanoramaSource], grays: [GrayRaster], coarse: [GrayRaster],
                                 scale: Double, positions: [Int: PanoramaShiftPosition], sensorOverride: SensorSize?,
                                 registrationMode: PanoramaRegistrationMode, cancellation: PanoramaCancellation,
-                                progress: Progress) throws -> ([PanoramaTransform], [Double], Bool) {
+                                verifyConflictingLoop: Bool = false, progress: Progress) throws -> ([PanoramaTransform], [Double], Bool) {
         let first = sources[0]
         struct Edge { let a: Int; let b: Int; let transform: PanoramaTransform; let score: Double; var probes: [CGPoint] = [] }
         var edges: [Edge] = []
@@ -117,7 +117,9 @@ public final class PanoramaEngine {
         for a in 0..<sources.count-1 { for b in a+1..<sources.count {
             try cancellation.check(); progress(L10n.tr("ffa317474694" , String(describing: (a+1)), String(describing: (b+1))))
             let match:TranslationRegistration.Match?
-            if let pa = positions[a], let pb = positions[b], let sensor = sensorOverride ?? first.sensor {
+            if verifyConflictingLoop {
+                match = try TranslationRegistration.verifiedOverlap(coarse[a],coarse[b],distributed:true,cancellation:cancellation)
+            } else if let pa = positions[a], let pb = positions[b], let sensor = sensorOverride ?? first.sensor {
                 let scale = CGSize(width: Double(coarse[a].width) / sensor.width, height: Double(coarse[a].height) / sensor.height)
                 match = try TranslationRegistration.align(coarse[a], coarse[b], expected: pb.difference(from: pa, pixelsPerMM: scale),
                                                           radius: max(scale.width, scale.height) * 1.5, cancellation: cancellation)
@@ -135,7 +137,7 @@ public final class PanoramaEngine {
         }
         let groups = components()
         var disconnected = Set(groups).count > 1
-        if registrationMode == .shift && disconnected {
+        if registrationMode == .shift && disconnected && !verifyConflictingLoop {
             // Only retry pairs bridging disconnected groups. Check every independent bridge
             // so the loop consistency check can corroborate the resulting placement.
             for a in 0..<sources.count-1 { for b in a+1..<sources.count where groups[a] != groups[b] {
@@ -148,7 +150,7 @@ public final class PanoramaEngine {
             disconnected = Set(components()).count > 1
         }
         var projective=false
-        if registrationMode == .perspective || disconnected {
+        if registrationMode == .perspective || (disconnected && !verifyConflictingLoop) {
             for a in 0..<sources.count-1 {for b in a+1..<sources.count where !edges.contains(where:{$0.a==a && $0.b==b}) {
                 try cancellation.check()
                 progress(L10n.tr("panorama.geometry",String(a+1),String(b+1)))
@@ -178,7 +180,12 @@ public final class PanoramaEngine {
             let measurements = edges.map { TranslationRegistration.Edge(a: $0.a, b: $0.b,
                 offset: $0.transform.point(.zero), score: $0.score) }
             guard let origins = TranslationRegistration.consistentOrigins(transforms.map { $0.point(.zero) },
-                edges: measurements, tolerance: 3 / scale) else { throw PanoramaFailure(L10n.tr("8a5142e9f53e")) }
+                edges: measurements, tolerance: 3 / scale) else {
+                guard registrationMode == .shift, !verifyConflictingLoop else { throw PanoramaFailure(L10n.tr("8a5142e9f53e")) }
+                return try registerFrames(sources: sources, grays: grays, coarse: coarse, scale: scale,
+                    positions: positions, sensorOverride: sensorOverride, registrationMode: registrationMode,
+                    cancellation: cancellation, verifyConflictingLoop: true, progress: progress)
+            }
             transforms = origins.map(PanoramaTransform.translation)
         }
         for edge in edges where projective && edge.score>0.8 {

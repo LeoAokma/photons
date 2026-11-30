@@ -17,3 +17,7 @@
 文件范围为 PanoramaStripOverlap、PanoramaSliceRegistration、PanoramaEngine、PanoramaModel、双语资源及 PanoramaAxisBindingTests。回归覆盖横竖向、反序、只有一个区域、区域互相矛盾、九张原片三个独立位置的相对坐标、旧九张原片及空白图。照片位于本机，仓库通过 PHOTONS_NYC_BINDINGS_DIR 选择性运行实拍测试。
 
 本次 Release XCTest 直接执行 PanoramaAxisBindingTests，6 项通过，包含两个实拍序列。此步为算法接口；工作区入口在后续改动接入。
+
+## PANO-1202-01b
+
+六张原片在旧的普通自动拼接中因位移闭环不一致而失败。现在仅在闭环验证失败时重新测量整组，要求分布式特征和重叠区域梯度相关性，重新建立完整连通布局并沿用原闭环容差。两组三张同高的失败有另一原因。四个组内边提供偶数个夹角估计，原来只取中间偏大的那个；现在原拟合不满足横向残差时才尝试两个中位观测的平均角度。模块为 PanoramaEngine、PanoramaSliceRegistration、BoardwalkSixFrameTests，基于原有配准和 PANO-1202-01（`634729f1`）。本次 Release 生产入口重跑六份原片，无读数，标准自动为 24,916 × 12,508，两组同高为 25,015 × 12,489。两者均未启用低信度模式。画布差异反映天空等区域的位移证据并不完全一致。

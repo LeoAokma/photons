@@ -67,7 +67,21 @@ enum PanoramaSliceRegistration {
                 }
             }}
         }
-        let angle = atan(median(slopes))
+        var angle = atan(median(slopes))
+        // Keep an already consistent fit. With an even sample, picking only the upper median
+        // can put a measured run just outside tolerance despite a valid shared roll.
+        if !slopes.isEmpty, slopes.count.isMultiple(of: 2) {
+            let sorted = slopes.sorted(), mid = sorted.count/2
+            let middle = atan((sorted[mid-1]+sorted[mid])/2)
+            func transverseResidual(_ roll: Double) -> Double {
+                internalEdges.map { e in
+                    let columnRun = column[e.a] == column[e.b]
+                    return abs(columnRun ? cos(roll)*e.offset.x + sin(roll)*e.offset.y
+                                         : -sin(roll)*e.offset.x + cos(roll)*e.offset.y)
+                }.max() ?? 0
+            }
+            if transverseResidual(angle) > 3, transverseResidual(middle) < transverseResidual(angle) { angle = middle }
+        }
         if runs.count == 1, runs[0].frames.count == frames.count,
            let origins = fit(frames, edges: internalEdges, columns: column, rows: row, angle: angle),
            !internalEdges.isEmpty {
