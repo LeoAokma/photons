@@ -4,7 +4,8 @@
 | --- | --- | --- |
 | TRAVEL-01 | 原片独立 LCC 与移轴接片解算、渲染、预览、导出读数遵守行程 | build 21 |
 | TRAVEL-02 | 对已有全景进行独立 LCC 时约束旧清单、手动参考和自动解算 | TRAVEL-01 |
-| TRAVEL-03 | 复核实拍、安装本地 Mac 应用、打开原图库 | TRAVEL-01、02 |
+| TRAVEL-03A | 应补充确认，核对同一输入切换机身并补齐 iPad 的自定义机身选择 | TRAVEL-01、02 |
+| TRAVEL-03 | 复核实拍、安装本地 Mac 应用、打开原图库 | TRAVEL-01、02、03A |
 
 ## 旧版实测
 
@@ -36,3 +37,9 @@ Boston 四张 B0000604.3FR 至 B0000607.3FR 都在用户图库中标注为 Alpa 
 本次 macOS Release 验证覆盖 54 个不同测试。主命令为 `swift test -c release --filter 'LCCPostProcessTests|LCCSensorFormatTests|LCCTravelTests|LCCCrossBodyTests|LCCProfileTests|PanoramaManualLCCTests|LCCPositionReferenceTests|testRecordedProfileWaitsForCatalogWithoutOverridingManualChoice'`，32 项通过，3 项需要额外输入。再以 0604 历史 DNG 和提交 `a7af2588^` 中的两份旧标定运行几何及升级用例，2 项通过。最初把 build 21 的全部 7 份标定交给专为早期 f/11 双镜头编写的升级测试时预期不匹配，使用其对应历史输入复核通过。另行执行 `LCCQualityTests|LCCCorrectionTests|CameraBodyProfileTests|PanoramaBodyTests`，20 项通过。唯一未执行的是生成新镜头标定资源的可选任务。iPad 模拟器的独立手动预览、LCC 裁切、物理拖动 3 项通过。
 
 外部数据包括 0604–0607 原片、曾导出的 0604 未校正全景 DNG、0641 与 0644 开头的两张全景 DNG、0659 HDR HEIC 和 Holyoke 原片。旧 0604 DNG 中的 −19.1 mm 参考输入落在 −18.0 mm；自动求解四个位置都在行程内。旧文件画布为 21,316 × 16,174 px，校正前后的画布、帧框和逐像素混合权重一致。全景按已保存的渲染 RGB 分布校正。此项回退依赖 TRAVEL-01 的兼容字段与渲染约束，未移植外部提交。
+
+## TRAVEL-03A · 机身类型和自定义行程
+
+依赖 TRAVEL-01（`789543a6`）和 TRAVEL-02（`705bcdf9`）。内置机身的四个标称行程在各自预设中定义。解算时使用当前选中机身，并将机身方向转换到画面方向。特定机身标定的止点只用于对应组合。自定义机身的四向值从保存的配置中读取。Mac 的设置 → 机身信息可创建和编辑自定义机身。iPad 单张 LCC 和接片菜单共用同一机身目录，并能保留已存任务内的机身定义。
+
+用同一张 0607、同一份 43XL + IIIc、同一个 Y = −23 mm 手动参考，校正和清单读回 Max −18、XY −23、自定义（下行程 11）−11 mm。另以两帧水平相隔 40.5 mm 做自动解算，Max/STC 超程，XY 成功。`swift test -c release --filter 'testSame607ReferenceChangesWithSelectedBody|testLargeCalibrationDoesNotRelaxActiveBodyTravelLimits|testStrictBoundsForRotatedAndFixedAxes'` 三项通过。iPad `testPanoramaPickerSelectsCameraFromCatalog` 以模拟器临时配置运行，在接片菜单看到了 XY 并实际选中自定义机身，随后移除了验证配置。此项验证机身行程，镜头校准的实际覆盖仍取决于镜头所拍的平场。原片无需改动。回退此项只影响 iPad 机身菜单及对应测试。

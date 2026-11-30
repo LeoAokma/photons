@@ -41,6 +41,26 @@ final class LCCTravelTests: XCTestCase {
         XCTAssertEqual(corrected.origins,plan.origins)
         XCTAssertEqual(corrected.outputSize,plan.size)
     }
+    func testSame607ReferenceChangesWithSelectedBody() throws {
+        guard let folder=ProcessInfo.processInfo.environment["PHOTONS_BOSTON_DIR"] else {throw XCTSkip("External Boston 3FR")}
+        let source=try PanoramaSource(url:URL(fileURLWithPath:folder).appendingPathComponent("B0000607.3FR"))
+        let url=URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("Sources/PhotonsPanorama/Profiles/43xl-iiic-cfv100c.photonslcc")
+        let profile=try LCCProfileCodec.decode(Data(contentsOf:url))
+        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        let bodies=CameraBodyStore(directory:temp)
+        try bodies.save(.custom(CameraBodyProfile(name:"Travel fixture",travel:.init(left:12,right:16,up:7,down:11))))
+        let custom=try XCTUnwrap(bodies.catalog().custom.first)
+        let examples:[(PanoramaCameraBody,Double)]=[(.alpa12Max,-18),(.alpa12XY,-23),(custom,-11)]
+        for (body,expected) in examples {
+            let result=try LCCCorrectionEngine.single(scene:source,profile:profile,position:CGPoint(x:0,y:-23),refine:false,body:body)
+            XCTAssertEqual(result.position,CGPoint(x:0,y:expected))
+            XCTAssertEqual(result.plan.lccState?.cameraBody,body)
+            XCTAssertEqual(PanoramaManifest(plan:result.plan).frames.first?.shiftMM,result.position)
+            print("0607 reference −23 mm",body.name,result.position.y)
+        }
+    }
+
     func testSingleSourceRecordedAndRefinedOutsideSeedStayInsideTheStops() throws {
         guard let folder=ProcessInfo.processInfo.environment["PHOTONS_BOSTON_DIR"] else {throw XCTSkip("External Boston 3FR")}
         let source=try PanoramaSource(url:URL(fileURLWithPath:folder).appendingPathComponent("B0000607.3FR"))

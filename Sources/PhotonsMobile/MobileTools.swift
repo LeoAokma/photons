@@ -7,6 +7,20 @@ import PhotonsExport
 import PhotonsPanorama
 import PhotonsWorkspaceUI
 
+struct MobileCameraBodyPicker: View {
+    @Binding var selection: PanoramaCameraBody
+    @State private var bodies=PanoramaCameraBody.allCases
+
+    var body: some View {
+        Picker(L10n.tr("ee38b80c37d9"),selection:$selection) {
+            ForEach(bodies) { Text($0.name).tag($0) }
+            if !bodies.contains(selection) { Text(selection.name).tag(selection) }
+        }
+        .accessibilityIdentifier("cameraBody.picker")
+        .onAppear { bodies=CameraBodyStore().catalog().bodies }
+    }
+}
+
 struct MobileLCCSheet: View {
     @Environment(\.locale) private var interfaceLocale
     @ObservedObject var model: MobileWorkspaceModel
@@ -25,7 +39,6 @@ struct MobileLCCSheet: View {
     @State private var position = CGPoint.zero
     @State private var refine = false
     @State private var reference = -1
-    @State private var bodies = PanoramaCameraBody.allCases
     @State private var bodyType = PanoramaCameraBody.alpa12Max
     @State private var orientation = PanoramaBodyOrientation.degrees0
     @State private var cropToLCC = false
@@ -114,7 +127,7 @@ struct MobileLCCSheet: View {
                         Text(L10n.tr("ipad.416c3478ef2c")).tag(UUID?.none)
                         ForEach(model.profiles) { Text($0.name).tag(Optional($0.id)) }
                     }
-                    Picker(L10n.tr("ee38b80c37d9"), selection: $bodyType) { ForEach(bodies.contains(bodyType) ? bodies : bodies + [bodyType]) { Text($0.name).tag($0) } }
+                    MobileCameraBodyPicker(selection:$bodyType)
                     PanoramaBodyOrientationPicker(cameraBody: bodyType, selection: $orientation)
                     if panorama != nil {
                         Toggle(L10n.tr("ipad.2c1f86e2653a"), isOn: $cropToLCC).toggleStyle(MobileCheckboxStyle()).accessibilityIdentifier("lcc-crop-coverage")
@@ -186,7 +199,6 @@ struct MobileLCCSheet: View {
             }
         }.navigationTitle(L10n.tr("ipad.40c527f3f714"))
             .onAppear {
-                bodies=CameraBodyStore().catalog().bodies
                 profileID=panorama?.lccState?.profileID ?? model.profiles.first?.id
                 cropToLCC=panorama?.lccState?.cropRect != nil
                 if let panorama {
@@ -210,7 +222,7 @@ struct MobileLCCSheet: View {
                     let record=try library.annotation(photo.url)
                     libraryReading=record?.shiftReading
                     if let id=record?.lensID.flatMap(UUID.init(uuidString:)),model.profiles.contains(where:{$0.id==id}) {profileID=id}
-                    if let body=bodies.first(where:{$0.id==record?.bodyID}) {bodyType=body}
+                    if let body=CameraBodyStore().catalog().bodies.first(where:{$0.id==record?.bodyID}) {bodyType=body}
                     if let p=libraryReading?.point {position=p;manual=true;refine=false}
                 } catch is CancellationError {} catch {failure=error.localizedDescription}
             }

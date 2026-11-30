@@ -190,6 +190,29 @@ final class IPadUITests: XCTestCase {
         app.buttons["guide-close"].tap()
     }
     @MainActor
+    func testPanoramaPickerSelectsCameraFromCatalog() throws {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments=["--demo","--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"]="en"
+        app.launch();XCUIDevice.shared.orientation = .landscapeLeft
+        let first=app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout:60))
+        first.press(forDuration:0.7);app.buttons["photo-Sample-02.tiff"].tap()
+        app.buttons["panorama-tool"].tap();app.buttons["choose-panorama-shift"].tap()
+        XCTAssertTrue(app.buttons["panorama-export"].wait(for:\.isEnabled,toEqual:true,timeout:90))
+        let picker=app.buttons["cameraBody.picker"]
+        XCTAssertTrue(picker.wait(for:\.isEnabled,toEqual:true,timeout:10))
+        picker.tap()
+        XCTAssertTrue(app.buttons["Alpa 12 XY"].waitForExistence(timeout:10))
+        let target=ProcessInfo.processInfo.environment["PHOTONS_TEST_CAMERA_NAME"] ?? "Alpa 12 XY"
+        let item=app.buttons[target]
+        XCTAssertTrue(item.waitForExistence(timeout:10));item.tap()
+        XCTAssertTrue(picker.label.contains(target) || picker.value as? String == target)
+        print("Selected panorama camera",target)
+    }
+
+    @MainActor
     func testBindPhotosInlineInThePanoramaWorkspace() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
