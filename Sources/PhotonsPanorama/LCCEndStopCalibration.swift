@@ -30,30 +30,6 @@ public enum LCCEndStopCalibration: String, Codable {
         }
         return orientation.rotate(p)
     }
-
-    /// At full throw, the registered extremes constrain the origin on that axis. Do not
-    /// let the scene-color fit use the general ±0.75 mm search margin to shift it past a stop.
-    static func originBounds(centers: [CGPoint], body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
-                             calibration: Self?) -> CGRect? {
-        guard let calibration, body == .alpa12Max else {
-            return body.travel(at: orientation).opticalOriginBounds(centers: centers)
-        }
-        let travel = calibration.travel.rotated(orientation)
-        guard let bounds = travel.opticalOriginBounds(centers: centers) else { return nil }
-        func interval(_ values: [CGFloat], negative: Double, positive: Double, fallback: ClosedRange<CGFloat>) -> ClosedRange<CGFloat> {
-            guard let minValue = values.min(), let maxValue = values.max() else { return fallback }
-            let low = maxValue - positive, high = minValue + negative
-            // The zero-referenced and independently registered full spans differ by up to
-            // 0.14 mm in the calibration scenes. Keep partial-travel axes unconstrained.
-            guard abs(high - low) <= 0.25 else { return fallback }
-            if low <= high { return low...high }
-            let midpoint = (low + high) / 2
-            return midpoint...midpoint
-        }
-        let x = interval(centers.map(\.x), negative: travel.left, positive: travel.right, fallback: bounds.minX...bounds.maxX)
-        let y = interval(centers.map(\.y), negative: travel.down, positive: travel.up, fallback: bounds.minY...bounds.maxY)
-        return CGRect(x: x.lowerBound, y: y.lowerBound, width: x.upperBound - x.lowerBound, height: y.upperBound - y.lowerBound)
-    }
 }
 
 extension LCCLensProfile {

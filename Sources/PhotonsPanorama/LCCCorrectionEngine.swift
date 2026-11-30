@@ -50,7 +50,7 @@ public enum LCCCorrectionEngine {
     /// fields, never misinterpret a CFA map as an RGB map. Recorded blend weights handle mixed
     /// orientations; normalized canvas/crop coordinates survive output resizing.
     public static func postProcess(scene:PanoramaSource,manifest original:PanoramaManifest,profile:LCCLensProfile,
-                                   offset:CGPoint? = nil,cameraBody:PanoramaCameraBody = .alpa12Max,cancellation:PanoramaCancellation = .init(),
+                                   offset:CGPoint? = nil,cameraBody:PanoramaCameraBody? = nil,cancellation:PanoramaCancellation = .init(),
                                    progress:PanoramaEngine.Progress = {_ in}) throws->(plan:PanoramaPlan,manifest:PanoramaManifest) {
         try original.validate()
         guard original.registrationMode != .perspective else { throw PanoramaFailure(PanoramaRegistrationMode.perspectiveLCCNotice) }
@@ -66,35 +66,37 @@ public enum LCCCorrectionEngine {
         var plan=try engine.singlePhoto(scene,cancellation:cancellation)
         let w=512,h=max(2,Int(512*scene.size.height/scene.size.width))
         guard h<=2048 else {throw PanoramaFailure(L10n.tr("759292c5a6ab"))}
-        let chosenOffset=try offset ?? resolvePostProcessPosition(scene:scene,manifest:original,profile:profile,
+        let candidate=try offset ?? resolvePostProcessPosition(scene:scene,manifest:original,profile:profile,
             cameraBody:cameraBody,cancellation:cancellation,progress:progress).offsetMM
-        guard chosenOffset.x.isFinite,chosenOffset.y.isFinite else {throw PanoramaFailure(L10n.tr("9d273dbe67b9"))}
-        let calibrations=try original.frames.map {frame -> LCCOrientedField in
-            try postProcessField(frame:frame,profile:rendered,fields:fields,body:original.cameraBody ?? cameraBody,orientation:original.bodyOrientation)
+        let body=cameraBody ?? original.cameraBody ?? .alpa12Max
+        let manifest=try postProcessManifest(original,profile:profile,offset:candidate,cameraBody:body)
+        let chosenOffset=manifest.profileOffsetMM!
+        let calibrations=try manifest.frames.map {frame -> LCCOrientedField in
+            try postProcessField(frame:frame,profile:rendered,fields:fields,body:body,orientation:manifest.bodyOrientation)
         }
         var values=[Float](repeating:1,count:w*h*4),uncovered=0,contributingPixels=0
         for y in 0..<h {
             try cancellation.check();if y%32==0 {progress(L10n.tr("f8cd32a1d0e0" , String(describing: (y)), String(describing: (h))))}
             for x in 0..<w {
-                let point=original.canvasPoint(u:(Double(x)+0.5)/Double(w),v:(Double(y)+0.5)/Double(h))
+                let point=manifest.canvasPoint(u:(Double(x)+0.5)/Double(w),v:(Double(y)+0.5)/Double(h))
                 guard point.x.isFinite,point.y.isFinite,(0...1).contains(point.x),(0...1).contains(point.y) else {continue}
-                let mx=min(original.maskWidth-1,max(0,Int(point.x*Double(original.maskWidth))))
-                let my=min(original.maskHeight-1,max(0,Int(point.y*Double(original.maskHeight))))
+                let mx=min(manifest.maskWidth-1,max(0,Int(point.x*Double(manifest.maskWidth))))
+                let my=min(manifest.maskHeight-1,max(0,Int(point.y*Double(manifest.maskHeight))))
                 var response=SIMD3<Double>.zero,total=0.0,sourceWeight=0.0,missing=false
-                for (i,frame) in original.frames.enumerated() {
-                    let weight=Double(original.weights[i][my*original.maskWidth+mx])/255
+                for (i,frame) in manifest.frames.enumerated() {
+                    let weight=Double(manifest.weights[i][my*manifest.maskWidth+mx])/255
                     guard weight>0.001 else {continue}
                     sourceWeight += weight
                     guard let sensor=frame.footprint else {throw PanoramaFailure(L10n.tr("e184fba3ced0"))}
                     let rect=frame.sensorRect ?? frame.rect
                     let local=frame.imageToCanvas?.inverse?.point(point) ?? CGPoint(x:(point.x-rect.minX)/rect.width,y:(point.y-rect.minY)/rect.height)
                     let unwarped=CGPoint(x:rect.minX+local.x*rect.width,y:rect.minY+local.y*rect.height)
-                    let physical:CGPoint
-                    physical=CGPoint(x:(unwarped.x-0.5)*sensor.width/rect.width-chosenOffset.x,
-                                     y:(0.5-unwarped.y)*sensor.height/rect.height-chosenOffset.y)
+                    let delta=frame.centerAdjustmentMM ?? .zero
+                    let physical=CGPoint(x:(unwarped.x-0.5)*sensor.width/rect.width+delta.x-chosenOffset.x,
+                                     y:(0.5-unwarped.y)*sensor.height/rect.height+delta.y-chosenOffset.y)
                     if let g=calibrations[i].gain(at:physical) {
-                        let exposureWeight=weight*(original.exposureGains?[i] ?? 1)
-                        let photometry=original.photometricFields?[i].gain(at:local) ?? SIMD3(repeating:1)
+                        let exposureWeight=weight*(manifest.exposureGains?[i] ?? 1)
+                        let photometry=manifest.photometricFields?[i].gain(at:local) ?? SIMD3(repeating:1)
                         // A blended pixel contains weighted *responses*, not weighted correction
                         // gains: C = S Σ(w e p / g). Remove shading and baked-in RGB photometry
                         // while retaining the recorded exposure: C' = S Σ(w e).
@@ -115,20 +117,27 @@ public enum LCCCorrectionEngine {
         guard contributingPixels>0,Double(uncovered)<Double(contributingPixels)*0.01 else {throw PanoramaFailure(L10n.tr("511abfcff05c"))}
         let image=CIImage(bitmapData:values.withUnsafeBytes {Data($0)},bytesPerRow:w*16,size:CGSize(width:w,height:h),format:.RGBAf,colorSpace:PanoramaEngine.linearSpace)
             .transformed(by:CGAffineTransform(scaleX:scene.size.width/Double(w),y:scene.size.height/Double(h)))
-        let sensor=original.frames.first!.sensor!
+        let sensor=manifest.frames.first!.sensor!
         plan.lccState=PanoramaLCCState(profileID:profile.id,profileName:profile.name,offsetMM:chosenOffset,
-            gainImages:[image],usesFixedDecode:[true],complete:true,coveredFraction:1,suggestedCropRect:nil,cropRect:nil,footprintRects:[],sensor:sensor,
-            exposureEV:0,protectHighlights:false)
+            gainImages:[image],usesFixedDecode:[true],complete:uncovered==0,coveredFraction:1-Double(uncovered)/Double(contributingPixels),
+            suggestedCropRect:nil,cropRect:nil,footprintRects:[],sensor:sensor,
+            exposureEV:0,protectHighlights:false,cameraBody:body,bodyOrientation:manifest.bodyOrientation)
         plan.previewImages=[engine.applyGain(plan.previewImages[0],gain:image,scale:plan.previewScale)]
         engine.renderPreview(&plan)
-        return (plan, postProcessManifest(original,profile:profile,offset:chosenOffset,cameraBody:cameraBody))
+        return (plan,manifest)
     }
 
     public static func postProcessManifest(_ original: PanoramaManifest, profile: LCCLensProfile,
-                                           offset: CGPoint, cameraBody: PanoramaCameraBody) -> PanoramaManifest {
-        var manifest=original;manifest.profileID=profile.id;manifest.profileName=profile.name
-        manifest.cameraBody=original.cameraBody ?? cameraBody
-        manifest.profileOffsetMM=offset;manifest.correctionApplied=true;manifest.correctionMethod="rendered-rgb-post-correction"
+                                           offset: CGPoint, cameraBody: PanoramaCameraBody) throws -> PanoramaManifest {
+        guard offset.x.isFinite,offset.y.isFinite else {throw PanoramaFailure(L10n.tr("9d273dbe67b9"))}
+        var (manifest,travel)=try postPlacement(original,profile:profile,body:cameraBody)
+        let applied=travel.constrained(offset)
+        manifest.profileID=profile.id;manifest.profileName=profile.name
+        manifest.profileOffsetMM=applied;manifest.correctionApplied=true;manifest.correctionMethod="rendered-rgb-post-correction"
+        for i in manifest.frames.indices {
+            let shift=manifest.position(of:i,offset:applied)
+            manifest.frames[i].shiftMM=shift
+        }
         return manifest
     }
 }

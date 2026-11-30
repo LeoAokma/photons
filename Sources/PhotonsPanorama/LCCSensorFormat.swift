@@ -49,6 +49,7 @@ public struct LCCSensorFormat: Equatable, Sendable {
                          body: PanoramaCameraBody, orientation: PanoramaBodyOrientation) -> PanoramaManifest? {
         if let embedded {
             var copy=applying(to:embedded)
+            copy.cameraBody=body;copy.bodyOrientation=orientation
             if nativePanorama {
                 for i in copy.frames.indices where embedded.frames[i].sensor == nil {
                     let rect=copy.frames[i].sensorRect ?? copy.frames[i].rect

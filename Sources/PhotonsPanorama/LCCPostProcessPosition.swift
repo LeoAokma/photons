@@ -68,21 +68,42 @@ public extension LCCCorrectionEngine {
         }
         return LCCOrientedField(field:field,bodyOrientation:placement.bodyOrientation)
     }
+    /// Reconcile only millimetre positions; saved canvas transforms and blend masks still describe the pixels.
+    internal static func postPlacement(_ original: PanoramaManifest, profile: LCCLensProfile,
+                                       body: PanoramaCameraBody) throws -> (PanoramaManifest,LCCTravelConstraint) {
+        let centers = original.frames.indices.compactMap { original.relativePosition(of:$0) }
+        let margins = try original.frames.map { frame -> CGSize in
+            guard let back=frame.sensor, back.width>0, back.height>0 else { throw PanoramaFailure(L10n.tr("lcc.position.geometry")) }
+            guard let footprint=frame.nativeFootprintMM else { return .zero }
+            return CGSize(width:max(0,(footprint.width-back.width)/2),height:max(0,(footprint.height-back.height)/2))
+        }
+        let travel=try LCCTravelConstraint(centers:centers,body:body,orientation:original.bodyOrientation,
+                                          calibration:profile.endStopCalibration,extraHalfSpans:margins)
+        var manifest=original
+        for i in manifest.frames.indices where travel.centerAdjustments[i] != .zero {
+            let previous=manifest.frames[i].centerAdjustmentMM ?? .zero, delta=travel.centerAdjustments[i]
+            manifest.frames[i].centerAdjustmentMM=CGPoint(x:previous.x+delta.x,y:previous.y+delta.y)
+        }
+        manifest.cameraBody=body
+        return (manifest,travel)
+    }
     /// Resolve optical position independently of whether LCC was applied before export. Reuse
     /// recorded positions first; otherwise sample the rendered panorama through its saved source
     /// geometry and use the same profile/scene search as the stitching workspace. Original RAWs
     /// are not required, and rendered RGB samples are never compared to camera-CFA calibrations.
-    static func resolvePostProcessPosition(scene:PanoramaSource,manifest:PanoramaManifest,profile:LCCLensProfile,
-                                          cameraBody:PanoramaCameraBody = .alpa12Max, pictureReading: PanoramaShiftPosition? = nil,
+    static func resolvePostProcessPosition(scene:PanoramaSource,manifest original:PanoramaManifest,profile:LCCLensProfile,
+                                          cameraBody:PanoramaCameraBody? = nil, pictureReading: PanoramaShiftPosition? = nil,
                                           cancellation:PanoramaCancellation = .init(),
                                           progress:PanoramaEngine.Progress = {_ in}) throws -> LCCPositionSolution {
-        try manifest.validate()
-        guard manifest.registrationMode != .perspective else { throw PanoramaFailure(PanoramaRegistrationMode.perspectiveLCCNotice) }
-        guard manifest.geometryUnrecoverable != true else {throw PanoramaFailure(L10n.tr("fc7ac1c0b0ab"))}
+        try original.validate()
+        guard original.registrationMode != .perspective else { throw PanoramaFailure(PanoramaRegistrationMode.perspectiveLCCNotice) }
+        guard original.geometryUnrecoverable != true else {throw PanoramaFailure(L10n.tr("fc7ac1c0b0ab"))}
+        let body=cameraBody ?? original.cameraBody ?? .alpa12Max
+        let (manifest,travel)=try postPlacement(original,profile:profile,body:body)
         let center = manifest.pictureCenter() ?? .zero
         func withReading(_ offset: CGPoint) -> CGPoint {
-            CGPoint(x: pictureReading?.x.map { center.x - $0 } ?? offset.x,
-                    y: pictureReading?.y.map { center.y - $0 } ?? offset.y)
+            travel.constrained(CGPoint(x: pictureReading?.x.map { center.x - $0 } ?? offset.x,
+                    y: pictureReading?.y.map { center.y - $0 } ?? offset.y))
         }
         if pictureReading?.point != nil {
             return .init(offsetMM:withReading(.zero),explanation:L10n.tr("lcc.position.recorded"),flatCount:0)
@@ -90,9 +111,9 @@ public extension LCCCorrectionEngine {
         if let offset=manifest.profileOffsetMM,offset.x.isFinite,offset.y.isFinite {
             return .init(offsetMM:withReading(offset),explanation:L10n.tr("lcc.position.recorded"),flatCount:0)
         }
-        let recorded=manifest.frames.indices.compactMap {i -> CGPoint? in
-            guard let shift=manifest.frames[i].shiftMM,shift.x.isFinite,shift.y.isFinite else {return nil}
-            return manifest.offset(reference:i,position:shift)
+        let recorded=original.frames.indices.compactMap {i -> CGPoint? in
+            guard let shift=original.frames[i].shiftMM,shift.x.isFinite,shift.y.isFinite else {return nil}
+            return original.offset(reference:i,position:shift)
         }
         if let first=recorded.first {
             guard recorded.allSatisfy({hypot($0.x-first.x,$0.y-first.y)<0.1}) else {throw PanoramaFailure(L10n.tr("lcc.position.inconsistent"))}
@@ -104,13 +125,8 @@ public extension LCCCorrectionEngine {
             guard let grid=capture.renderGrid else {throw PanoramaFailure(L10n.tr("630c0e121a40"))}
             copy.grid=grid;return copy
         }
-        let fields=try fields(rendered,cancellation:cancellation),body=manifest.cameraBody ?? cameraBody
+        let fields=try fields(rendered,cancellation:cancellation)
         let centers=manifest.frames.indices.compactMap {manifest.relativePosition(of:$0)}
-        guard centers.count==manifest.frames.count,
-              let bounds=LCCEndStopCalibration.originBounds(centers:centers,body:body,orientation:manifest.bodyOrientation,
-                  calibration:profile.endStopCalibration) else {
-            throw PanoramaFailure(L10n.tr("lcc.position.geometry"))
-        }
         let engine=PanoramaEngine(),plan=try engine.singlePhoto(scene,cancellation:cancellation)
         let image=plan.previewImages[0],scale=512/max(scene.size.width,scene.size.height)
         let raster=PanoramaRaster(image:image,context:engine.context,width:max(2,Int(scene.size.width*scale)),height:max(2,Int(scene.size.height*scale)))
@@ -161,8 +177,8 @@ public extension LCCCorrectionEngine {
         }
         guard !coverage.isEmpty else {throw PanoramaFailure(L10n.tr("lcc.position.geometry"))}
         progress(L10n.tr("2fdf398a243c"))
-        let xr = LCCPositionSolver.guidedRange(bounds.minX...bounds.maxX, origins: pictureReading?.x.map { [center.x - $0] } ?? [])
-        let yr = LCCPositionSolver.guidedRange(bounds.minY...bounds.maxY, origins: pictureReading?.y.map { [center.y - $0] } ?? [])
+        let xr = LCCPositionSolver.guidedRange(travel.horizontal, origins: pictureReading?.x.map { [center.x - $0] } ?? [])
+        let yr = LCCPositionSolver.guidedRange(travel.vertical, origins: pictureReading?.y.map { [center.y - $0] } ?? [])
         let result=try LCCPositionSolver.search(observations:observations,xRange:xr,yRange:yr,flat:false,cancellation:cancellation) {offset in
             var missing=0
             for sample in coverage where !calibrations[sample.frame].region.contains(CGPoint(x:sample.point.x-offset.x,y:sample.point.y-offset.y)) {
@@ -171,6 +187,6 @@ public extension LCCCorrectionEngine {
             }
             return true
         }
-        return .init(offsetMM:result.point,explanation:L10n.tr("lcc.position.estimated"),flatCount:0,residual:result.error,requiresManualSeed:false)
+        return .init(offsetMM:travel.constrained(result.point),explanation:L10n.tr("lcc.position.estimated"),flatCount:0,residual:result.error,requiresManualSeed:false)
     }
 }

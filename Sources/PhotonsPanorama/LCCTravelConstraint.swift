@@ -11,24 +11,31 @@ struct LCCTravelConstraint {
     let centerAdjustments: [CGPoint]
 
     init(centers: [CGPoint], body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
-         calibration: LCCEndStopCalibration?) throws {
+         calibration: LCCEndStopCalibration?, extraHalfSpans: [CGSize]? = nil) throws {
         let bodyTravel = body.travel(at: orientation)
         let measured = body == .alpa12Max ? calibration?.travel.rotated(orientation) : nil
-        func axis(_ values: [Double], negative: Double, positive: Double) -> (ClosedRange<Double>, [Double])? {
-            guard values.allSatisfy(\.isFinite), let minimum = values.min(), let maximum = values.max() else { return nil }
-            let low = maximum - positive, high = minimum + negative
+        let margins = extraHalfSpans ?? Array(repeating:.zero,count:centers.count)
+        func axis(_ values: [Double], margins: [Double], negative: Double, positive: Double) -> (ClosedRange<Double>, [Double])? {
+            guard !values.isEmpty, values.count == margins.count, values.allSatisfy(\.isFinite),
+                  margins.allSatisfy({ $0.isFinite && $0 >= 0 && 2*$0 <= negative+positive }) else { return nil }
+            // A flattened native-pixel image may already span several sensor positions.
+            // Reserve its excess width on either side of its center.
+            let intervals = zip(values,margins).map { value, margin in
+                (value - (positive-margin))...(value + (negative-margin))
+            }
+            let low = intervals.map(\.lowerBound).max()!, high = intervals.map(\.upperBound).min()!
             if low <= high { return (low...high, Array(repeating: 0, count: values.count)) }
             // Preserve the previous registration uncertainty of 0.75 mm per extreme.
             // It is an allowance for noisy measurements, never extra camera travel.
             guard low - high <= 1.5 else { return nil }
             let origin = (low + high) / 2
-            return (origin...origin, values.map { value in
-                min(positive, max(-negative, value - origin)) - (value - origin)
+            return (origin...origin, intervals.map { interval in
+                origin - min(interval.upperBound,max(interval.lowerBound,origin))
             })
         }
-        guard let (x, dx) = axis(centers.map { Double($0.x) }, negative: min(bodyTravel.left, measured?.left ?? bodyTravel.left),
+        guard let (x, dx) = axis(centers.map { Double($0.x) }, margins:margins.map { Double($0.width) }, negative: min(bodyTravel.left, measured?.left ?? bodyTravel.left),
                                  positive: min(bodyTravel.right, measured?.right ?? bodyTravel.right)),
-              let (y, dy) = axis(centers.map { Double($0.y) }, negative: min(bodyTravel.down, measured?.down ?? bodyTravel.down),
+              let (y, dy) = axis(centers.map { Double($0.y) }, margins:margins.map { Double($0.height) }, negative: min(bodyTravel.down, measured?.down ?? bodyTravel.down),
                                  positive: min(bodyTravel.up, measured?.up ?? bodyTravel.up)) else {
             throw PanoramaFailure(L10n.tr("cd505be730c2",body.name,String(orientation.rawValue)))
         }

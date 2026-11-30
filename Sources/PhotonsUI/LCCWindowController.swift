@@ -180,7 +180,7 @@ final class LCCWindowModel: ObservableObject {
                         let result=try LCCCorrectionEngine.postProcess(scene:source,manifest:manifest,profile:profile,
                             offset:offset,cameraBody:body,cancellation:token,progress:progress)
                         plan=result.plan;provenance=result.manifest
-                        solvedOffset=offset
+                        solvedOffset=result.manifest.profileOffsetMM
                     } else {
                         let result=try LCCCorrectionEngine.single(scene:source,profile:profile,position:suppliedPosition ? position:nil,refine:refine,physicalPosition:pictureCenter,reading:suppliedPosition ? nil:reading,body:body,orientation:orientation,cancellation:token,progress:progress)
                         plan=result.plan;provenance=PanoramaManifest(plan:plan)
@@ -240,16 +240,18 @@ final class LCCWindowModel: ObservableObject {
                     let editor=LCCAlignmentModel(plan:self.profilePreview ?? base,sensor:sensor,offset:offset,
                         explanation:nil,geometry:manifest,renderPreview:render) { [weak self] result in
                         guard let self,let point=result.lccState?.offsetMM else { return }
+                        do {
+                            self.correctedManifest=try manifest.map { try LCCCorrectionEngine.postProcessManifest($0,profile:profile,offset:point,cameraBody:body) } ?? PanoramaManifest(plan:result)
+                        } catch { self.error=error.localizedDescription;return }
                         self.profilePreview=result;self.showingOriginal=false
-                        self.correctedManifest=manifest.map { LCCCorrectionEngine.postProcessManifest($0,profile:profile,offset:point,cameraBody:body) } ?? PanoramaManifest(plan:result)
                         self.resolvedOffset=point;self.positionConfirmed=true;self.refine=false
                         self.updateReferencePosition();self.positionExplanation=L10n.tr("lcc.position.manual")
                         self.status=L10n.tr("f31f21c22b68")
                     }
                     editor.beforeApply = { [weak self,weak editor] result,accept in
                         guard let self,let window=editor?.window,let point=result.lccState?.offsetMM else {accept();return}
-                        let solved=manifest.map { LCCCorrectionEngine.postProcessManifest($0,profile:profile,offset:point,cameraBody:body) } ?? PanoramaManifest(plan:result)
                         do {
+                            let solved=try manifest.map { try LCCCorrectionEngine.postProcessManifest($0,profile:profile,offset:point,cameraBody:body) } ?? PanoramaManifest(plan:result)
                             let proposal=try self.writeback(result,manifest:solved)
                             presentCaptureWriteback(proposal,in:window) {
                                 self.reviewedPositions=CapturePositionWriteback.positions(plan:result,manifest:solved,standalone:true);self.reviewedSource=result.sources.first?.url;accept()
@@ -280,7 +282,7 @@ final class LCCWindowModel: ObservableObject {
     }
     var placementManifest:PanoramaManifest? {
         if needsNativeGeometry {return nil}
-        if let manifest=sceneGeometry { return manifest }
+        if let manifest=correctedManifest ?? sceneGeometry { return manifest }
         return uncorrectedPreview.map { sensorFormat.applying(to:PanoramaManifest(plan:$0,bodyOrientation:bodyOrientation,cameraBody:cameraBody)) }
     }
     func invalidateCorrection() {
@@ -354,18 +356,21 @@ final class LCCWindowModel: ObservableObject {
         }
         previewSourceURL=source.url;showingOriginal=false
         profilePreview=nil;uncorrectedPreview=nil;correctedManifest=nil;referenceFrame=0;positionConfirmed=false;usePictureCenter=false
-        do {
-            let note = try captureLibrary?.annotation(source.url)
-            libraryReading = note?.shiftReading
-            if manifest == nil, let body = CameraBodyStore().catalog().bodies.first(where: { $0.id == note?.bodyID }) { cameraBody = body }
-            if let lens = note?.lensID { profileID = lens }
-        }
-        catch { libraryReading=nil;self.error=error.localizedDescription }
-        resolvedOffset=manifest?.profileOffsetMM
-        useRecordedProfile(manifest?.profileID)
         if let manifest {
             bodyOrientation=manifest.bodyOrientation
             if let body=manifest.cameraBody {cameraBody=body}
+        }
+        var recordedProfile=manifest?.profileID
+        do {
+            let note = try captureLibrary?.annotation(source.url)
+            libraryReading = note?.shiftReading
+            if let body = CameraBodyStore().catalog().bodies.first(where: { $0.id == note?.bodyID }) { cameraBody = body }
+            if let lens = note?.lensID.flatMap(UUID.init(uuidString:)) { recordedProfile=lens;profileID=lens.uuidString }
+        }
+        catch { libraryReading=nil;self.error=error.localizedDescription }
+        resolvedOffset=manifest?.profileOffsetMM
+        useRecordedProfile(recordedProfile)
+        if let manifest {
             if resolvedOffset == nil,let i=manifest.frames.firstIndex(where:{$0.shiftMM != nil}),let shift=manifest.frames[i].shiftMM {
                 resolvedOffset=manifest.offset(reference:i,position:shift)
             }
@@ -561,9 +566,9 @@ struct LCCProfileCorrectionView:View {
                         Divider()
                         CameraBodyPicker(selection:Binding(get:{model.cameraBody},set:{
                             model.cameraBody=$0;model.bodyOrientation=$0.canonicalOrientation(model.bodyOrientation);model.invalidateCorrection()
-                        })).disabled(model.busy || model.manifests[model.selected]?.cameraBody != nil)
+                        })).disabled(model.busy)
                         PanoramaBodyOrientationPicker(cameraBody:model.cameraBody,selection:Binding(get:{model.bodyOrientation},set:{model.bodyOrientation=$0;model.invalidateCorrection()}))
-                            .disabled(model.busy || model.manifests[model.selected] != nil)
+                            .disabled(model.busy)
                         LCCSensorFormatPicker(format:$model.sensorFormat,recorded:model.manifests[model.selected]?.frames.first?.sensor ?? (model.scenes.indices.contains(model.selected) ? model.scenes[model.selected].sensor : nil))
                             .disabled(model.busy)
                         LCCNativePanoramaPicker(format:$model.sensorFormat,hasGeometry:model.manifests[model.selected]?.frames.allSatisfy { $0.sensor != nil } == true,missing:model.needsNativeGeometry)

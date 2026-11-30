@@ -120,15 +120,14 @@ final class LCCProfileTests:XCTestCase {
         XCTAssertEqual(stops.position(forReading: CGPoint(x: 18, y: 18), body: .alpa12Max, orientation: .degrees90),
                        CGPoint(x: 18.35, y: 18.16))
         let centers = [CGPoint(x: -18.06, y: 0), CGPoint(x: 18.06, y: 0.19)]
-        let bounds = try XCTUnwrap(LCCEndStopCalibration.originBounds(centers: centers, body: .alpa12Max,
-            orientation: .degrees0, calibration: stops))
-        XCTAssertEqual(bounds.minX, -0.10, accuracy: 0.0001)
-        XCTAssertEqual(bounds.maxX, 0.02, accuracy: 0.0001)
-        XCTAssertGreaterThan(bounds.height, 40)
-        XCTAssertEqual(LCCEndStopCalibration.originBounds(centers: centers, body: .alpa12XY, orientation: .degrees0,
-            calibration: stops), PanoramaCameraBody.alpa12XY.defaultTravel.opticalOriginBounds(centers: centers))
-        XCTAssertNil(LCCEndStopCalibration.originBounds(centers: [.zero, CGPoint(x: 50, y: 0)],
-            body: .alpa12Max, orientation: .degrees0, calibration: stops))
+        let maxBody=try LCCTravelConstraint(centers:centers,body:.alpa12Max,orientation:.degrees0,calibration:stops)
+        XCTAssertEqual(maxBody.horizontal,0...0)
+        XCTAssertEqual(maxBody.centerAdjustments[0].x,0.06,accuracy:1e-8)
+        XCTAssertEqual(maxBody.centerAdjustments[1].x,-0.06,accuracy:1e-8)
+        XCTAssertGreaterThan(maxBody.bounds.height,40)
+        let xy=try LCCTravelConstraint(centers:centers,body:.alpa12XY,orientation:.degrees0,calibration:stops)
+        XCTAssertEqual(xy.bounds,PanoramaCameraBody.alpa12XY.defaultTravel.opticalOriginBounds(centers:centers,tolerance:0))
+        XCTAssertThrowsError(try LCCTravelConstraint(centers:[.zero,CGPoint(x:50,y:0)],body:.alpa12Max,orientation:.degrees0,calibration:stops))
     }
 
     func testShiftNameParsingDoesNotGuessUnknownNames() {

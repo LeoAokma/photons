@@ -32,7 +32,7 @@ final class LCCPostProcessTests:XCTestCase {
         let roundtrip=try XCTUnwrap(manifest.offset(pictureCenter:pictureCenter))
         XCTAssertEqual(roundtrip.x,offset.x,accuracy:1e-10);XCTAssertEqual(roundtrip.y,offset.y,accuracy:1e-10)
         let corrected=try LCCCorrectionEngine.postProcess(scene:source,manifest:manifest,profile:profile,offset:offset)
-        XCTAssertEqual(try XCTUnwrap(corrected.manifest.position(of:top,offset:offset)).y,25,accuracy:1e-10)
+        XCTAssertEqual(try XCTUnwrap(corrected.manifest.frames[top].shiftMM).y,24.81,accuracy:1e-8)
         XCTAssertNotNil(corrected.plan.preview)
         print("GUI HEIC POST LCC", "offset",offset,"picture center",pictureCenter,"HDR peak",raster.rgba.max() ?? 0)
         if let output=ProcessInfo.processInfo.environment["PHOTONS_LCC_DIAGNOSTICS"] {
@@ -99,6 +99,15 @@ final class LCCPostProcessTests:XCTestCase {
         let enlarged=try LCCCorrectionEngine.postProcess(scene:source,manifest:flatGeometry,profile:profile,offset:.zero)
         XCTAssertEqual(enlarged.manifest.visiblePhysicalSize,CGSize(width:48,height:24))
         XCTAssertNotNil(enlarged.plan.preview)
+        let extreme=CGPoint(x:999,y:0)
+        // A 48 mm composite on a 36 mm sensor already spans at least 12 mm of horizontal travel.
+        let flatPosition=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:flatGeometry,profile:profile,
+            pictureReading:.init(x:-extreme.x,y:0))
+        XCTAssertEqual(flatPosition.offsetMM.x,12,accuracy:1e-9)
+        let flatManual=try LCCCorrectionEngine.postProcess(scene:source,manifest:flatGeometry,profile:profile,offset:extreme)
+        XCTAssertEqual(flatManual.manifest.profileOffsetMM,flatPosition.offsetMM)
+        XCTAssertEqual(flatManual.manifest.visiblePhysicalSize,CGSize(width:48,height:24))
+        XCTAssertEqual(flatManual.manifest.frames.first?.shiftMM,CGPoint(x:-12,y:0))
         var manifest=PanoramaManifest(plan:try PanoramaEngine().singlePhoto(source),sensor:.init(width:36,height:24,source:"fixture"))
         manifest.frames[0].filename="unavailable-original.3FR"
         let solution=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:manifest,profile:profile)
@@ -112,6 +121,15 @@ final class LCCPostProcessTests:XCTestCase {
         let recorded=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:manifest,profile:profile)
         XCTAssertEqual(recorded.offsetMM,expected)
         XCTAssertEqual(manifest.position(of:0,offset:expected),manifest.frames[0].shiftMM)
+        // A stale source-frame reading, saved optical offset, and explicit drag use the same stop.
+        manifest.frames[0].shiftMM=CGPoint(x:25,y:-30)
+        XCTAssertEqual(try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:manifest,profile:profile).offsetMM,CGPoint(x:-18,y:18))
+        manifest.profileOffsetMM=CGPoint(x:-40,y:40)
+        let partial=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:manifest,profile:profile,pictureReading:.init(x:-3))
+        XCTAssertEqual(partial.offsetMM,CGPoint(x:3,y:18))
+        manifest.cameraBody = .alpa12XY
+        let active=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:manifest,profile:profile,cameraBody:.alpa12STC)
+        XCTAssertEqual(active.offsetMM,CGPoint(x:-18,y:0))
         manifest.crop=CGRect(x:0.2,y:0.1,width:0.6,height:0.8)
         manifest.outputTransform=[0,1,0,-1,0,1,0,0,1]
         let point=manifest.canvasPoint(u:0.3,v:0.6),output=try XCTUnwrap(manifest.outputPoint(canvas:point))
@@ -123,6 +141,28 @@ final class LCCPostProcessTests:XCTestCase {
         manifest.crop=CGRect(x:0.1,y:0.3,width:0.6,height:0.6);manifest.outputTransform=nil
         XCTAssertEqual(try XCTUnwrap(manifest.pictureCenter()).x,-3.6,accuracy:1e-10)
         XCTAssertEqual(try XCTUnwrap(manifest.pictureCenter()).y,-2.4,accuracy:1e-10)
+    }
+    func testBoston604RenderedPanoramaRespectsTravelAndKeepsRegisteredPixels() throws {
+        guard let path=ProcessInfo.processInfo.environment["PHOTONS_LCC_604_PANO"] else {throw XCTSkip("External Boston 604–607 panorama")}
+        let url=URL(fileURLWithPath:path),source=try PanoramaSource(url:url)
+        let geometry=try XCTUnwrap(PanoramaManifest.read(from:url))
+        let profile=try LCCProfileCodec.decode(Data(contentsOf:URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("Sources/PhotonsPanorama/Profiles/43xl-iiic-cfv100c.photonslcc")))
+        XCTAssertEqual(geometry.frames.count,4)
+        let bottom=try XCTUnwrap(geometry.frames.indices.min { geometry.relativePosition(of:$0)!.y < geometry.relativePosition(of:$1)!.y })
+        let originalCenter=try XCTUnwrap(geometry.relativePosition(of:bottom))
+        let outside=try XCTUnwrap(geometry.offset(reference:bottom,position:CGPoint(x:originalCenter.x,y:-19.1)))
+        let manual=try LCCCorrectionEngine.postProcess(scene:source,manifest:geometry,profile:profile,offset:outside)
+        XCTAssertNotNil(manual.plan.preview)
+        XCTAssertEqual(manual.plan.lccState?.offsetMM,manual.manifest.profileOffsetMM)
+        XCTAssertEqual(manual.manifest.canvas,geometry.canvas)
+        XCTAssertEqual(manual.manifest.frames.map(\.rect),geometry.frames.map(\.rect))
+        XCTAssertEqual(manual.manifest.weights,geometry.weights)
+        XCTAssertEqual(try XCTUnwrap(manual.manifest.frames[bottom].shiftMM).y,-18,accuracy:1e-8)
+        for frame in manual.manifest.frames {XCTAssertTrue(PanoramaCameraBody.alpa12Max.defaultTravel.contains(try XCTUnwrap(frame.shiftMM),tolerance:1e-8))}
+        let solved=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:geometry,profile:profile)
+        let estimated=try LCCCorrectionEngine.postProcessManifest(geometry,profile:profile,offset:solved.offsetMM,cameraBody:.alpa12Max)
+        for frame in estimated.frames {XCTAssertTrue(PanoramaCameraBody.alpa12Max.defaultTravel.contains(try XCTUnwrap(frame.shiftMM),tolerance:1e-8))}
     }
     func testPostCorrectionIsIndependentOfExportResolutionAndRejectsDoubleCorrection() throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -152,6 +192,12 @@ final class LCCPostProcessTests:XCTestCase {
         for i in large.rgba.indices {XCTAssertEqual(large.rgba[i],reduced.rgba[i],accuracy:0.0001)}
         XCTAssertGreaterThan(try XCTUnwrap(large.rgb(3,16)).x,try XCTUnwrap(large.rgb(32,16)).x)
         XCTAssertThrowsError(try LCCCorrectionEngine.postProcess(scene:small,manifest:largeResult.manifest,profile:profile))
+        let edge=try LCCCorrectionEngine.postProcess(scene:small,manifest:manifest,profile:profile,offset:CGPoint(x:0.2,y:0))
+        let state=try XCTUnwrap(edge.plan.lccState)
+        XCTAssertFalse(state.complete)
+        XCTAssertGreaterThan(state.coveredFraction,0.99)
+        XCTAssertLessThan(state.coveredFraction,1)
+        XCTAssertThrowsError(try LCCCorrectionEngine.postProcess(scene:small,manifest:manifest,profile:profile,offset:CGPoint(x:2,y:0)))
     }
     func testMixedOrientationBlendInvertsResponseAndRecordedPhotometry() throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

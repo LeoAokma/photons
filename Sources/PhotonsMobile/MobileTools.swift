@@ -25,10 +25,11 @@ struct MobileLCCSheet: View {
     @State private var position = CGPoint.zero
     @State private var refine = false
     @State private var reference = -1
+    @State private var bodies = PanoramaCameraBody.allCases
     @State private var bodyType = PanoramaCameraBody.alpa12Max
     @State private var orientation = PanoramaBodyOrientation.degrees0
     @State private var cropToLCC = false
-    private struct GeometryKey: Equatable { let photo:String?; let format:LCCSensorFormat }
+    private struct GeometryKey: Equatable { let photo:String?; let format:LCCSensorFormat; let body:PanoramaCameraBody; let orientation:PanoramaBodyOrientation }
     private struct Input: Equatable {
         let photo: String?
         let profile: UUID?
@@ -113,7 +114,7 @@ struct MobileLCCSheet: View {
                         Text(L10n.tr("ipad.416c3478ef2c")).tag(UUID?.none)
                         ForEach(model.profiles) { Text($0.name).tag(Optional($0.id)) }
                     }
-                    Picker(L10n.tr("ee38b80c37d9"), selection: $bodyType) { ForEach(PanoramaCameraBody.allCases) { Text($0.name).tag($0) } }
+                    Picker(L10n.tr("ee38b80c37d9"), selection: $bodyType) { ForEach(bodies.contains(bodyType) ? bodies : bodies + [bodyType]) { Text($0.name).tag($0) } }
                     PanoramaBodyOrientationPicker(cameraBody: bodyType, selection: $orientation)
                     if panorama != nil {
                         Toggle(L10n.tr("ipad.2c1f86e2653a"), isOn: $cropToLCC).toggleStyle(MobileCheckboxStyle()).accessibilityIdentifier("lcc-crop-coverage")
@@ -184,7 +185,15 @@ struct MobileLCCSheet: View {
                 Text(L10n.tr("ipad.a304e0f5b8e8"))
             }
         }.navigationTitle(L10n.tr("ipad.40c527f3f714"))
-            .onAppear { profileID = model.profiles.first?.id; cropToLCC = panorama?.lccState?.cropRect != nil }
+            .onAppear {
+                bodies=CameraBodyStore().catalog().bodies
+                profileID=panorama?.lccState?.profileID ?? model.profiles.first?.id
+                cropToLCC=panorama?.lccState?.cropRect != nil
+                if let panorama {
+                    bodyType=panorama.lccState?.cameraBody ?? model.manifest?.cameraBody ?? bodyType
+                    orientation=panorama.lccState?.bodyOrientation ?? model.manifest?.bodyOrientation ?? orientation
+                }
+            }
             .task(id:model.active?.id) {
                 guard panorama == nil, let photo=model.active else {return}
                 do {
@@ -192,6 +201,7 @@ struct MobileLCCSheet: View {
                     let recorded=try PanoramaManifest.read(from:photo.url)
                     try Task.checkCancellation()
                     if let source=sources.first {
+                        if let recorded { bodyType=recorded.cameraBody ?? bodyType;orientation=recorded.bodyOrientation }
                         embedded=recorded; sourceInfo=source; sensorFormat.configure(for:source,embedded:recorded)
                         showGeometryWarning=missingGeometry
                     }
@@ -200,11 +210,11 @@ struct MobileLCCSheet: View {
                     let record=try library.annotation(photo.url)
                     libraryReading=record?.shiftReading
                     if let id=record?.lensID.flatMap(UUID.init(uuidString:)),model.profiles.contains(where:{$0.id==id}) {profileID=id}
-                    if let body=CameraBodyStore().catalog().bodies.first(where:{$0.id==record?.bodyID}) {bodyType=body}
+                    if let body=bodies.first(where:{$0.id==record?.bodyID}) {bodyType=body}
                     if let p=libraryReading?.point {position=p;manual=true;refine=false}
                 } catch is CancellationError {} catch {failure=error.localizedDescription}
             }
-            .task(id: GeometryKey(photo:model.active?.id, format:sensorFormat)) {
+            .task(id: GeometryKey(photo:model.active?.id,format:sensorFormat,body:bodyType,orientation:orientation)) {
                 guard panorama == nil, let photo=model.active,sensorFormat.valid,!missingGeometry else {return}
                 let token=PanoramaCancellation(isCancelled:{Task.isCancelled})
                 do {

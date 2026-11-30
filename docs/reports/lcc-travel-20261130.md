@@ -26,3 +26,13 @@ Boston 四张 B0000604.3FR 至 B0000607.3FR 都在用户图库中标注为 Alpa 
 同一组原片的 LCC 校准覆盖率由 98.4161% 变为 100%，逐帧配准像素原点相同，全幅保持 21,315 × 16,174 px。以上位置为受机身约束的光学估计，实际拍摄未记录逐帧移轴读数。覆盖率按现有校准网格计算。
 
 本次验证：提供 Boston 和 Holyoke 原片目录后执行 `swift test -c release --filter 'LCCTravelTests|LCCCrossBodyTests|PanoramaManualLCCTests|LCCPositionReferenceTests'`，14 项通过。Holyoke 496–501 已同时到达左右与上侧止点，向外拖动后读数回到边界，1024 个缩略图采样零变化；另有可行位置拖动及预览、导出的回归。iPad 模拟器 `IPadEngineTests/testStandaloneLCCReviewsChosenFormatAndAppliesExactManualPreview`、`testLCCCoverageCropUpdatesPreviewExportAndCanBeRemoved` 两项通过。
+
+## TRAVEL-02 · 重新打开已有全景后的独立 LCC
+
+依赖 TRAVEL-01（`789543a6`）。已导出全景的自动搜索、清单中的历史位置、手输参考及单轴读数均使用同一行程限制。重新写入的逐帧位置与实际渲染用的光轴一致。预览使用逐帧的毫米修正、原有混合权重和配准变换。Mac 和 iPad 加载记录中的机身与标注，可使用当前选择重新计算。
+
+没有分帧清单的 1:1 平面接片以传感器像素间距还原尺寸。若合成宽度为 48 mm，原传感器为 36 mm，左右对称行程各 18 mm，则其中心只能左右移动 12 mm，剩余宽度已经占用了行程。该限制能约束画面中心，无法恢复每张原片的实际拍摄位置。对真实缺少镜头标定的小范围区域按采样保留覆盖提示。
+
+本次 macOS Release 验证覆盖 54 个不同测试。主命令为 `swift test -c release --filter 'LCCPostProcessTests|LCCSensorFormatTests|LCCTravelTests|LCCCrossBodyTests|LCCProfileTests|PanoramaManualLCCTests|LCCPositionReferenceTests|testRecordedProfileWaitsForCatalogWithoutOverridingManualChoice'`，32 项通过，3 项需要额外输入。再以 0604 历史 DNG 和提交 `a7af2588^` 中的两份旧标定运行几何及升级用例，2 项通过。最初把 build 21 的全部 7 份标定交给专为早期 f/11 双镜头编写的升级测试时预期不匹配，使用其对应历史输入复核通过。另行执行 `LCCQualityTests|LCCCorrectionTests|CameraBodyProfileTests|PanoramaBodyTests`，20 项通过。唯一未执行的是生成新镜头标定资源的可选任务。iPad 模拟器的独立手动预览、LCC 裁切、物理拖动 3 项通过。
+
+外部数据包括 0604–0607 原片、曾导出的 0604 未校正全景 DNG、0641 与 0644 开头的两张全景 DNG、0659 HDR HEIC 和 Holyoke 原片。旧 0604 DNG 中的 −19.1 mm 参考输入落在 −18.0 mm；自动求解四个位置都在行程内。旧文件画布为 21,316 × 16,174 px，校正前后的画布、帧框和逐像素混合权重一致。全景按已保存的渲染 RGB 分布校正。此项回退依赖 TRAVEL-01 的兼容字段与渲染约束，未移植外部提交。
