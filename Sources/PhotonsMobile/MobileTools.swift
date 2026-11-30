@@ -328,7 +328,7 @@ struct MobileProfilesSheet: View {
                         }
                     }.accessibilityIdentifier("lens-profile-\(profile.id.uuidString)")
                 }
-                Button(L10n.tr("ipad.456d8498f8b7")) { importer = true }
+                Button(L10n.tr("ipad.456d8498f8b7")) { importer = true }.tourTarget("settings.ipad.lenses")
             }
             Section(L10n.tr("ipad.dbee444b0470")) {
                 Text(L10n.tr("ipad.bf994aee8e7e")).font(.caption)
@@ -487,7 +487,7 @@ struct MobileSettingsView: View {
         Form {
             if !libraryOnly { Section(L10n.tr("cameraBodies.generalTab")) {
                 Picker(L10n.tr("9f6fee1aba17"),selection: $language) { Text(L10n.tr("ipad.language.system")).tag("system"); Text("English").tag("en"); Text("简体中文").tag("zh-Hans") }
-                    .accessibilityIdentifier("interface-language")
+                    .accessibilityIdentifier("interface-language").tourTarget("settings.ipad.general")
                 Text(L10n.tr("ipad.c13332b27e49")).font(.caption).foregroundStyle(.secondary)
             } }
             if let onShowGuide {
@@ -498,7 +498,7 @@ struct MobileSettingsView: View {
             }
             if libraryOnly { Section(L10n.tr("ipad.dc20b3d5d2cd")) {
                 LabeledContent(L10n.tr("ipad.dc20b3d5d2cd"), value: L10n.tr("ipad.a55b98326758"))
-                LabeledContent(L10n.tr("ipad.6313ce0c3805"), value: "\(model.photos.count)")
+                LabeledContent(L10n.tr("ipad.6313ce0c3805"), value: "\(model.photos.count)").tourTarget("settings.ipad.library")
                 Toggle(L10n.tr("ipad.d93000bd52a0"), isOn: $skipDuplicates)
                 Text(L10n.tr("ipad.0c69ad7b242b")).font(.caption).foregroundStyle(.secondary)
             }

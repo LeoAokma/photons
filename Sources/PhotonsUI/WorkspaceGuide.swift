@@ -99,7 +99,7 @@ final class WorkspaceGuide: NSView {
         heading.stringValue = L10n.tr(key + ".title")
         instructions.stringValue = L10n.tr(key + ".body")
         back.isEnabled = index > 0
-        next.title = L10n.tr(index + 1 == steps.count ? "macGuide.done" : "macGuide.next")
+        next.title = L10n.tr(index + 1 == steps.count ? "guide.openSettings" : "macGuide.next")
         needsLayout = true
         needsDisplay = true
         if let window {
@@ -116,7 +116,11 @@ final class WorkspaceGuide: NSView {
     }
 
     @objc func advance() {
-        if index + 1 == steps.count { finish(); return }
+        if index + 1 == steps.count {
+            finish()
+            SettingsWindowController.shared.openGuidedSettings()
+            return
+        }
         index += 1
         updateStep()
     }

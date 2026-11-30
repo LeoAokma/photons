@@ -4,6 +4,7 @@ import ImageIO
 import CryptoKit
 import UIKit
 import Metal
+import PhotonsWorkspaceUI
 import PhotonsLocalization
 import PhotonsCore
 import PhotonsCatalog
@@ -14,7 +15,7 @@ import PhotonsPanorama
 final class IPadEngineTests: XCTestCase {
     @MainActor
     func testGuideSwipesRespectDirectionThresholdAndPageBounds() {
-        let guide = MobileGuideController(); guide.start([.init("one"),.init("two"),.init("three")])
+        let guide = GuidedTour(); guide.start([.init("one"),.init("two"),.init("three")])
         guide.swipe(translation: CGSize(width: 180,height: 0)); XCTAssertEqual(guide.index,0)
         guide.swipe(translation: CGSize(width: -30,height: 0)); XCTAssertEqual(guide.index,0)
         guide.swipe(translation: CGSize(width: -60,height: 80)); XCTAssertEqual(guide.index,0)
@@ -47,7 +48,7 @@ final class IPadEngineTests: XCTestCase {
     }
     @MainActor
     func testGuideGeometryFallbackNavigationAndDismissal() {
-        let guide = MobileGuideController()
+        let guide = GuidedTour()
         let viewport = CGRect(x: 0,y: 40,width: 1000,height: 700)
         guide.register("toolbar",frame: CGRect(x: 0,y: 40,width: 1000,height: 58))
         guide.register("offscreen",frame: CGRect(x: 800,y: 900,width: 200,height: 80))
@@ -58,10 +59,10 @@ final class IPadEngineTests: XCTestCase {
         guide.next(); guide.next(); XCTAssertEqual(guide.index,1)
         let target = CGRect(x: 850,y: 20,width: 100,height: 50)
         let safe = CGRect(x: 16,y: 16,width: 968,height: 600)
-        let card = MobileGuideLayout.cardArea(target: target,safe: safe)
+        let card = TourLayout.cardArea(target: target,safe: safe)
         XCTAssertTrue(safe.contains(card)); XCTAssertFalse(card.intersects(target))
         guide.close(); guide.close(); XCTAssertFalse(guide.active); XCTAssertEqual(completions,1)
-        XCTAssertEqual(MobileGuideLayout.cardArea(target: safe,safe: safe),safe)
+        XCTAssertEqual(TourLayout.cardArea(target: safe,safe: safe),safe)
     }
 
     func testDeghostToggleReusesRegisteredGeometry() async throws {

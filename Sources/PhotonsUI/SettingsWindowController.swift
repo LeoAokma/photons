@@ -1,29 +1,40 @@
 import PhotonsLocalization
 import AppKit
 import SwiftUI
+import PhotonsWorkspaceUI
 import Metal
 import PhotonsCore
 
 /// A process-wide target keeps ⌘, working with an export/tool window in front, too.
 @MainActor
-public final class SettingsWindowController: NSWindowController {
+public final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+    let tour = GuidedTour()
     public static let shared = SettingsWindowController()
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 550),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = L10n.tr("df3d58c7d84b")
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: SettingsView())
+        window.contentView = NSHostingView(rootView: SettingsView(tour:tour))
         super.init(window: window)
+        window.delegate=self
         window.center()
         window.setFrameAutosaveName("PhotonsSettings")
     }
     public required init?(coder: NSCoder) { fatalError("no nib") }
 
+    func openGuidedSettings() {
+        openSettings(nil)
+        tour.start(SettingsView.tourSteps)
+    }
+
+    public func windowWillClose(_ notification: Notification) { tour.close() }
+
     @objc func replayWorkspaceGuide(_ sender: Any?) {
         let editor = NSApp.orderedWindows.lazy.compactMap { $0.windowController as? EditorWindowController }.first
             ?? NSApp.windows.lazy.compactMap { $0.windowController as? EditorWindowController }.first
         guard let editor, let editorWindow = editor.window else { return }
+        tour.close()
         window?.orderOut(sender)
         editorWindow.deminiaturize(sender)
         editor.showWindow(sender)
@@ -63,6 +74,15 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
 enum GeneralSettingsTab { case preferences, cameraBodies, lenses }
 
 struct SettingsView: View {
+    static var tourSteps: [TourStep] {
+        [TourStep("settings.mac.entry",target:"settings.general")] + SettingsPage.allCases.flatMap { page -> [TourStep] in
+            if page == .general {
+                return ["general","cameraBodies","lenses"].map { TourStep("settings.mac."+$0,target:"settings.general.tabs") }
+            }
+            return [TourStep("settings.mac."+page.rawValue,target:"settings."+page.rawValue)]
+        }
+    }
+    @ObservedObject private var tour: GuidedTour
     @State private var page: SettingsPage = .general
     @State private var generalTab: GeneralSettingsTab
     @Bindable private var preferences = ApplicationPreferences.shared
@@ -74,7 +94,8 @@ struct SettingsView: View {
     private let lensLibrary: LCCProfileLibraryModel
 
     init(generalTab: GeneralSettingsTab = .preferences, cameraBodyLibrary: CameraBodyLibrary = .shared,
-         lensLibrary: LCCProfileLibraryModel = .shared) {
+         lensLibrary: LCCProfileLibraryModel = .shared, tour: GuidedTour? = nil) {
+        self.tour=tour ?? GuidedTour()
         _generalTab = State(initialValue: generalTab)
         self.cameraBodyLibrary = cameraBodyLibrary
         self.lensLibrary = lensLibrary
@@ -97,6 +118,7 @@ struct SettingsView: View {
                     .background(page == item ? Color.primary.opacity(0.09) : .clear,
                                 in: RoundedRectangle(cornerRadius: 6))
                     .accessibilityIdentifier("settings.page.\(item.rawValue)")
+                    .tourTarget("settings."+item.rawValue,in:tour)
                     .accessibilityAddTraits(page == item ? .isSelected : [])
                 }
                 Spacer()
@@ -128,6 +150,16 @@ struct SettingsView: View {
             }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .background(Color(nsColor: StudioTheme.raised))
+        .tourOverlay(tour)
+        .onChange(of:tour.step?.id,initial:true) { _,id in
+            guard let id=id?.split(separator:".").last else {return}
+            switch id {
+            case "entry","general": page = .general;generalTab = .preferences
+            case "cameraBodies": page = .general;generalTab = .cameraBodies
+            case "lenses": page = .general;generalTab = .lenses
+            default: if let next=SettingsPage(rawValue:String(id)) {page=next}
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .canvasBackdropDidChange)) { _ in
             backdrop = CanvasBackdrop.current
         }
@@ -143,7 +175,7 @@ struct SettingsView: View {
                 Text(L10n.tr("cameraBodies.generalTab")).tag(GeneralSettingsTab.preferences)
                 Text(L10n.tr("cameraBodies.title")).tag(GeneralSettingsTab.cameraBodies)
                 Text(L10n.tr("lensInfo.title")).tag(GeneralSettingsTab.lenses)
-            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("settings.general.tabs")
+            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("settings.general.tabs").tourTarget("settings.general.tabs",in:tour)
             switch generalTab {
             case .preferences: generalOptions
             case .cameraBodies: CameraBodySettingsView(library: cameraBodyLibrary)

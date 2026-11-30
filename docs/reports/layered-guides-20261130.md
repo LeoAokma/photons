@@ -9,3 +9,5 @@
 | GUIDE-05 | 本地 Mac 安装及原图库启动复核 | 01–04 |
 
 GUIDE-01。Mac 打开既有 .photonslibrary 图库，导入只索引原片，导出渲染图像文件。iPad 自动使用本机图库，导入复制照片，双击查看单张，导出成片。更新首次教程的英、简中文案，在 iPad 的首次流程增加导出步骤。通过与 Open、ImportPanel 和 iPad 文件选择入口对照，以及解析两份 JSON、对照导出步骤与 UI 回归的预期顺序进行验证。此提交未更改文件操作。应用编译和端到端导航在后续提交复核。
+
+GUIDE-02（依赖 GUIDE-01，`cacee49f`）。完成最后一页会在真实设置窗口或设置页继续，提前关闭会返回工作区。Mac 介绍应用菜单、⌘,、常规下的三个标签及其余六页；iPad 介绍顶部齿轮、外接键盘 ⌃, 和三个设置标签。逐步切换当前页面，教程只浏览设置。复用原 iPad 高亮、手势和定位控件至 PhotonsWorkspaceUI。验证 Mac 的 WorkspaceGuideTests、iPad 导航及 Quick Start 首次启动/帮助重播 UI 用例。未在实体 iPad 测试。

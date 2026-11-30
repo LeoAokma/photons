@@ -47,6 +47,11 @@ final class WorkspaceGuideTests: XCTestCase {
             guide.advance()
         }
         XCTAssertNil(guide.superview)
+        let settings=SettingsWindowController.shared
+        defer { settings.close() }
+        XCTAssertTrue(settings.window?.isVisible == true)
+        XCTAssertEqual(settings.tour.steps.map(\.id),["entry","general","cameraBodies","lenses","workspace","hdr","performance","libraries","cache","help"].map { "settings.mac."+$0 })
+        settings.close()
         XCTAssertTrue(history.hasSeen)
         XCTAssertFalse(WorkspaceGuideHistory(defaults: defaults, build: "B").hasSeen)
         root.showGuide(history: history)
@@ -54,5 +59,6 @@ final class WorkspaceGuideTests: XCTestCase {
         XCTAssertEqual(replay.index, 0)
         replay.finish()
         XCTAssertNil(replay.superview)
+        XCTAssertFalse(settings.window?.isVisible ?? true)
     }
 }

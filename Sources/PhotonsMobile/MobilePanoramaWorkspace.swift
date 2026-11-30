@@ -58,7 +58,7 @@ struct MobilePanoramaFlow: View {
 struct MobilePanoramaWorkspace: View {
     @Environment(\.locale) private var interfaceLocale
     @ObservedObject var model: MobileWorkspaceModel
-    @StateObject private var guide = MobileGuideController()
+    @StateObject private var guide = GuidedTour()
     @Environment(\.dismiss) private var dismiss
     private let photos: [MobilePhoto]
     private let mode: PanoramaRegistrationMode
@@ -124,7 +124,7 @@ struct MobilePanoramaWorkspace: View {
                         Button(L10n.tr("ipad.157f52f85cb4")) { export = true }
                             .buttonStyle(.borderedProminent).disabled(previewStatus != .current || model.busy || model.rendering || cropNeedsUpdate)
                             .accessibilityIdentifier("panorama-export")
-                            .mobileGuideTarget("panorama.export",in: guide)
+                            .tourTarget("panorama.export",in: guide)
                     }.padding(14)
                 }.background(Color(white: 0.075))
             }
@@ -136,8 +136,8 @@ struct MobilePanoramaWorkspace: View {
                 ToolbarItem(placement: .primaryAction) {
                     HStack(spacing: 8) {
                         Button(model.hdr ? "HDR" : "SDR") { model.toggleHDR() }.disabled(model.busy).accessibilityIdentifier("panorama-display-mode")
-                            .mobileGuideTarget("panorama.hdr",in: guide)
-                        MobileGuideButton { guide.start(MobileGuideSteps.panorama(shift: mode == .shift)) }
+                            .tourTarget("panorama.hdr",in: guide)
+                        TourButton { guide.start(MobileGuideSteps.panorama(shift: mode == .shift)) }
                             .disabled(model.busy).accessibilityIdentifier("panorama-guide")
                     }
                 }
@@ -187,7 +187,7 @@ struct MobilePanoramaWorkspace: View {
         .alert(L10n.tr("ipad.2be61912014b"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(L10n.tr("slices.ok")) { model.error = nil }
         } message: { Text(model.error ?? "") }
-        .mobileGuideOverlay(guide)
+        .tourOverlay(guide)
     }
     private var preview: some View {
         VStack(spacing: 0) {
@@ -205,10 +205,10 @@ struct MobilePanoramaWorkspace: View {
             .overlay(alignment: .bottomLeading) {
                 if let histogram=model.frame?.histogram,model.plan != nil {
                     MobilePanoramaHistogram(histogram:histogram,hdr:model.hdr)
-                        .mobileGuideTarget("panorama.histogram",in: guide).padding(12)
+                        .tourTarget("panorama.histogram",in: guide).padding(12)
                 }
             }
-            .mobileGuideTarget("panorama.preview",in: guide)
+            .tourTarget("panorama.preview",in: guide)
             if model.plan?.isRegistered == true {
                 Divider()
                 VStack(spacing: 6) {
@@ -232,7 +232,7 @@ struct MobilePanoramaWorkspace: View {
                     Text(L10n.tr("panorama.tone.hint"))
                         .font(.caption2).foregroundStyle(.secondary)
                 }.padding(12).background(.thinMaterial).disabled(model.busy)
-                    .mobileGuideTarget("panorama.tone",in: guide)
+                    .tourTarget("panorama.tone",in: guide)
             }
         }
     }
@@ -255,7 +255,7 @@ struct MobilePanoramaWorkspace: View {
                 MobileCameraBodyPicker(selection:$bodyType)
                 PanoramaBodyOrientationPicker(cameraBody: bodyType, selection: $orientation)
                 Text(bodyType.travel(at: orientation).summary).font(.caption).foregroundStyle(.secondary)
-                }.id("panorama.camera").mobileGuideTarget("panorama.camera",in: guide)
+                }.id("panorama.camera").tourTarget("panorama.camera",in: guide)
                 VStack(alignment: .leading,spacing: 12) {
                 HStack {
                     Text(L10n.tr("ipad.a511909161e1")).font(.caption.weight(.semibold))
@@ -282,7 +282,7 @@ struct MobilePanoramaWorkspace: View {
                 if !bindingSelection.active {
                     Text(L10n.tr("ipad.e8b944b7ea4c")).font(.caption).foregroundStyle(.secondary)
                 }
-                }.id("panorama.positions").mobileGuideTarget("panorama.positions",in: guide)
+                }.id("panorama.positions").tourTarget("panorama.positions",in: guide)
                 VStack(alignment: .leading,spacing: 12) {
                 ForEach(Array(photos.enumerated()), id: \.offset) { i,photo in
                     Button { if bindingSelection.active { bindingSelection.toggle(i) } else { selectedFrame = i } } label: {
@@ -307,17 +307,17 @@ struct MobilePanoramaWorkspace: View {
                         guided = !hints.isEmpty
                     }), suggestion: positions[selectedFrame] ?? .zero, body: bodyType, orientation: orientation, calibration: endStops)
                 }
-                }.id("panorama.coordinates").mobileGuideTarget("panorama.coordinates",in: guide)
+                }.id("panorama.coordinates").tourTarget("panorama.coordinates",in: guide)
                 VStack(alignment: .leading,spacing: 12) {
                 Toggle(L10n.tr("ipad.1451cd3ff100"), isOn: $guided).accessibilityIdentifier("position-guidance")
                 Text(guided ? L10n.tr("panorama.shift.guidance") : L10n.tr("ipad.eb13eb208f76")).font(.caption).foregroundStyle(.secondary)
-                }.id("panorama.guidance").mobileGuideTarget("panorama.guidance",in: guide)
+                }.id("panorama.guidance").tourTarget("panorama.guidance",in: guide)
                 } else {
                     VStack(alignment: .leading,spacing: 12) {
                     Text(L10n.tr("ipad.8fc486edfaf6")).font(.headline)
                     if let plan = model.plan { MobilePositionDiagram(plan: plan).frame(height: 280) }
                     Text(L10n.tr("ipad.6bd1217be525")).font(.caption).foregroundStyle(.secondary)
-                    }.id("panorama.perspective").mobileGuideTarget("panorama.perspective",in: guide)
+                    }.id("panorama.perspective").tourTarget("panorama.perspective",in: guide)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Text(L10n.tr("ipad.a38fa6d1cdc0")).font(.headline)
@@ -342,11 +342,11 @@ struct MobilePanoramaWorkspace: View {
                                  range: 0...20, reset: { options.seamSoftness = PanoramaOptions().seamSoftness },
                                  commit: {}) // The Update seams button applies these staged options.
                 }.accessibilityElement(children: .contain).accessibilityIdentifier("panorama-alignment-options")
-                    .id("panorama.alignment").mobileGuideTarget("panorama.alignment",in: guide)
+                    .id("panorama.alignment").tourTarget("panorama.alignment",in: guide)
                 Button(L10n.tr(previewStatus == .needsSeamUpdate ? "panorama.updateSeams" : "ipad.602ad77cd80f"), action: align)
                     .buttonStyle(.borderedProminent)
                     .disabled(model.busy || !validSensor || sources.count < 2).accessibilityIdentifier("align-panorama")
-                    .id("panorama.solve").mobileGuideTarget("panorama.solve",in: guide)
+                    .id("panorama.solve").tourTarget("panorama.solve",in: guide)
                 Divider()
                 VStack(alignment: .leading,spacing: 12) {
                 if mode == .shift {
@@ -370,10 +370,10 @@ struct MobilePanoramaWorkspace: View {
                 if let lcc = model.plan?.lccState { Label(lcc.profileName, systemImage: "checkmark.seal"); Text(String(format: L10n.tr("ipad.0858f5e8bf0a"), lcc.coveredFraction * 100)).font(.caption) }
                 if let note = model.lccPositionNote { Text(note).font(.caption).foregroundStyle(.orange) }
                 } else { Text(L10n.tr("ipad.panorama.perspectiveLCCNotice")).font(.caption).foregroundStyle(.secondary) }
-                }.id("panorama.lcc").mobileGuideTarget("panorama.lcc",in: guide)
+                }.id("panorama.lcc").tourTarget("panorama.lcc",in: guide)
             }.padding(18).disabled(model.busy)
         }.background(Color(white: 0.105)).accessibilityIdentifier("panorama-controls")
-            .mobileGuideTarget("panorama.controls",in: guide)
+            .tourTarget("panorama.controls",in: guide)
             .onChange(of: guide.step?.id) { _,_ in
                 guard let target = guide.step?.target,
                       MobileGuideSteps.panoramaControlTargets.contains(target) else { return }

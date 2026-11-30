@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import PhotonsWorkspaceUI
 import PhotonsLocalization
 import UIKit
 import UniformTypeIdentifiers
@@ -9,7 +10,7 @@ import PhotonsPanorama
 public struct MobileWorkspaceView: View {
     @Environment(\.locale) private var interfaceLocale
     @StateObject private var model = MobileWorkspaceModel()
-    @StateObject private var guide = MobileGuideController()
+    @StateObject private var guide = GuidedTour()
     @State private var checkedBuildGuide = false
     @AppStorage("photons.language") private var languagePreference = "system"
     @State private var preferredLanguages = Locale.preferredLanguages
@@ -17,6 +18,7 @@ public struct MobileWorkspaceView: View {
     @State private var importer = false
     @State private var panoramaWorkspace = false
     @State private var settingsWorkspace = false
+    @State private var touringSettings = false
     @State private var replayGuideAfterSettings = false
     @State private var selectMode = false
     @State private var gridTapSequence = MobileGridTapSequence()
@@ -30,6 +32,13 @@ public struct MobileWorkspaceView: View {
     @State private var search = ""
     private var visiblePhotos: [MobilePhoto] { model.folderPhotos.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) } }
     public init() {}
+    private func startQuickGuide(completion: (() -> Void)? = nil) {
+        guide.start(MobileGuideSteps.quickStart,then:{
+            touringSettings=true
+            settingsWorkspace=true
+        },completion:completion)
+    }
+
     public var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         NavigationStack {
@@ -44,8 +53,8 @@ public struct MobileWorkspaceView: View {
                         if wide && sidebarVisible { libraryRail.frame(width: 190); Divider() }
                         VStack(spacing: 0) {
                             taskBar
-                            if model.showGrid { libraryGrid.mobileGuideTarget("workspace.grid",in: guide) }
-                            else { canvas.mobileGuideTarget("workspace.canvas",in: guide) }
+                            if model.showGrid { libraryGrid.tourTarget("workspace.grid",in: guide) }
+                            else { canvas.tourTarget("workspace.canvas",in: guide) }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity)
                         if inspectorVisible {
                             MobileInspector(model: model, bottomBar: !wide)
@@ -77,7 +86,7 @@ public struct MobileWorkspaceView: View {
                 checkedBuildGuide = true
                 let history = MobileGuideHistory.launchHistory, build = MobileGuideHistory.currentBuild
                 if MobileGuideHistory.automaticPresentationEnabled, !history.hasSeen(build) {
-                    guide.start(MobileGuideSteps.quickStart) { history.markSeen(build) }
+                    startQuickGuide { history.markSeen(build) }
                 }
             }
             await model.start()
@@ -89,12 +98,13 @@ public struct MobileWorkspaceView: View {
         }
         .fullScreenCover(isPresented: $panoramaWorkspace, onDismiss: { model.endPanorama() }) { MobilePanoramaFlow(model: model) }
         .fullScreenCover(isPresented: $settingsWorkspace, onDismiss: {
+            touringSettings = false
             if replayGuideAfterSettings {
                 replayGuideAfterSettings = false
-                guide.start(MobileGuideSteps.quickStart)
+                startQuickGuide()
             }
         }) {
-            MobileSettingsWorkspace(model: model) {
+            MobileSettingsWorkspace(model: model, showTour:touringSettings) {
                 replayGuideAfterSettings = true
                 settingsWorkspace = false
             }
@@ -118,7 +128,7 @@ public struct MobileWorkspaceView: View {
         .alert("Photons Studio", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(L10n.tr("slices.ok"), role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
-        .mobileGuideOverlay(guide)
+        .tourOverlay(guide)
         .environment(\.locale,Locale(identifier: L10n.resolveLanguage(
             preference: ProcessInfo.processInfo.environment["PHOTONS_LANGUAGE"] ?? languagePreference,
             preferredLanguages: preferredLanguages)))
@@ -133,31 +143,31 @@ public struct MobileWorkspaceView: View {
                 if wide { sidebarVisible.toggle() } else { sidebarSheet = true }
             } label: { Image(systemName: "sidebar.left") }
                 .accessibilityLabel(L10n.tr("ipad.3339973aae80")).accessibilityIdentifier("toggle-sidebar")
-                .mobileGuideTarget("workspace.library",in: guide)
+                .tourTarget("workspace.library",in: guide)
             Text("Photons").font(.headline)
             Divider().frame(height: 20)
             Button { model.showGrid = true } label: { Image(systemName: "number") }
                 .foregroundStyle(model.showGrid ? Color.orange : .secondary)
                 .accessibilityLabel(L10n.tr("ipad.47da4e5507b6")).accessibilityIdentifier("grid-view")
-                .mobileGuideTarget("workspace.gridMode",in: guide)
+                .tourTarget("workspace.gridMode",in: guide)
             Button { model.showGrid = false; model.render() } label: { Image(systemName: "rectangle") }
                 .foregroundStyle(model.showGrid ? Color.secondary : .orange).disabled(model.active == nil)
                 .accessibilityLabel(L10n.tr("ipad.c3470af228c5")).accessibilityIdentifier("single-view")
-                .mobileGuideTarget("workspace.singleMode",in: guide)
+                .tourTarget("workspace.singleMode",in: guide)
             Spacer(minLength: 8)
-            MobileGuideButton { guide.start(MobileGuideSteps.workspace(grid: model.showGrid)) }
-                .accessibilityIdentifier("workspace-guide").mobileGuideTarget("workspace.help",in: guide)
+            TourButton { guide.start(MobileGuideSteps.workspace(grid: model.showGrid)) }
+                .accessibilityIdentifier("workspace-guide").tourTarget("workspace.help",in: guide)
             Button { importer = true } label: { Image(systemName: "plus") }
                 .disabled(model.busy).accessibilityLabel(L10n.tr("ipad.6b071abc6cf0")).accessibilityIdentifier("import-photos")
-                .mobileGuideTarget("workspace.import",in: guide)
+                .tourTarget("workspace.import",in: guide)
             Button(model.hdr ? "HDR" : "SDR") { model.toggleHDR() }
                 .font(.caption.weight(.semibold)).buttonStyle(.bordered).tint(model.hdr ? .orange : .gray).accessibilityIdentifier("display-mode").disabled(model.busy)
-                .mobileGuideTarget("workspace.hdr",in: guide)
+                .tourTarget("workspace.hdr",in: guide)
             if model.selected.count >= 2 {
                 Button { model.beginPanorama(); panoramaWorkspace = true } label: { Image(systemName: "pano") }
                     .disabled(model.busy).keyboardShortcut("m", modifiers: .control)
                     .accessibilityLabel(L10n.tr("ipad.2be61912014b")).accessibilityIdentifier("panorama-tool")
-                    .mobileGuideTarget("workspace.panorama",in: guide)
+                    .tourTarget("workspace.panorama",in: guide)
             }
             Menu {
                 Button(L10n.tr("ipad.40c527f3f714"), systemImage: "camera.filters") { tool = .lcc }.disabled(model.active == nil)
@@ -166,22 +176,22 @@ public struct MobileWorkspaceView: View {
                 Button(L10n.tr("ipad.ba7bc9604cf8"), systemImage: "checklist") { tool = .capabilities }
             } label: { Image(systemName: "slider.horizontal.3") }
                 .disabled(model.busy).accessibilityLabel(L10n.tr("5ca6730d4415")).accessibilityIdentifier("tools-menu")
-                .mobileGuideTarget("workspace.tools",in: guide)
+                .tourTarget("workspace.tools",in: guide)
             Button {
                 inspectorVisibility = !inspectorVisible
                 if inspectorVisible && model.showGrid && !selectMode { model.clearSelection() }
             } label: { Image(systemName: wide ? "sidebar.right" : "rectangle.bottomthird.inset.filled") }
                 .accessibilityAddTraits(inspectorVisible ? .isSelected : [])
                 .accessibilityLabel(L10n.tr("ipad.5602d0e1c70b")).accessibilityIdentifier("toggle-inspector")
-                .mobileGuideTarget("workspace.inspector",in: guide)
+                .tourTarget("workspace.inspector",in: guide)
             Button { tool = .export } label: { Image(systemName: "square.and.arrow.up") }
                 .disabled(!model.canExport || model.busy).accessibilityLabel(L10n.tr("76420433f22d")).accessibilityIdentifier("export-photo")
-                .mobileGuideTarget("workspace.export",in: guide)
+                .tourTarget("workspace.export",in: guide)
             Button { settingsWorkspace = true } label: { Image(systemName: "gearshape") }
                 .keyboardShortcut(",", modifiers: .control).accessibilityLabel(L10n.tr("df3d58c7d84b")).accessibilityIdentifier("settings-button")
-                .mobileGuideTarget("workspace.settings",in: guide)
+                .tourTarget("workspace.settings",in: guide)
         }.font(.body).buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 58).background(Color(white: 0.12))
-            .mobileGuideTarget("workspace.toolbar",in: guide)
+            .tourTarget("workspace.toolbar",in: guide)
     }
     private func tapPhoto(_ photo: MobilePhoto) {
         if selectMode {
@@ -348,7 +358,7 @@ public struct MobileWorkspaceView: View {
                     Button { model.movePhoto(by: 1, among: visiblePhotos) } label: { Image(systemName: "chevron.right") }
                         .disabled(visiblePhotos.last?.id == photo.id || model.busy).accessibilityIdentifier("next-photo").accessibilityLabel(L10n.tr("ipad.a471f92bee76"))
                 }.padding(10).background(.ultraThinMaterial, in: Capsule())
-                    .mobileGuideTarget("workspace.navigation",in: guide)
+                    .tourTarget("workspace.navigation",in: guide)
                     .frame(maxHeight: .infinity, alignment: .bottom).padding(12)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)

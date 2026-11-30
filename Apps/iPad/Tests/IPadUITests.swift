@@ -171,7 +171,15 @@ final class IPadUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["guide-step-title"].label,"Export and share")
         app.buttons["guide-next"].tap()
         XCTAssertEqual(app.staticTexts["guide-step-title"].label,"Help is always nearby")
+        app.buttons["guide-next"].tap()
+        XCTAssertEqual(app.staticTexts["guide-step-title"].label,"Find Settings")
+        app.buttons["guide-next"].tap()
+        for title in ["General","Library","Lens profiles"] {
+            XCTAssertTrue(app.staticTexts["guide-step-title"].wait(for:\.label,toEqual:title,timeout:10))
+            if title != "Lens profiles" {app.buttons["guide-next"].tap()}
+        }
         app.buttons["guide-close"].tap()
+        app.buttons["close-settings"].tap()
         XCTAssertTrue(app.buttons["photo-Sample-01.tiff"].waitForExistence(timeout: 60))
         app.terminate(); app.launchArguments = ["--demo","--test-onboarding"]; app.launch()
         XCTAssertTrue(app.buttons["photo-Sample-01.tiff"].waitForExistence(timeout: 30))
