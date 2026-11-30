@@ -52,6 +52,8 @@ public struct PanoramaSnapshot: Codable {
     var warps:[PanoramaTransform]?
     var tone: PanoramaToneSettings?
     // Optional for v1/v2 snapshots written before the capture mode was recorded.
+    var lowConfidenceSeams: [PanoramaNarrowSeam]?
+    var manuallyPlaced: Bool?
     var registrationMode:PanoramaRegistrationMode?
     var version=1
     var sources:[PanoramaSource],origins:[CGPoint],size:CGSize,whiteBalance:[Float]?
@@ -63,6 +65,8 @@ public struct PanoramaSnapshot: Codable {
         defer {context.clearCaches()}
         version=plan.warps == nil ? 1:2
         warps=plan.warps
+        lowConfidenceSeams = plan.lowConfidenceSeams.isEmpty ? nil : plan.lowConfidenceSeams
+        manuallyPlaced = plan.manuallyPlaced ? true : nil
         registrationMode=plan.registrationMode
         sources=plan.sources;origins=plan.origins;size=plan.size;whiteBalance=plan.whiteBalance.map {[$0.0,$0.1]}
         gains=plan.gains;ownership=plan.ownership;masks=plan.blendMasks;maskWidth=plan.maskWidth;maskHeight=plan.maskHeight
@@ -84,6 +88,8 @@ public struct PanoramaSnapshot: Codable {
             ownership:ownership,blendMasks:masks,photometricGains:try photometry.map {try $0.image()},maskWidth:maskWidth,maskHeight:maskHeight,
             optical:OpticalEstimate(center:nil,confidence:0,explanation:"",occludedEdges:[]),options:options,previewScale:1,previewImages:[],preview:nil)
         plan.tone=tone ?? .init()
+        plan.lowConfidenceSeams = lowConfidenceSeams ?? []
+        plan.manuallyPlaced = manuallyPlaced ?? false
         plan.registrationMode=registrationMode ?? .shift
         plan.warps=warps;plan.lccState=try lcc?.state();return plan
     }

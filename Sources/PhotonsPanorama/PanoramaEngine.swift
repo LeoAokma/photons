@@ -40,6 +40,15 @@ public final class PanoramaEngine {
                         shiftHints:[Int:PanoramaShiftPosition]=[:],axisBindings: PanoramaAxisBindings = .init(), allowLowConfidence: Bool = false, sensorOverride:SensorSize?=nil,
                         registrationMode:PanoramaRegistrationMode = .shift,
                         cancellation: PanoramaCancellation = .init(), progress: Progress = { _ in }) throws -> PanoramaPlan {
+        try analyzeSources(urls: urls, options: options, knownPositions: knownPositions, shiftHints: shiftHints,
+            axisBindings: axisBindings, allowLowConfidence: allowLowConfidence, preparePlacement: false,
+            sensorOverride: sensorOverride, registrationMode: registrationMode, cancellation: cancellation, progress: progress)
+    }
+
+    func analyzeSources(urls: [URL], options: PanoramaOptions = .init(),knownPositions:[Int:CGPoint]=[:],
+                        shiftHints:[Int:PanoramaShiftPosition]=[:],axisBindings: PanoramaAxisBindings = .init(), allowLowConfidence: Bool = false, preparePlacement: Bool = false, sensorOverride:SensorSize?=nil,
+                        registrationMode:PanoramaRegistrationMode = .shift,
+                        cancellation: PanoramaCancellation = .init(), progress: Progress = { _ in }) throws -> PanoramaPlan {
         guard urls.count >= 2 else { throw PanoramaFailure(urls.isEmpty ? L10n.tr("977f178f562a") : L10n.tr("2e0b7140c7cc")) }
         guard urls.count <= 16 else { throw PanoramaFailure(L10n.tr("fc6d0bd57867")) }
         var sources: [PanoramaSource] = []
@@ -65,14 +74,17 @@ public final class PanoramaEngine {
         var transforms: [PanoramaTransform]
         let scores: [Double], projective: Bool
         var narrowSeams: [PanoramaNarrowSeam] = []
-        if registrationMode == .shift && !axisBindings.isEmpty {
+        var pieces: [[Int]] = [], complete = true
+        if registrationMode == .shift && (!axisBindings.isEmpty || preparePlacement) {
             let pixelsPerMM = (sensorOverride ?? first.sensor).map {
                 CGSize(width: Double(grays[0].width) / $0.width, height: Double(grays[0].height) / $0.height)
             }
             let result = try PanoramaSliceRegistration.solve(fine: grays, coarse: coarse, positions: positions,
-                pixelsPerMM: pixelsPerMM, bindings: axisBindings, allowLowConfidence: allowLowConfidence, cancellation: cancellation, progress: progress)
+                pixelsPerMM: pixelsPerMM, bindings: axisBindings, allowLowConfidence: allowLowConfidence, keepPieces: preparePlacement, cancellation: cancellation, progress: progress)
             transforms = result.origins.map { .translation(CGPoint(x: $0.x / scale, y: $0.y / scale)) }
             narrowSeams = result.narrowSeams
+            pieces = result.pieces.isEmpty ? [Array(sources.indices)] : result.pieces
+            complete = result.complete
             scores = result.scores
             projective = false
         } else {
@@ -85,14 +97,17 @@ public final class PanoramaEngine {
         let size=CGSize(width:ceil(boxes.map(\.maxX).max()!-minX),height:ceil(boxes.map(\.maxY).max()!-minY))
         transforms=transforms.map {PanoramaTransform.translation(CGPoint(x:-minX,y:-minY)).multiplied(by:$0)}
         let origins=transforms.map {$0.point(.zero)}
-        guard size.width*size.height < 600_000_000 else { throw PanoramaFailure(L10n.tr("04fcf0f7a641")) }
+        guard preparePlacement || size.width*size.height < 600_000_000 else { throw PanoramaFailure(L10n.tr("04fcf0f7a641")) }
         var plan = PanoramaPlan(sources:sources,origins:origins,size:size,registrationScores:scores,whiteBalance:wb,
                                 gains:[Double](repeating:1,count:sources.count),ownership:[],maskWidth:0,maskHeight:0,
                                 optical:OpticalEstimate(center:nil,confidence:0,explanation:L10n.tr("bef4c76fe825"),occludedEdges:[]),
                                 options:options,previewScale:scale,previewImages:images,preview:nil)
+        plan.isRegistered = complete
+        plan.placementPieces = pieces
         plan.lowConfidenceSeams = narrowSeams
         plan.registrationMode = registrationMode
         if projective {plan.warps=transforms}
+        if preparePlacement { return plan }
         plan = try update(plan,options:options,cancellation:cancellation,progress:progress)
         return plan
     }

@@ -46,6 +46,8 @@ public struct PanoramaManifest: Codable {
     public var tone: PanoramaToneSettings?
     public var projection = "translation"
     /// Missing in legacy manifests, whose physical model remains the shift workflow.
+    public var lowConfidenceSeams: [PanoramaNarrowSeam]?
+    public var manuallyPlaced: Bool?
     public var registrationMode: PanoramaRegistrationMode? = nil
     public var canvas: CGSize
     /// Optional, unapplied editor crop in normalized coordinates of the exported file.
@@ -75,6 +77,8 @@ public struct PanoramaManifest: Codable {
                 bodyOrientation: PanoramaBodyOrientation = .degrees0, cameraBody: PanoramaCameraBody? = nil) {
         canvas=plan.size
         tone = plan.tone
+        lowConfidenceSeams = plan.lowConfidenceSeams.isEmpty ? nil : plan.lowConfidenceSeams
+        manuallyPlaced = plan.manuallyPlaced ? true : nil
         registrationMode=plan.registrationMode
         version=plan.warps == nil ? 1:2
         projection=plan.warps == nil ? "translation":"projective"

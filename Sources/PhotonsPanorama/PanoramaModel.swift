@@ -156,14 +156,16 @@ public enum PanoramaPreviewStatus: Equatable, Sendable {
 /// renderers. Export cannot call registration. Stored coordinates use an upper-left origin;
 /// only the Core Image compositor converts them to lower-left coordinates.
 public struct PanoramaPlan {
+    var placementPieces: [[Int]] = []
+    public internal(set) var manuallyPlaced = false
     public internal(set) var lowConfidenceSeams: [PanoramaNarrowSeam] = []
     public var tone = PanoramaToneSettings()
     public var registrationMode: PanoramaRegistrationMode = .shift
     public var isRegistered = true
     public var warps: [PanoramaTransform]? = nil
     public let sources: [PanoramaSource]
-    public let origins: [CGPoint]
-    public let size: CGSize
+    public internal(set) var origins: [CGPoint]
+    public internal(set) var size: CGSize
     public let registrationScores: [Double]
     public let whiteBalance: (Float, Float)?
     public var gains: [Double]

@@ -12,15 +12,18 @@ enum PanoramaSliceRegistration {
         let coarse: GrayRaster
         let fine: GrayRaster
         var axis: PanoramaAxisBindings.Axis? = nil
+        var members: [Int] = []
     }
     struct Result {
         let origins: [CGPoint]
         let scores: [Double]
         var narrowSeams: [PanoramaNarrowSeam] = []
+        var pieces: [[Int]] = []
+        var complete = true
     }
 
     static func solve(fine: [GrayRaster], coarse: [GrayRaster], positions: [Int: PanoramaShiftPosition],
-                      pixelsPerMM: CGSize?, bindings: PanoramaAxisBindings, allowLowConfidence: Bool = false, cancellation: PanoramaCancellation,
+                      pixelsPerMM: CGSize?, bindings: PanoramaAxisBindings, allowLowConfidence: Bool = false, keepPieces: Bool = false, cancellation: PanoramaCancellation,
                       progress: PanoramaEngine.Progress) throws -> Result {
         let frames = Array(fine.indices)
         guard (bindings.rows + bindings.columns).joined().allSatisfy(frames.indices.contains) else {
@@ -138,6 +141,7 @@ enum PanoramaSliceRegistration {
                 }
             }}
         }
+        let reliableEdges = edges
         var narrowSeams: [PanoramaNarrowSeam] = []
         if allowLowConfidence && slices.count > 1 && fit(frames, edges: edges, columns: column, rows: row, angle: angle) == nil {
             for (i, a) in slices.enumerated() { for j in slices.indices where j > i {
@@ -155,18 +159,57 @@ enum PanoramaSliceRegistration {
                     let lengthB = Double(axis == .row ? b.fine.height : b.fine.width)
                     let shift = axis == .row ? m.offset.y : m.offset.x
                     let overlap = max(0, min(lengthA, shift+lengthB) - max(0, shift)) / min(lengthA,lengthB)
-                    narrowSeams.append(.init(first: runs.first { $0.frames.first == a.anchor }!.frames,
-                                             second: runs.first { $0.frames.first == b.anchor }!.frames, overlapFraction: overlap))
+                    narrowSeams.append(.init(first: a.members,
+                                             second: b.members, overlapFraction: overlap))
                     edges.append(Edge(a: a.anchor, b: b.anchor,
                                       offset: CGPoint(x: m.offset.x-dx, y: m.offset.y-dy), score: m.score))
                 }
             }}
         }
-        guard !edges.isEmpty, let origins = fit(frames, edges: edges, columns: column, rows: row, angle: angle) else {
-            throw PanoramaFailure(L10n.tr("panorama.bind.insufficient"))
+        let origins = edges.isEmpty ? nil : fit(frames, edges: edges, columns: column, rows: row, angle: angle)
+        if !keepPieces {
+            guard let origins else { throw PanoramaFailure(L10n.tr("panorama.bind.insufficient")) }
+            var solution = result(frames, origins: origins, edges: edges)
+            solution.narrowSeams = narrowSeams
+            return solution
         }
-        var solution = result(frames, origins: origins, edges: edges)
-        solution.narrowSeams = narrowSeams
+
+        // Freeze only components whose ordinary image measurements fit together. If a loop
+        // conflicts, each individually solved strip stays intact and can be moved separately.
+        var labels = frames
+        for e in reliableEdges where labels[e.a] != labels[e.b] {
+            let before = labels[e.b], after = labels[e.a]
+            for i in frames where labels[i] == before { labels[i] = after }
+        }
+        var pieces: [[Int]] = []
+        var draft = Array(repeating: CGPoint.zero, count: frames.count)
+        var cursor: CGFloat = 0
+        func place(_ group: [Int], _ relative: [CGPoint]) {
+            pieces.append(group)
+            let bounds = zip(group, relative).reduce(CGRect.null) { box, pair in
+                box.union(CGRect(origin: pair.1, size: CGSize(width: fine[pair.0].width, height: fine[pair.0].height)))
+            }
+            for (i,p) in zip(group, relative) {
+                draft[i] = CGPoint(x: p.x-bounds.minX, y: cursor+p.y-bounds.minY)
+            }
+            cursor += bounds.height*0.85
+        }
+        for component in Dictionary(grouping: frames, by: { labels[$0] }).values.sorted(by: { $0[0] < $1[0] }) {
+            func local(_ group: [Int]) -> [CGPoint]? {
+                fit(group, edges: reliableEdges.filter { group.contains($0.a) && group.contains($0.b) },
+                    columns: column, rows: row, angle: angle)
+            }
+            if let relative = local(component) { place(component,relative); continue }
+            for slice in slices where component.contains(slice.anchor) {
+                let members = slice.members.isEmpty ? [slice.anchor] : slice.members
+                if let relative = local(members) { place(members,relative) }
+                else { for i in members { place([i],[.zero]) } }
+            }
+        }
+        var solution = result(frames, origins: origins ?? draft, edges: origins == nil ? reliableEdges : edges)
+        solution.narrowSeams = origins == nil ? [] : narrowSeams
+        solution.pieces = pieces
+        solution.complete = origins != nil
         return solution
     }
 
@@ -308,6 +351,6 @@ enum PanoramaSliceRegistration {
             }
         }
         return Slice(anchor: group[0], origin: CGPoint(x: x0,y: y0),
-                     coarse: .init(width: w/2,height: h/2,values: half), fine: .init(width: w,height: h,values: values), axis: axis)
+                     coarse: .init(width: w/2,height: h/2,values: half), fine: .init(width: w,height: h,values: values), axis: axis, members: group)
     }
 }

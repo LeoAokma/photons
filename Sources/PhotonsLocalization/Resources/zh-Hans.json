@@ -1,4 +1,6 @@
 {
+  "panorama.place.previewError": "无法生成排布预览。",
+  "panorama.place.manualReview": "部分图块的位置仅由手动指定。",
   "panorama.bind.marginMatch": "正在检查条带 {0} 与 {1} 边缘的细节",
   "panorama.bind.regionMatch": "正在核对条带 {0} 与 {1} 的不同重叠区域",
   "panorama.bind.title": "照片绑定",
