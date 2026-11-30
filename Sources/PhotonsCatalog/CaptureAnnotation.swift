@@ -34,6 +34,19 @@ public extension Catalog {
         }
     }
 
+    func captureAnnotations(for assetIDs: [String]) throws -> [CaptureAnnotation] {
+        try dbQueue.read { db in
+            var records: [String:CaptureAnnotation] = [:]
+            for start in stride(from:0,to:assetIDs.count,by:400) {
+                let chunk=Array(assetIDs[start..<min(start+400,assetIDs.count)])
+                for record in try CaptureAnnotation.filter(keys:chunk).fetchAll(db) {
+                    records[record.assetID]=record
+                }
+            }
+            return assetIDs.map {records[$0] ?? CaptureAnnotation(assetID:$0)}
+        }
+    }
+
     /// Compare in the same transaction as the write so two windows cannot silently overwrite a draft.
     func saveCaptureAnnotation(_ draft: CaptureAnnotation, replacing original: CaptureAnnotation) throws {
         try saveCaptureAnnotations([.init(original:original, value:draft)])

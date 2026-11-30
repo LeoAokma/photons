@@ -34,7 +34,7 @@ struct MobileInspector: View {
 
     private func inspectorContent(inlineHistogram: Bool) -> some View {
         VStack(spacing: 0) {
-            if let plan = model.plan {
+            if let plan = model.plan, !model.showGrid {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         if inlineHistogram, let histogram = model.frame?.histogram {
@@ -79,17 +79,18 @@ struct MobileInspector: View {
                         }
                     }.padding(16)
                 }
-            } else if let photo = model.active {
+            } else if let photo = model.active ?? model.selectedPhotos.first {
                 Picker(L10n.tr("ipad.da188e3b1cef"), selection: $tab) {
                     ForEach(["ipad.fd8a7d7b3e7b", "e40fffdb9798", "ca4842bc9e80", "5467922dce50"], id: \.self) { Text(L10n.tr($0)).tag($0) }
                 }.pickerStyle(.segmented).padding(.horizontal, 10)
                 Form {
                     if tab == "ipad.fd8a7d7b3e7b" {
                         Section(L10n.tr("e7028601e7da")) {
-                            Text(photo.name).font(.caption).lineLimit(1)
-                            CaptureAnnotationEditor(assetID: photo.id) {
+                            let ids=model.showGrid && !model.selected.isEmpty ? model.selected.sorted() : [photo.id]
+                            if ids.count == 1 {Text((model.showGrid ? model.selectedPhotos.first?.name : nil) ?? photo.name).font(.caption).lineLimit(1)}
+                            CaptureAnnotationEditor(assetIDs: ids) {
                                 try await model.engine.captureAnnotationCatalog()
-                            }.id(photo.id)
+                            }.id(ids)
                         }
                     }
                     switch tab {

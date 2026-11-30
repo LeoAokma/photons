@@ -561,11 +561,12 @@ public struct InspectorView: View {
                 }
                 if let photo = session.anchorAsset, let library = session.libraryURL {
                     Divider().padding(.vertical, 3)
-                    CaptureAnnotationEditor(assetID: photo.id) {
+                    let ids=session.mode == .grid && session.selection.count > 1 ? session.selection.sorted() : [photo.id]
+                    CaptureAnnotationEditor(assetIDs: ids) {
                         try session.captureAnnotationCatalog(in: library)
                     }
                     .controlSize(.small)
-                    .id(library.appendingPathComponent(photo.id))
+                    .id(ids).id(library)
                 }
             }
         }

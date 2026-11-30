@@ -85,17 +85,25 @@ public struct CaptureAnnotationEditor: View {
     @State private var equipment = AnnotationEquipment()
     @State private var failure: String?
 
-    private let assetID: String
+    private let assetIDs: [String]
+    @State private var records: [CaptureAnnotation] = []
+    @State private var dirty: Set<CaptureReading> = []
+    private let mixedID = "__mixed_capture_equipment__"
     private let openCatalog: () async throws -> Catalog
 
     public init(assetID: String, catalog: @escaping () async throws -> Catalog) {
-        self.assetID = assetID
+        self.init(assetIDs:[assetID],catalog:catalog)
+    }
+
+    public init(assetIDs:[String], catalog:@escaping () async throws -> Catalog) {
+        self.assetIDs = assetIDs
         self.openCatalog = catalog
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(L10n.tr("captureAnnotation.title")).font(.caption.weight(.semibold))
+            Text(assetIDs.count > 1 ? L10n.tr("captureAnnotation.batch",String(assetIDs.count)) : L10n.tr("captureAnnotation.title"))
+                .font(.caption.weight(.semibold)).accessibilityIdentifier("captureAnnotation.title")
             if let draft {
                 equipmentPicker("body", options: equipment.bodies, id: \.bodyID, name: \.bodyName)
                 equipmentPicker("lens", options: equipment.lenses, id: \.lensID, name: \.lensName)
@@ -117,7 +125,7 @@ public struct CaptureAnnotationEditor: View {
         .accessibilityElement(children: .contain)
         .help(L10n.tr("captureAnnotation.hint"))
         .onReceive(NotificationCenter.default.publisher(for:.solvedCapturePositionsSaved)) { note in
-            guard let ids=note.object as? Set<String>,ids.contains(assetID),focused == nil else {return}
+            guard let ids=note.object as? Set<String>,!ids.isDisjoint(with:assetIDs),focused == nil else {return}
             Task { await load() }
         }
         .onChange(of: focused) { previous, _ in
@@ -144,38 +152,60 @@ public struct CaptureAnnotationEditor: View {
         do {
             let db = try await openCatalog()
             try Task.checkCancellation()
-            let record = try db.captureAnnotation(for: assetID)
+            records = try db.captureAnnotations(for:assetIDs)
+            dirty.removeAll()
             catalog = db
-            draft = CaptureAnnotationDraft(record, locale: locale)
+            rebuildDraft()
             failure = nil
         } catch is CancellationError { }
         catch { failure = error.localizedDescription }
     }
 
-    private func persist(_ value: CaptureAnnotation) {
-        guard let catalog, let saved = draft?.record, saved != value else { return }
-        do {
-            try catalog.saveCaptureAnnotation(value, replacing: saved)
-            draft?.record = value
-            failure = nil
-        } catch { failure = error.localizedDescription }
+    private func mixed(_ reading:CaptureReading) -> Bool {
+        let values = records.map { $0[keyPath:reading.field] }
+        return Set(values).count > 1
     }
 
-    private func commit(_ readings: [CaptureReading]) {
-        guard let draft else { return }
-        var updated = draft.record
-        for reading in readings {
-            if let value = draft.applying(reading, to: updated) { updated = value }
+    private func rebuildDraft() {
+        guard let first=records.first else { draft=nil; return }
+        var updated=CaptureAnnotationDraft(first,locale:locale)
+        for reading in CaptureReading.allCases {
+            if dirty.contains(reading) {updated.text[reading]=draft?.text[reading]}
+            else if mixed(reading) {updated.text[reading]=nil}
         }
-        persist(updated)
+        draft=updated
+    }
+
+    private func persist(_ updated:[CaptureAnnotation], finished:Set<CaptureReading> = []) {
+        guard let catalog,updated.count == records.count else {return}
+        let changes=zip(records,updated).compactMap { original,value in
+            original == value ? nil : CaptureAnnotationChange(original:original,value:value)
+        }
+        do {
+            if !changes.isEmpty {try catalog.saveCaptureAnnotations(changes)}
+            records=updated
+            dirty.subtract(finished)
+            rebuildDraft()
+            failure=nil
+        } catch { failure=error.localizedDescription }
+    }
+
+    private func commit(_ readings:[CaptureReading]) {
+        guard let draft else {return}
+        let edited=dirty.intersection(readings).filter {draft.applying($0,to:draft.record) != nil}
+        guard !edited.isEmpty else {return}
+        persist(records.map { record in
+            edited.reduce(record) { value,reading in draft.applying(reading,to:value) ?? value }
+        },finished:Set(edited))
     }
 
     private func field(_ reading: CaptureReading) -> some View {
         let title = L10n.tr("captureAnnotation." + reading.rawValue) + " (" + reading.unit + ")"
         return VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            TextField(L10n.tr("captureAnnotation.unfilled"), text: Binding(
-                get: { draft?.text[reading] ?? "" }, set: { draft?.text[reading] = $0 }))
+            HStack(spacing:2) {
+            TextField(L10n.tr(mixed(reading) ? "captureAnnotation.mixed" : "captureAnnotation.unfilled"), text: Binding(
+                get: { draft?.text[reading] ?? "" }, set: { draft?.text[reading] = $0;dirty.insert(reading) }))
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("captureAnnotation." + reading.rawValue)
                 .textFieldStyle(.roundedBorder)
@@ -184,26 +214,37 @@ public struct CaptureAnnotationEditor: View {
                 #if os(iOS)
                 .keyboardType(.numbersAndPunctuation)
                 #endif
+                if mixed(reading) {
+                    Button {draft?.text[reading]="";dirty.insert(reading);commit([reading])} label: {Image(systemName:"xmark.circle")}
+                        .buttonStyle(.plain).accessibilityLabel(L10n.tr("captureAnnotation.clear",title))
+                }
+            }
         }.frame(maxWidth: .infinity)
     }
 
     private func equipmentPicker(_ key: String, options: [EquipmentOption],
                                  id: WritableKeyPath<CaptureAnnotation, String?>,
                                  name: WritableKeyPath<CaptureAnnotation, String?>) -> some View {
-        let selected = draft?.record[keyPath: id]
+        let mixed = Set(records.map {$0[keyPath:id]}).count > 1
+        let selected = mixed ? mixedID : records.first?[keyPath:id]
         let title = L10n.tr("captureAnnotation." + key)
         return HStack(spacing: 4) {
             Text(title).font(.caption).fixedSize()
             Spacer(minLength: 2)
-            Picker(title, selection: Binding<String?>(get: { draft?.record[keyPath: id] }, set: { newID in
-                guard var value = draft?.record, value[keyPath: id] != newID else { return }
-                value[keyPath: id] = newID
-                value[keyPath: name] = options.first { $0.id == newID }?.name
-                persist(value)
+            Picker(title, selection: Binding<String?>(get: { selected }, set: { newID in
+                guard newID != mixedID, newID != selected else {return}
+                let chosenName=options.first { $0.id == newID }?.name
+                persist(records.map { original in
+                    var value=original
+                    value[keyPath:id]=newID
+                    value[keyPath:name]=chosenName
+                    return value
+                })
             })) {
+                if mixed {Text(L10n.tr("captureAnnotation.mixed")).tag(Optional(mixedID))}
                 Text(L10n.tr("captureAnnotation.unfilled")).tag(String?.none)
                 ForEach(options) { Text($0.name).tag(Optional($0.id)) }
-                if let selected, !options.contains(where: { $0.id == selected }) {
+                if let selected, !mixed, !options.contains(where: { $0.id == selected }) {
                     Text(draft?.record[keyPath: name] ?? selected).tag(Optional(selected))
                 }
             }

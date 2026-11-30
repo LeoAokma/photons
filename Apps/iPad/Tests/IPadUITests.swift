@@ -2,6 +2,34 @@ import XCTest
 
 final class IPadUITests: XCTestCase {
     @MainActor
+    func testGridBatchCaptureReadingsWriteOnlyTheEditedAxis() throws {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments=["--demo","--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"]="en"
+        app.launch();XCUIDevice.shared.orientation = .landscapeLeft
+        let first=app.buttons["photo-Sample-01.tiff"],second=app.buttons["photo-Sample-02.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout:60))
+        first.press(forDuration:0.7);second.tap()
+        let field=app.textFields["captureAnnotation.shiftX"]
+        if !field.waitForExistence(timeout:3) {app.buttons["toggle-inspector"].tap()}
+        XCTAssertTrue(app.staticTexts["captureAnnotation.title"].wait(for:\.label,toEqual:"Capture annotations · 2 photos",timeout:10))
+        field.tap();field.typeText("0")
+        app.textFields["captureAnnotation.tilt"].tap()
+        app.terminate()
+        app.launchArguments=["--demo"];app.launch()
+        XCTAssertTrue(first.waitForExistence(timeout:30))
+        first.doubleTap()
+        XCTAssertTrue(field.waitForExistence(timeout:10))
+        XCTAssertEqual(Double(field.value as? String ?? ""),0)
+        app.buttons["next-photo"].tap()
+        XCTAssertTrue(app.staticTexts["current-photo-name"].wait(for:\.label,toEqual:"Sample-02.tiff",timeout:10))
+        XCTAssertTrue(field.waitForExistence(timeout:10))
+        XCTAssertEqual(Double(field.value as? String ?? ""),0)
+        XCTAssertEqual(app.textFields["captureAnnotation.shiftY"].value as? String,app.textFields["captureAnnotation.shiftY"].placeholderValue)
+    }
+
+    @MainActor
     func testInlineCaptureAnnotationsFollowTheSelectedPhoto() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
