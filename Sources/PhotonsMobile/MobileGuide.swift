@@ -171,6 +171,7 @@ enum MobileGuideSteps {
         .init("quickstart.import",target: "workspace.import"),
         .init("quickstart.browse",target: "workspace.grid"),
         .init("quickstart.stitch",target: "workspace.grid"),
+        .init("workspace.export",fallback: "workspace.toolbar"),
         .init("quickstart.help",target: "workspace.help")
     ]
     static let panoramaControlTargets: Set<String> = ["panorama.camera","panorama.positions","panorama.coordinates","panorama.guidance","panorama.perspective","panorama.alignment","panorama.solve","panorama.lcc"]

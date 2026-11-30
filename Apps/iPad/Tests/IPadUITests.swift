@@ -168,6 +168,8 @@ final class IPadUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["guide-step-title"].waitForExistence(timeout: 15))
         XCTAssertEqual(app.staticTexts["guide-step-title"].label,"Welcome to Photons")
         for _ in 0..<4 { app.buttons["guide-next"].tap() }
+        XCTAssertEqual(app.staticTexts["guide-step-title"].label,"Export and share")
+        app.buttons["guide-next"].tap()
         XCTAssertEqual(app.staticTexts["guide-step-title"].label,"Help is always nearby")
         app.buttons["guide-close"].tap()
         XCTAssertTrue(app.buttons["photo-Sample-01.tiff"].waitForExistence(timeout: 60))
