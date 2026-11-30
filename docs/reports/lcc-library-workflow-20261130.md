@@ -68,3 +68,12 @@
 | LCC-06a | 42e805fc | 输出 EXIF / XMP 全景标签 |
 | LCC-06b | ae495fc3 | 新旧图库识别、单选和混选保护 |
 | LCC-07 | 本节提交 Verify local build 21 and the existing marked photo library | 本地安装、迁移和原图库验收 |
+
+## LCC-08 · 过期本地应用副本
+
+依赖 LCC-07（a07ecde6）。核对旧版 14、16、17、18、20 的 Info.plist 版本和提交戳，对应的五个源码提交均为当前 main 的祖先。每个目录仅包含待清理的 Mac 应用，无正在使用这些文件的进程。使用系统废纸篓归档，版本目录分别为 ~/.Trash/studio-035-14-guide、~/.Trash/studio-035-16-inline-bindings、~/.Trash/studio-035-17-low-confidence、~/.Trash/studio-035-18-standalone-lcc 和 ~/.Trash/studio-035-20-inline-capture。复核 local/out 的版本目录只含指向已安装 build 21 的应用链接。分发签名归档、源码和照片独立存放。
+
+| 编号 | 独立提交 | 用途 |
+| --- | --- | --- |
+| LCC-07 | a07ecde6 | 本地 build 21 与原图库验收 |
+| LCC-08 | 本节提交 Retire superseded local Studio app bundles after build 21 verification | 清理可恢复的旧版本地软件 |
