@@ -26,7 +26,7 @@ public enum LCCCorrectionEngine {
         guard plan.preview != nil else { throw PanoramaFailure(L10n.tr("ipad.9d1d128ebb9f")) }
     }
 
-    public static func single(scene:PanoramaSource,profile:LCCLensProfile,position:CGPoint? = nil,refine:Bool,physicalPosition:Bool = false,
+    public static func single(scene:PanoramaSource,profile:LCCLensProfile,position:CGPoint? = nil,refine:Bool,physicalPosition:Bool = false, reading:PanoramaShiftPosition? = nil,
                               body:PanoramaCameraBody = .alpa12Max,orientation:PanoramaBodyOrientation = .degrees0,
                               cancellation:PanoramaCancellation = .init(),progress:PanoramaEngine.Progress = {_ in}) throws->(plan:PanoramaPlan,position:CGPoint) {
         guard let sensor=scene.sensor else {throw PanoramaFailure(L10n.tr("2b2e356aa95e"))}
@@ -39,7 +39,7 @@ public enum LCCCorrectionEngine {
         } ?? .zero
         if refine || position == nil {
             offset=try LCCPositionSolver.solve(plan:plan,fields:fields,sensor:sensor,cameraBody:body,bodyOrientation:orientation,
-                approximateOffset:position == nil ? nil:offset,searchRadius:3,cancellation:cancellation,progress:progress).offsetMM
+                shiftHints:reading.map { [0:$0] } ?? [:], approximateOffset:position == nil ? nil:offset,searchRadius:3,cancellation:cancellation,progress:progress).offsetMM
         }
         let corrected=try engine.applyingLCC(plan,profile:profile,fields:fields,offsetMM:offset,sensor:sensor,crop:false,
             cancellation:cancellation,rebuildSeams:false,protectHighlights:false,whiteBalanceOverride:plan.whiteBalance,cameraBody:body,bodyOrientation:orientation)

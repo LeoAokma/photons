@@ -13,8 +13,8 @@ public final class PanoramaWindowController: NSWindowController, NSWindowDelegat
     public var onExported: (URL,@escaping(String?)->Void)->Void {
         get {model.onExported} set {model.onExported=newValue}
     }
-    public init(urls: [URL]) {
-        model = PanoramaWindowModel(urls:urls)
+    public init(urls: [URL], library: CapturePositionLibrary? = nil) {
+        model = PanoramaWindowModel(urls:urls, library:library)
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1240,height:820),
                               styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         window.title = L10n.tr("8b92765d86d0"); window.minSize = NSSize(width:980,height:690); window.isReleasedWhenClosed = false
@@ -75,11 +75,21 @@ final class PanoramaWindowModel: ObservableObject {
     private var exportWindow: PanoramaExportController?
     private var cancellation = PanoramaCancellation()
     private let queue = DispatchQueue(label:"Photons.panorama",qos:.userInitiated)
+    let captureLibrary: CapturePositionLibrary?
     private let profileStore: LCCProfileStore
-    init(urls: [URL], profileStore: LCCProfileStore = LCCProfileStore()) {
+    init(urls: [URL], library: CapturePositionLibrary? = nil, profileStore: LCCProfileStore = LCCProfileStore()) {
+        self.captureLibrary = library
         self.profileStore = profileStore
         sourceAccess = urls.map { FileAccessStore.shared.access(to: $0) }
-        self.urls = sourceAccess.map(\.url); refreshLCC()
+        self.urls = sourceAccess.map(\.url)
+        do {
+            shiftHints = try library?.hints(for: self.urls) ?? [:]
+            let gear = try library?.equipment(for: self.urls)
+            if let body = gear?.body { cameraBody = body }
+            if let lens = gear?.lens { selectedLensProfileID = lens.uuidString }
+        }
+        catch { self.error = error.localizedDescription }
+        refreshLCC()
     }
     func cancel() { cancellation.cancel(); alignmentWindow?.close(); exportWindow?.dismiss() }
     func setBody(_ body:PanoramaCameraBody) {
@@ -316,7 +326,7 @@ final class PanoramaWindowModel: ObservableObject {
             LCCProfileLibraryWindowController.shared.open(select:UUID(uuidString:selectedLensProfileID))
             return
         }
-        let controller = LCCWindowController(urls:urls)
+        let controller = LCCWindowController(urls:urls, library:captureLibrary)
         controller.onClose = { [weak self] in self?.refreshLCC(); self?.lccWindow = nil }
         lccWindow = controller; controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil)
     }

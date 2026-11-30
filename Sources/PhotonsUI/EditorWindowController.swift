@@ -1,6 +1,7 @@
 import PhotonsLocalization
 import AppKit
 import PhotonsCatalog
+import PhotonsWorkspaceUI
 import PhotonsCore
 import PhotonsFileAccess
 
@@ -78,6 +79,13 @@ public final class EditorWindowController: NSWindowController {
         count == 0 ? L10n.tr("977f178f562a") : (count == 1 ? L10n.tr("2e0b7140c7cc") : nil)
     }
 
+    private func capturePositions() throws -> CapturePositionLibrary? {
+        guard let url = session.libraryURL else { return nil }
+        let catalog = try session.captureAnnotationCatalog(in: url)
+        let sources = session.selectedAssets.compactMap { asset in session.fileURL(for: asset).map { ($0, asset.id) } }
+        return .init(catalog: catalog, sources: sources)
+    }
+
     @objc public func panoramaAction(_ sender: Any?) {
         let assets = session.selectedAssets
         if let message = Self.panoramaSelectionMessage(count: assets.count) {
@@ -87,14 +95,18 @@ public final class EditorWindowController: NSWindowController {
         guard urls.count == assets.count, urls.allSatisfy({ FileManager.default.isReadableFile(atPath: $0.path) }) else {
             showToolMessage(L10n.tr("f809c05c0b95")); return
         }
-        let controller = PanoramaWindowController(urls: urls)
+        let library: CapturePositionLibrary?
+        do { library = try capturePositions() } catch { showToolMessage(error.localizedDescription); return }
+        let controller = PanoramaWindowController(urls: urls, library: library)
         controller.onExported = importExportedPhoto()
         controller.onClose = { [weak self, weak controller] in self?.toolWindows.removeAll { $0 === controller } }
         toolWindows.append(controller); controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil)
     }
 
     @objc public func lccAction(_ sender: Any?) {
-        let controller = LCCWindowController(urls: session.selectedAssets.compactMap { session.fileURL(for: $0) })
+        let library: CapturePositionLibrary?
+        do { library = try capturePositions() } catch { showToolMessage(error.localizedDescription); return }
+        let controller = LCCWindowController(urls: session.selectedAssets.compactMap { session.fileURL(for: $0) }, library: library)
         controller.onExported = importExportedPhoto()
         controller.onClose = { [weak self, weak controller] in self?.toolWindows.removeAll { $0 === controller } }
         toolWindows.append(controller); controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil)

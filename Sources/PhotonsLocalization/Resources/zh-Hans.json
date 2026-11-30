@@ -1927,6 +1927,7 @@
   "captureAnnotation.shiftY": "竖直移轴",
   "captureAnnotation.tilt": "俯仰",
   "captureAnnotation.swing": "摇摆",
+  "lcc.libraryReading": "图库移轴（mm）· X {0}，Y {1}",
   "captureAnnotation.hint": "未知读数留空。水平向右、竖直向上为正，俯仰和摇摆按器材刻度记录正负。标注保存在当前图库。",
   "captureAnnotation.invalid": "请输入有效的拍摄读数。",
   "captureAnnotation.conflict": "另一窗口已修改这张照片的拍摄信息。请重新读取已保存的读数。",

@@ -152,6 +152,14 @@ struct MobilePanoramaWorkspace: View {
                 else { manualSensor = true }
                 positions = Dictionary(uniqueKeysWithValues: photos.indices.map { ($0, CGPoint.zero) })
                 profileID = model.profiles.first?.id
+                if mode == .shift {
+                    let library = try await model.engine.capturePositions(photos)
+                    hints = try library.hints(for:photos.map(\.url))
+                    let gear = try library.equipment(for: photos.map(\.url))
+                    if let body = gear.body { bodyType = body }
+                    if let lens = gear.lens, model.profiles.contains(where: { $0.id == lens }) { profileID = lens }
+                    guided = !hints.isEmpty
+                }
                 align()
             } catch { model.error = error.localizedDescription }
         }

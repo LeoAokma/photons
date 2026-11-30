@@ -65,14 +65,22 @@ public extension LCCCorrectionEngine {
     /// geometry and use the same profile/scene search as the stitching workspace. Original RAWs
     /// are not required, and rendered RGB samples are never compared to camera-CFA calibrations.
     static func resolvePostProcessPosition(scene:PanoramaSource,manifest:PanoramaManifest,profile:LCCLensProfile,
-                                          cameraBody:PanoramaCameraBody = .alpa12Max,
+                                          cameraBody:PanoramaCameraBody = .alpa12Max, pictureReading: PanoramaShiftPosition? = nil,
                                           cancellation:PanoramaCancellation = .init(),
                                           progress:PanoramaEngine.Progress = {_ in}) throws -> LCCPositionSolution {
         try manifest.validate()
         guard manifest.registrationMode != .perspective else { throw PanoramaFailure(PanoramaRegistrationMode.perspectiveLCCNotice) }
         guard manifest.geometryUnrecoverable != true else {throw PanoramaFailure(L10n.tr("fc7ac1c0b0ab"))}
+        let center = manifest.pictureCenter() ?? .zero
+        func withReading(_ offset: CGPoint) -> CGPoint {
+            CGPoint(x: pictureReading?.x.map { center.x - $0 } ?? offset.x,
+                    y: pictureReading?.y.map { center.y - $0 } ?? offset.y)
+        }
+        if pictureReading?.point != nil {
+            return .init(offsetMM:withReading(.zero),explanation:L10n.tr("lcc.position.recorded"),flatCount:0)
+        }
         if let offset=manifest.profileOffsetMM,offset.x.isFinite,offset.y.isFinite {
-            return .init(offsetMM:offset,explanation:L10n.tr("lcc.position.recorded"),flatCount:0)
+            return .init(offsetMM:withReading(offset),explanation:L10n.tr("lcc.position.recorded"),flatCount:0)
         }
         let recorded=manifest.frames.indices.compactMap {i -> CGPoint? in
             guard let shift=manifest.frames[i].shiftMM,shift.x.isFinite,shift.y.isFinite else {return nil}
@@ -80,7 +88,7 @@ public extension LCCCorrectionEngine {
         }
         if let first=recorded.first {
             guard recorded.allSatisfy({hypot($0.x-first.x,$0.y-first.y)<0.1}) else {throw PanoramaFailure(L10n.tr("lcc.position.inconsistent"))}
-            return .init(offsetMM:first,explanation:L10n.tr("lcc.position.recorded"),flatCount:0)
+            return .init(offsetMM:withReading(first),explanation:L10n.tr("lcc.position.recorded"),flatCount:0)
         }
         var rendered=profile
         rendered.captures=try profile.captures.map {capture in
@@ -145,7 +153,9 @@ public extension LCCCorrectionEngine {
         }
         guard !coverage.isEmpty else {throw PanoramaFailure(L10n.tr("lcc.position.geometry"))}
         progress(L10n.tr("2fdf398a243c"))
-        let result=try LCCPositionSolver.search(observations:observations,xRange:bounds.minX...bounds.maxX,yRange:bounds.minY...bounds.maxY,flat:false,cancellation:cancellation) {offset in
+        let xr = LCCPositionSolver.guidedRange(bounds.minX...bounds.maxX, origins: pictureReading?.x.map { [center.x - $0] } ?? [])
+        let yr = LCCPositionSolver.guidedRange(bounds.minY...bounds.maxY, origins: pictureReading?.y.map { [center.y - $0] } ?? [])
+        let result=try LCCPositionSolver.search(observations:observations,xRange:xr,yRange:yr,flat:false,cancellation:cancellation) {offset in
             var missing=0
             for sample in coverage where !calibrations[sample.frame].region.contains(CGPoint(x:sample.point.x-offset.x,y:sample.point.y-offset.y)) {
                 missing += 1

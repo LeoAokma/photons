@@ -13,8 +13,8 @@ public final class LCCWindowController: NSWindowController, NSWindowDelegate {
         get { model.onExported }
         set { model.onExported = newValue }
     }
-    public init(urls: [URL]) {
-        model = LCCWindowModel(urls:urls)
+    public init(urls: [URL], library: CapturePositionLibrary? = nil) {
+        model = LCCWindowModel(urls:urls, library:library)
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1240,height:820),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         window.title = L10n.tr("4070f55d9a88"); window.minSize = NSSize(width:1000,height:650); window.isReleasedWhenClosed = false
         super.init(window:window); window.delegate = self; model.window = window
@@ -45,6 +45,7 @@ final class LCCWindowModel: ObservableObject {
     @Published var shiftX = 0.0
     @Published var shiftY = 0.0
     @Published var positionConfirmed = false
+    @Published var libraryReading: PanoramaShiftPosition?
     @Published var refine = true
     @Published var manifests:[Int:PanoramaManifest] = [:]
     @Published var profilePreview:PanoramaPlan?
@@ -57,6 +58,7 @@ final class LCCWindowModel: ObservableObject {
     private var previewSourceURL: URL?
     @Published var showingOriginal = false
     var displayedPlan: PanoramaPlan? { showingOriginal ? uncorrectedPreview : profilePreview }
+    let captureLibrary: CapturePositionLibrary?
     private let profileStore: LCCProfileStore
     private(set) var alignmentWindow:LCCAlignmentWindowController?
     private var resultWindow:NSWindow?
@@ -67,7 +69,8 @@ final class LCCWindowModel: ObservableObject {
 
     private var sourceAccess: [FileAccess] = []
     private let queue = DispatchQueue(label:"Photons.lcc",qos:.userInitiated)
-    init(urls:[URL], profileStore: LCCProfileStore = .init()) {
+    init(urls: [URL], library: CapturePositionLibrary? = nil, profileStore: LCCProfileStore = .init()) {
+        self.captureLibrary = library
         self.profileStore = profileStore
         sourceAccess = urls.map { FileAccessStore.shared.access(to: $0) }
         self.urls = sourceAccess.map(\.url)
@@ -147,7 +150,7 @@ final class LCCWindowModel: ObservableObject {
         let flat=traditional ? flats[assignments[index]].source.url:nil
         let id=UUID(uuidString:profileID),position=CGPoint(x:shiftX,y:shiftY),refine=self.refine
         let suppliedPosition=positionConfirmed,body=cameraBody,orientation=bodyOrientation,reference=referenceFrame
-        let pictureCenter=usePictureCenter, store=profileStore
+        let pictureCenter=usePictureCenter, store=profileStore, reading=libraryReading
         busy=true;error=nil;status=L10n.tr("c7bbd14f9634");cancellation=PanoramaCancellation()
         let token=cancellation
         queue.async { [weak self] in
@@ -169,7 +172,7 @@ final class LCCWindowModel: ObservableObject {
                             guard let value=pictureCenter ? manifest.offset(pictureCenter:position):manifest.offset(reference:reference,position:framePosition) else {throw PanoramaFailure(L10n.tr("lcc.position.geometry"))}
                             offset=value;explanation=L10n.tr(pictureCenter ? "lcc.position.manualCenter":"lcc.position.manual")
                         } else {
-                            let solution=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:manifest,profile:profile,cameraBody:body,cancellation:token,progress:progress)
+                            let solution=try LCCCorrectionEngine.resolvePostProcessPosition(scene:source,manifest:manifest,profile:profile,cameraBody:body,pictureReading:reading,cancellation:token,progress:progress)
                             offset=solution.offsetMM;explanation=solution.explanation
                         }
                         let result=try LCCCorrectionEngine.postProcess(scene:source,manifest:manifest,profile:profile,
@@ -177,7 +180,7 @@ final class LCCWindowModel: ObservableObject {
                         plan=result.plan;provenance=result.manifest
                         solvedOffset=offset
                     } else {
-                        let result=try LCCCorrectionEngine.single(scene:source,profile:profile,position:suppliedPosition ? position:nil,refine:refine,body:body,orientation:orientation,cancellation:token,progress:progress)
+                        let result=try LCCCorrectionEngine.single(scene:source,profile:profile,position:suppliedPosition ? position:nil,refine:refine,reading:suppliedPosition ? nil:reading,body:body,orientation:orientation,cancellation:token,progress:progress)
                         plan=result.plan;provenance=PanoramaManifest(plan:plan)
                         solvedOffset=CGPoint(x:-result.position.x,y:-result.position.y)
                         explanation=L10n.tr(suppliedPosition && !refine ? "lcc.position.manual":"lcc.position.estimated")
@@ -301,7 +304,7 @@ final class LCCWindowModel: ObservableObject {
     func setPositionConfirmed(_ confirmed:Bool) {
         // Start from the displayed estimate, not stale fields from before the solve.
         if confirmed {updateReferencePosition()}
-        positionConfirmed=confirmed;invalidateCorrection()
+        libraryReading=nil;positionConfirmed=confirmed;invalidateCorrection()
     }
     private func updateReferencePosition() {
         let position:CGPoint
@@ -316,6 +319,13 @@ final class LCCWindowModel: ObservableObject {
         cancellation.cancel();cancellation=PanoramaCancellation();let token=cancellation
         previewSourceURL=source.url;showingOriginal=false
         profilePreview=nil;uncorrectedPreview=nil;correctedManifest=nil;referenceFrame=0;positionConfirmed=false;usePictureCenter=false
+        do {
+            let note = try captureLibrary?.annotation(source.url)
+            libraryReading = note?.shiftReading
+            if manifest == nil, let body = CameraBodyStore().catalog().bodies.first(where: { $0.id == note?.bodyID }) { cameraBody = body }
+            if let lens = note?.lensID { profileID = lens }
+        }
+        catch { libraryReading=nil;self.error=error.localizedDescription }
         resolvedOffset=manifest?.profileOffsetMM
         useRecordedProfile(manifest?.profileID)
         if let manifest {
@@ -334,6 +344,13 @@ final class LCCWindowModel: ObservableObject {
                     guard let self,!self.closed,(try? token.check()) != nil else {return}
                     self.profilePreview=plan;self.uncorrectedPreview=plan;self.busy=false;self.status=""
                     self.selectReference(0)
+                    if let reading = self.libraryReading {
+                        self.usePictureCenter = manifest != nil
+                        self.shiftX = reading.x ?? self.shiftX; self.shiftY = reading.y ?? self.shiftY
+                        self.positionConfirmed = reading.point != nil
+                        if self.positionConfirmed { self.refine = false; self.invalidateCorrection() }
+                        self.positionExplanation = L10n.tr("lcc.libraryReading",reading.x.map { String($0) } ?? "?",reading.y.map { String($0) } ?? "?")
+                    }
                 }
             } catch {DispatchQueue.main.async {guard (try? token.check()) != nil else {return};self?.busy=false;self?.error=error.localizedDescription}}
         }

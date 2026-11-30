@@ -1927,6 +1927,7 @@
   "captureAnnotation.shiftY": "Vertical shift",
   "captureAnnotation.tilt": "Tilt",
   "captureAnnotation.swing": "Swing",
+  "lcc.libraryReading": "Library shift (mm) · X {0}, Y {1}",
   "captureAnnotation.hint": "Leave unknown readings blank. Rightward and upward shifts are positive. Use the signs on your equipment for tilt and swing. Saved in this photo library.",
   "captureAnnotation.invalid": "Enter a valid capture reading.",
   "captureAnnotation.conflict": "This photo’s capture information changed in another window. Reload the saved readings to continue.",

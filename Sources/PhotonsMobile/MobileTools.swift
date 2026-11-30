@@ -16,6 +16,7 @@ struct MobileLCCSheet: View {
     @State private var flat: URL?
     @State private var flatPicker = false
     @State private var profileID: UUID?
+    @State private var libraryReading: PanoramaShiftPosition?
     @State private var manual = false
     @State private var position = CGPoint.zero
     @State private var refine = false
@@ -96,11 +97,14 @@ struct MobileLCCSheet: View {
                     if panorama != nil {
                         Toggle(L10n.tr("ipad.2c1f86e2653a"), isOn: $cropToLCC).toggleStyle(MobileCheckboxStyle()).accessibilityIdentifier("lcc-crop-coverage")
                     }
+                    if let reading = libraryReading {
+                        Text(L10n.tr("lcc.libraryReading",reading.x.map { String($0) } ?? "?",reading.y.map { String($0) } ?? "?")).font(.caption)
+                    }
                     Toggle(L10n.tr("ipad.866dd753c78b"), isOn: Binding(get:{ manual },set:{ enabled in
                         if enabled, panorama == nil, let result=reviewed,let offset=result.plan.lccState?.offsetMM {
                             position=result.manifest?.pictureCenter(offset:offset) ?? CGPoint(x:-offset.x,y:-offset.y)
                         }
-                        manual=enabled
+                        libraryReading=nil;manual=enabled
                     }))
                     if manual {
                         if let plan = panorama {
@@ -146,6 +150,18 @@ struct MobileLCCSheet: View {
             }
         }.navigationTitle(L10n.tr("ipad.40c527f3f714"))
             .onAppear { profileID = model.profiles.first?.id; cropToLCC = panorama?.lccState?.cropRect != nil }
+            .task(id:model.active?.id) {
+                guard panorama == nil, let photo=model.active else {return}
+                do {
+                    let library=try await model.engine.capturePositions([photo])
+                    try Task.checkCancellation()
+                    let record=try library.annotation(photo.url)
+                    libraryReading=record?.shiftReading
+                    if let id=record?.lensID.flatMap(UUID.init(uuidString:)),model.profiles.contains(where:{$0.id==id}) {profileID=id}
+                    if let body=CameraBodyStore().catalog().bodies.first(where:{$0.id==record?.bodyID}) {bodyType=body}
+                    if let p=libraryReading?.point {position=p;manual=true;refine=false}
+                } catch is CancellationError {} catch {failure=error.localizedDescription}
+            }
             .onChange(of:input) { previous, next in
                 pendingPreview?.cancel()
                 operation?.cancel(); operation=nil; reviewedInput=nil; failure=nil
@@ -179,7 +195,7 @@ struct MobileLCCSheet: View {
                     original=frame;geometry=placement
                 }
                 let result=try await model.engine.correct(photo, flat:nil, profileID:profileID,
-                    position:settings.position, refine:settings.refine, sensorFormat:settings.format, physicalPosition:true,
+                    position:settings.position, refine:settings.refine, sensorFormat:settings.format, physicalPosition:libraryReading == nil,reading:manual ? nil:libraryReading,
                     body:settings.body, orientation:settings.orientation, cancellation:token, progress:{ _,_ in })
                 try LCCCorrectionEngine.validatePreview(result.0)
                 let frame=try await model.engine.frame(result.0, hdr:hdr)

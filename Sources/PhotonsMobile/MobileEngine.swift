@@ -5,6 +5,7 @@ import CoreImage
 import ImageIO
 import CryptoKit
 import PhotonsCore
+import PhotonsWorkspaceUI
 import PhotonsCatalog
 import PhotonsPanorama
 import PhotonsExport
@@ -132,6 +133,10 @@ actor MobileEngine {
         catalog = db
         return db
     }
+    func capturePositions(_ photos: [MobilePhoto]) throws -> CapturePositionLibrary {
+        try .init(catalog:database(), sources:photos.map { ($0.url,$0.id) })
+    }
+
     func captureAnnotationCatalog() throws -> Catalog { try database() }
 
     func photos() throws -> [MobilePhoto] {
@@ -426,7 +431,7 @@ actor MobileEngine {
         return (try frame(plan,hdr:hdr),geometry)
     }
 
-    func correct(_ photo: MobilePhoto, flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool, sensorFormat: LCCSensorFormat = .init(), physicalPosition:Bool = false,
+    func correct(_ photo: MobilePhoto, flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool, sensorFormat: LCCSensorFormat = .init(), physicalPosition:Bool = false, reading:PanoramaShiftPosition? = nil,
                  body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
                  cancellation: PanoramaCancellation,
                  progress: @Sendable @escaping (String, Double?) -> Void) throws -> (PanoramaPlan, PanoramaManifest?) {
@@ -442,12 +447,15 @@ actor MobileEngine {
         let profile = try LCCProfileStore().load(profileID)
         if let recorded = try PanoramaManifest.read(from: photo.url) {
             let manifest = sensorFormat.applying(to:recorded)
+            let offset = try position.flatMap { manifest.offset(pictureCenter:$0) } ?? reading.map { hint in
+                try LCCCorrectionEngine.resolvePostProcessPosition(scene:scene,manifest:manifest,profile:profile,cameraBody:body,pictureReading:hint,cancellation:cancellation).offsetMM
+            }
             let result = try LCCCorrectionEngine.postProcess(scene: scene, manifest: manifest, profile: profile,
-                offset: position.flatMap { manifest.offset(pictureCenter: $0) }, cameraBody: body,
+                offset: offset, cameraBody: body,
                 cancellation: cancellation, progress: { progress($0, nil) })
             return (result.plan, result.manifest)
         }
-        return (try LCCCorrectionEngine.single(scene: scene, profile: profile, position: position, refine: refine, physicalPosition:physicalPosition,
+        return (try LCCCorrectionEngine.single(scene: scene, profile: profile, position: position, refine: refine, physicalPosition:physicalPosition,reading:reading,
             body: body, orientation: orientation, cancellation: cancellation, progress: { progress($0, nil) }).plan, nil)
     }
     /// Rebuild only seams on the frozen, possibly LCC-corrected source previews.
