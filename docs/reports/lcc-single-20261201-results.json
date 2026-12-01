@@ -1,0 +1,2734 @@
+{
+  "method": "Blind standalone solve. Distances are camera shifts only for single-position results. For mixtures, x and y mark a representative diagram center. RMS and remainingFraction use the applied gain map, not that center.",
+  "oldVersion": "legacy single-position solve",
+  "newImplementation": "7df73b4c",
+  "baseline": {
+    "43xl-2i/plate": {
+      "n": 12,
+      "mixed": 0,
+      "minCoverage": 0.9137043189368771,
+      "rawRMS": 2.3490853309631348,
+      "rms": 0.09087758511304855,
+      "remaining": 0.0850082942468229,
+      "half": 12,
+      "worse": 0,
+      "medianLocation": 0.49154759474226356,
+      "within2": 11,
+      "medianMeasuredPostP90P10": 0.36099570989608765
+    },
+    "43xl-iiic/natural": {
+      "n": 16,
+      "mixed": 0,
+      "minCoverage": 1,
+      "rawRMS": 0.9673565924167633,
+      "rms": 0.5224589854478836,
+      "remaining": 0.5846684884725111,
+      "half": 7,
+      "worse": 2,
+      "medianLocation": 14.123470294648058,
+      "within2": 2
+    },
+    "43xl-iiic/paired-flat": {
+      "n": 4,
+      "mixed": 0,
+      "minCoverage": 1
+    },
+    "60xl-2i/natural-unlabelled": {
+      "n": 21,
+      "mixed": 0,
+      "minCoverage": 1
+    },
+    "60xl-2i/plate": {
+      "n": 12,
+      "mixed": 0,
+      "minCoverage": 0.970124584717608,
+      "rawRMS": 0.6055937707424164,
+      "rms": 0.058519136160612106,
+      "remaining": 0.14425017216695069,
+      "half": 12,
+      "worse": 0,
+      "medianLocation": 1.1020797289396151,
+      "within2": 12,
+      "medianMeasuredPostP90P10": 0.21175856590270992
+    }
+  },
+  "candidate": {
+    "43xl-2i/plate": {
+      "n": 12,
+      "mixed": 0,
+      "minCoverage": 0.9137043189368771,
+      "rawRMS": 2.3490853309631348,
+      "rms": 0.09087758511304855,
+      "remaining": 0.0850082942468229,
+      "half": 12,
+      "worse": 0,
+      "medianLocation": 0.49154759474226356,
+      "within2": 11,
+      "medianMeasuredPostP90P10": 0.36099570989608765
+    },
+    "43xl-iiic/natural": {
+      "n": 16,
+      "mixed": 5,
+      "minCoverage": 1,
+      "rawRMS": 0.9673565924167633,
+      "rms": 0.3301539719104767,
+      "remaining": 0.4659042081306366,
+      "half": 8,
+      "worse": 0,
+      "medianLocation": 8.218865262370098,
+      "within2": 6
+    },
+    "43xl-iiic/paired-flat": {
+      "n": 4,
+      "mixed": 0,
+      "minCoverage": 1
+    },
+    "60xl-2i/natural-unlabelled": {
+      "n": 21,
+      "mixed": 14,
+      "minCoverage": 1
+    },
+    "60xl-2i/plate": {
+      "n": 12,
+      "mixed": 0,
+      "minCoverage": 0.970124584717608,
+      "rawRMS": 0.6055937707424164,
+      "rms": 0.058519136160612106,
+      "remaining": 0.14425017216695069,
+      "half": 12,
+      "worse": 0,
+      "medianLocation": 1.1020797289396151,
+      "within2": 12,
+      "medianMeasuredPostP90P10": 0.21175856590270992
+    }
+  },
+  "files": [
+    {
+      "file": "B0000482.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -9.2,
+        "y": 11.188636363636363,
+        "proposals": 0,
+        "rawRMS": 0.9696410298347473,
+        "rms": 0.9792429804801941,
+        "remainingFraction": 1.009902582863148,
+        "loc": 30.844536602502888,
+        "colourRMS": 0.0829266682267189
+      },
+      "new": {
+        "coverage": 1,
+        "x": -18,
+        "y": -4,
+        "proposals": 0,
+        "rawRMS": 0.9696410298347473,
+        "rms": 0.4995136857032776,
+        "remainingFraction": 0.5151532065308829,
+        "loc": 14.350222994783044,
+        "colourRMS": 0.05322364717721939
+      }
+    },
+    {
+      "file": "B0000483.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": 18,
+        "y": 7.096818181818178,
+        "proposals": 0,
+        "rawRMS": 0.9650721549987793,
+        "rms": 0.8118507862091064,
+        "remainingFraction": 0.8412332508030276,
+        "loc": 25.44732118668903,
+        "colourRMS": 0.0781303197145462
+      },
+      "new": {
+        "coverage": 1,
+        "x": 18,
+        "y": -4,
+        "proposals": 0,
+        "rawRMS": 0.9650721549987793,
+        "rms": 0.5048398971557617,
+        "remainingFraction": 0.5231110384242723,
+        "loc": 14.350891958341824,
+        "colourRMS": 0.053769297897815704
+      }
+    },
+    {
+      "file": "B0000484.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -8.5,
+        "y": 19.572272727272725,
+        "proposals": 0,
+        "rawRMS": 0.590704083442688,
+        "rms": 1.0324764251708984,
+        "remainingFraction": 1.7478741964225353,
+        "loc": 33.073092684397444,
+        "colourRMS": 0.08818457275629044
+      },
+      "new": {
+        "coverage": 1,
+        "x": 18,
+        "y": 8,
+        "proposals": 0,
+        "rawRMS": 0.590704083442688,
+        "rms": 0.24447821080684662,
+        "remainingFraction": 0.4138759450958945,
+        "loc": 8.001599840031991,
+        "colourRMS": 0.03263797238469124
+      }
+    },
+    {
+      "file": "B0000485.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -2.9,
+        "y": 0.4590909090909072,
+        "proposals": 0,
+        "rawRMS": 0.5961652994155884,
+        "rms": 0.49477359652519226,
+        "remainingFraction": 0.8299268625836008,
+        "loc": 15.186940589296116,
+        "colourRMS": 0.055457692593336105
+      },
+      "new": {
+        "coverage": 1,
+        "x": -16,
+        "y": 12,
+        "proposals": 0,
+        "rawRMS": 0.5961652994155884,
+        "rms": 0.3670559823513031,
+        "remainingFraction": 0.6156949804209041,
+        "loc": 12.178932629750442,
+        "colourRMS": 0.04947686195373535
+      }
+    },
+    {
+      "file": "B0000486.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -1.9,
+        "y": 24.11,
+        "proposals": 0,
+        "rawRMS": 1.0407085418701172,
+        "rms": 0.6689669489860535,
+        "remainingFraction": 0.6427995178976268,
+        "loc": 16.195135071989984,
+        "colourRMS": 0.04996711388230324
+      },
+      "new": {
+        "coverage": 1,
+        "x": -18,
+        "y": 24.81,
+        "proposals": 0,
+        "rawRMS": 1.0407085418701172,
+        "rms": 0.00310711027123034,
+        "remainingFraction": 0.0029855719889134093,
+        "loc": 0.0799999999999983,
+        "colourRMS": 0.0004520936054177582
+      }
+    },
+    {
+      "file": "B0000487.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": 5.1,
+        "y": 24.81,
+        "proposals": 0,
+        "rawRMS": 1.0448342561721802,
+        "rms": 0.550144374370575,
+        "remainingFraction": 0.5265374590473952,
+        "loc": 13.06,
+        "colourRMS": 0.042873699218034744
+      },
+      "new": {
+        "coverage": 1,
+        "x": 18,
+        "y": 24.81,
+        "proposals": 0,
+        "rawRMS": 1.0448342561721802,
+        "rms": 0.006336856167763472,
+        "remainingFraction": 0.006064939133005617,
+        "loc": 0.16000000000000014,
+        "colourRMS": 0.0008976862300187349
+      }
+    },
+    {
+      "file": "B0000628.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -9.2,
+        "y": 24.81,
+        "proposals": 0,
+        "rawRMS": 1.0407085418701172,
+        "rms": 0.36828315258026123,
+        "remainingFraction": 0.3538773227694174,
+        "loc": 8.879999999999999,
+        "colourRMS": 0.036364875733852386
+      },
+      "new": {
+        "coverage": 1,
+        "x": -18,
+        "y": 24.81,
+        "proposals": 0,
+        "rawRMS": 1.0407085418701172,
+        "rms": 0.00310711027123034,
+        "remainingFraction": 0.0029855719889134093,
+        "loc": 0.0799999999999983,
+        "colourRMS": 0.0004520936054177582
+      }
+    },
+    {
+      "file": "B0000629.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": 13.6,
+        "y": 5.450909090909088,
+        "proposals": 0,
+        "rawRMS": 1.0448342561721802,
+        "rms": 0.7087290287017822,
+        "remainingFraction": 0.6783171823809244,
+        "loc": 19.888891392595173,
+        "colourRMS": 0.06276127696037292
+      },
+      "new": {
+        "coverage": 1,
+        "x": 11.405109888347038,
+        "y": 20.7930287446108,
+        "proposals": 8,
+        "rawRMS": 1.0448342561721802,
+        "rms": 0.435335636138916,
+        "remainingFraction": 0.4166552097303902,
+        "loc": 7.85904564734994,
+        "colourRMS": 0.034493718296289444
+      }
+    },
+    {
+      "file": "B0000630.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": 18,
+        "y": -3.0327272727272736,
+        "proposals": 0,
+        "rawRMS": 0.590704083442688,
+        "rms": 0.09696075320243835,
+        "remainingFraction": 0.16414437604246865,
+        "loc": 3.0369449634038164,
+        "colourRMS": 0.012706484645605087
+      },
+      "new": {
+        "coverage": 1,
+        "x": 11.048659525265908,
+        "y": -4.538406943177755,
+        "proposals": 8,
+        "rawRMS": 0.590704083442688,
+        "rms": 0.31515246629714966,
+        "remainingFraction": 0.5335200401195919,
+        "loc": 8.436130684708207,
+        "colourRMS": 0.03255090117454529
+      }
+    },
+    {
+      "file": "B0000631.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -18,
+        "y": -18,
+        "proposals": 0,
+        "rawRMS": 0.5961652994155884,
+        "rms": 0.6026071906089783,
+        "remainingFraction": 1.0108055453742524,
+        "loc": 18.00017777689987,
+        "colourRMS": 0.061893146485090256
+      },
+      "new": {
+        "coverage": 1,
+        "x": 0.6482429383309275,
+        "y": -0.9349455444935106,
+        "proposals": 8,
+        "rawRMS": 0.5961652994155884,
+        "rms": 0.562786877155304,
+        "remainingFraction": 0.9440114641140557,
+        "loc": 18.75156544740493,
+        "colourRMS": 0.06756021827459335
+      }
+    },
+    {
+      "file": "B0000632.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -18,
+        "y": 22.150568181818183,
+        "proposals": 0,
+        "rawRMS": 0.9696410298347473,
+        "rms": 1.281325340270996,
+        "remainingFraction": 1.321442988535013,
+        "loc": 40.50064719297833,
+        "colourRMS": 0.084339939057827
+      },
+      "new": {
+        "coverage": 1,
+        "x": -18,
+        "y": -18,
+        "proposals": 0,
+        "rawRMS": 0.9696410298347473,
+        "rms": 0.01412293966859579,
+        "remainingFraction": 0.014565121765735012,
+        "loc": 0.35902646142032585,
+        "colourRMS": 0.001877451315522194
+      }
+    },
+    {
+      "file": "B0000633.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": 18,
+        "y": -18,
+        "proposals": 0,
+        "rawRMS": 0.9650721549987793,
+        "rms": 0.01646651327610016,
+        "remainingFraction": 0.017062468532335787,
+        "loc": 0.38483762809787847,
+        "colourRMS": 0.0019353069365024567
+      },
+      "new": {
+        "coverage": 1,
+        "x": 9.61053913457719,
+        "y": 0.5921019250372738,
+        "proposals": 8,
+        "rawRMS": 0.9650721549987793,
+        "rms": 0.7135014533996582,
+        "remainingFraction": 0.7393244636724191,
+        "loc": 20.782119873292448,
+        "colourRMS": 0.047580622136592865
+      }
+    },
+    {
+      "file": "B0000659.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": 18,
+        "y": 24.81,
+        "proposals": 0,
+        "rawRMS": 1.0448342561721802,
+        "rms": 0.006336856167763472,
+        "remainingFraction": 0.006064939133005617,
+        "loc": 0.16000000000000014,
+        "colourRMS": 0.0008976862300187349,
+        "flat": {
+          "scene": "B0000659.3FR",
+          "flat": "B0000666.3FR",
+          "before": 2.9638272285461427,
+          "actual": 0.2680628776550291,
+          "atPhysicalLabel": 0.25459063053131104,
+          "beforeRMS": 1.0612777471542358,
+          "actualRMS": 0.10141673684120178
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 18,
+        "y": 24.81,
+        "proposals": 0,
+        "rawRMS": 1.0448342561721802,
+        "rms": 0.006336856167763472,
+        "remainingFraction": 0.006064939133005617,
+        "loc": 0.16000000000000014,
+        "colourRMS": 0.0008976862300187349,
+        "flat": {
+          "scene": "B0000659.3FR",
+          "flat": "B0000666.3FR",
+          "before": 2.9638272285461427,
+          "actual": 0.2680628776550291,
+          "atPhysicalLabel": 0.25459063053131104,
+          "beforeRMS": 1.0612777471542358,
+          "actualRMS": 0.10141673684120178
+        }
+      }
+    },
+    {
+      "file": "B0000660.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -16.5,
+        "y": 11.888636363636362,
+        "proposals": 0,
+        "rawRMS": 1.0407085418701172,
+        "rms": 0.45727741718292236,
+        "remainingFraction": 0.4393904717657171,
+        "loc": 13.017604934208924,
+        "colourRMS": 0.05481286346912384,
+        "flat": {
+          "scene": "B0000660.3FR",
+          "flat": "B0000665.3FR",
+          "before": 2.895022678375244,
+          "actual": 1.2682991504669188,
+          "atPhysicalLabel": 0.21281945705413818,
+          "beforeRMS": 1.0370346307754517,
+          "actualRMS": 0.47115421295166016
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": -18,
+        "y": 24.81,
+        "proposals": 0,
+        "rawRMS": 1.0407085418701172,
+        "rms": 0.00310711027123034,
+        "remainingFraction": 0.0029855719889134093,
+        "loc": 0.0799999999999983,
+        "colourRMS": 0.0004520936054177582,
+        "flat": {
+          "scene": "B0000660.3FR",
+          "flat": "B0000665.3FR",
+          "before": 2.895022678375244,
+          "actual": 0.21857810020446777,
+          "atPhysicalLabel": 0.21281945705413818,
+          "beforeRMS": 1.0370346307754517,
+          "actualRMS": 0.08475512266159058
+        }
+      }
+    },
+    {
+      "file": "B0000661.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": -18,
+        "y": 6.450909090909088,
+        "proposals": 0,
+        "rawRMS": 0.5961652994155884,
+        "rms": 0.19786269962787628,
+        "remainingFraction": 0.3318923456662741,
+        "loc": 6.451405125953067,
+        "colourRMS": 0.02614116296172142,
+        "flat": {
+          "scene": "B0000661.3FR",
+          "flat": "B0000664.3FR",
+          "before": 1.538044810295105,
+          "actual": 0.47660025358200064,
+          "atPhysicalLabel": 0.09665765762329093,
+          "beforeRMS": 0.5777184367179871,
+          "actualRMS": 0.21062113344669342
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": -8,
+        "y": 4,
+        "proposals": 0,
+        "rawRMS": 0.5961652994155884,
+        "rms": 0.3751598596572876,
+        "remainingFraction": 0.6292883199090101,
+        "loc": 10.844648449811546,
+        "colourRMS": 0.03710191324353218,
+        "flat": {
+          "scene": "B0000661.3FR",
+          "flat": "B0000664.3FR",
+          "before": 1.538044810295105,
+          "actual": 1.005260133743286,
+          "atPhysicalLabel": 0.09665765762329093,
+          "beforeRMS": 0.5777184367179871,
+          "actualRMS": 0.3658883571624756
+        }
+      }
+    },
+    {
+      "file": "B0000662.3FR",
+      "lens": "43xl-iiic",
+      "kind": "natural",
+      "old": {
+        "coverage": 1,
+        "x": 17.9,
+        "y": 9.442727272727272,
+        "proposals": 0,
+        "rawRMS": 0.590704083442688,
+        "rms": 0.2917933464050293,
+        "remainingFraction": 0.49397550242826455,
+        "loc": 9.44630606888785,
+        "colourRMS": 0.03837649151682854,
+        "flat": {
+          "scene": "B0000662.3FR",
+          "flat": "B0000663.3FR",
+          "before": 1.570912504196167,
+          "actual": 0.7425264835357666,
+          "atPhysicalLabel": 0.10737385749816886,
+          "beforeRMS": 0.5879417061805725,
+          "actualRMS": 0.2986542582511902
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 12.895532680208069,
+        "y": 11.853021473872214,
+        "proposals": 8,
+        "rawRMS": 0.590704083442688,
+        "rms": 0.3451554775238037,
+        "remainingFraction": 0.5843119883515954,
+        "loc": 12.969530994651775,
+        "colourRMS": 0.04916708543896675,
+        "flat": {
+          "scene": "B0000662.3FR",
+          "flat": "B0000663.3FR",
+          "before": 1.570912504196167,
+          "actual": 0.986665618419647,
+          "atPhysicalLabel": 0.10737385749816886,
+          "beforeRMS": 0.5879417061805725,
+          "actualRMS": 0.3520306348800659
+        }
+      }
+    },
+    {
+      "file": "B0000663.3FR",
+      "lens": "43xl-iiic",
+      "kind": "paired-flat",
+      "old": {
+        "coverage": 1,
+        "x": 18,
+        "y": -0.4868181818181867,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 18,
+        "y": -0.4868181818181867,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0000664.3FR",
+      "lens": "43xl-iiic",
+      "kind": "paired-flat",
+      "old": {
+        "coverage": 1,
+        "x": -17.8,
+        "y": -0.3868181818181866,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -17.8,
+        "y": -0.3868181818181866,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0000665.3FR",
+      "lens": "43xl-iiic",
+      "kind": "paired-flat",
+      "old": {
+        "coverage": 1,
+        "x": -18,
+        "y": 24.81,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -18,
+        "y": 24.81,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0000666.3FR",
+      "lens": "43xl-iiic",
+      "kind": "paired-flat",
+      "old": {
+        "coverage": 1,
+        "x": 18,
+        "y": 24.81,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 18,
+        "y": 24.81,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0001172.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 18.6,
+        "y": 32.5,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 12.604816589456913,
+        "y": 1.1096416446252537,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001173.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 5.3,
+        "y": 31.8,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -3.330349156686898,
+        "y": 4.035771830343039,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001174.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": -15.9,
+        "y": 30.3,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -5.643633917031334,
+        "y": 31.999999999999996,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001175.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": -25,
+        "y": -24.7,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -1.5211163436925375,
+        "y": -11.095914207568292,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001176.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": -25,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -5.4831279988905255,
+        "y": -9.248091104047482,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001177.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": -25,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 17.93224331125465,
+        "y": 4.606246490736357,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001178.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": -23.6,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 16.741094681576183,
+        "y": 20.94895418342876,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001179.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": -25,
+        "y": -16.9,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 16,
+        "y": -25,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0001180.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": -6.4,
+        "y": -25,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -20,
+        "y": 24,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0001191.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": -15.3,
+        "y": 8.5,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -6.021348339630304,
+        "y": 7.592242250134115,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001192.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 2.8,
+        "y": 11.8,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 7.690934183126325,
+        "y": 11.723213050252907,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001193.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 18.3,
+        "y": -9.5,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 23.53531524594045,
+        "y": 6.740415788716791,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001194.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": -15.1,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 25,
+        "y": -15.1,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0001195.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 4.2,
+        "y": -6.9,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 4.2,
+        "y": -6.9,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0001196.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": -23,
+        "y": -15.3,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -23,
+        "y": -15.3,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0001197.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": -19.2,
+        "y": 11.6,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": -12.734531122014161,
+        "y": -1.437701342107759,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001198.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 6.6,
+        "y": 11,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 3.075034180090502,
+        "y": -6.410713090557453,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001199.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 8.9,
+        "y": 13.4,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 8,
+        "y": 32,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0001200.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": 20.2,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 15.549258325971138,
+        "y": -14.964173780394496,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "B0001201.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": 2.9,
+        "y": 3.4,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 2.9,
+        "y": 3.4,
+        "proposals": 0
+      }
+    },
+    {
+      "file": "B0001202.3FR",
+      "lens": "60xl-2i",
+      "kind": "natural-unlabelled",
+      "old": {
+        "coverage": 1,
+        "x": -25,
+        "y": 20.8,
+        "proposals": 0
+      },
+      "new": {
+        "coverage": 1,
+        "x": 7.551608411979684,
+        "y": -12.95706398104621,
+        "proposals": 8
+      }
+    },
+    {
+      "file": "L_43XL_2i_H0_V0.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 0.6000000000000001,
+        "y": -0.2999999999999998,
+        "proposals": 0,
+        "rawRMS": 0.12741224467754364,
+        "rms": 0.017452213913202286,
+        "remainingFraction": 0.13697438544757254,
+        "loc": 0.6708203932499369,
+        "colourRMS": 0.003485690103843808,
+        "flat": {
+          "scene": "L_43XL_2i_H0_V0.3FR",
+          "flat": "L_43XL_2i_H0_V0.3FR",
+          "before": 0.23030242919921884,
+          "actual": 0.09791278839111328,
+          "atPhysicalLabel": 0.09414479732513437,
+          "beforeRMS": 0.08800728619098663,
+          "actualRMS": 0.043427757918834686
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 0.6000000000000001,
+        "y": -0.2999999999999998,
+        "proposals": 0,
+        "rawRMS": 0.12741224467754364,
+        "rms": 0.017452213913202286,
+        "remainingFraction": 0.13697438544757254,
+        "loc": 0.6708203932499369,
+        "colourRMS": 0.003485690103843808,
+        "flat": {
+          "scene": "L_43XL_2i_H0_V0.3FR",
+          "flat": "L_43XL_2i_H0_V0.3FR",
+          "before": 0.23030242919921884,
+          "actual": 0.09791278839111328,
+          "atPhysicalLabel": 0.09414479732513437,
+          "beforeRMS": 0.08800728619098663,
+          "actualRMS": 0.043427757918834686
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H0_V20U.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 0.3999999999999999,
+        "y": 17.3,
+        "proposals": 0,
+        "rawRMS": 0.7465240955352783,
+        "rms": 0.3184567093849182,
+        "remainingFraction": 0.42658597530810577,
+        "loc": 2.7294688127912354,
+        "colourRMS": 0.026211902499198914,
+        "flat": {
+          "scene": "L_43XL_2i_H0_V20U.3FR",
+          "flat": "L_43XL_2i_H0_V20U.3FR",
+          "before": 1.174327826499939,
+          "actual": 0.4953155517578125,
+          "atPhysicalLabel": 0.7649997711181642,
+          "beforeRMS": 0.44579729437828064,
+          "actualRMS": 0.259941041469574
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 0.3999999999999999,
+        "y": 17.3,
+        "proposals": 0,
+        "rawRMS": 0.7465240955352783,
+        "rms": 0.3184567093849182,
+        "remainingFraction": 0.42658597530810577,
+        "loc": 2.7294688127912354,
+        "colourRMS": 0.026211902499198914,
+        "flat": {
+          "scene": "L_43XL_2i_H0_V20U.3FR",
+          "flat": "L_43XL_2i_H0_V20U.3FR",
+          "before": 1.174327826499939,
+          "actual": 0.4953155517578125,
+          "atPhysicalLabel": 0.7649997711181642,
+          "beforeRMS": 0.44579729437828064,
+          "actualRMS": 0.259941041469574
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H0_V25D.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 0.19999999999999996,
+        "y": -24.8,
+        "proposals": 0,
+        "rawRMS": 0.7567322254180908,
+        "rms": 0.01411565113812685,
+        "remainingFraction": 0.01865342939548798,
+        "loc": 0.28284271247461845,
+        "colourRMS": 0.001553293433971703,
+        "flat": {
+          "scene": "L_43XL_2i_H0_V25D.3FR",
+          "flat": "L_43XL_2i_H0_V25D.3FR",
+          "before": 1.8197141170501707,
+          "actual": 0.2364290952682495,
+          "atPhysicalLabel": 0.24120023250579825,
+          "beforeRMS": 0.7015345692634583,
+          "actualRMS": 0.09710703790187836
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 0.19999999999999996,
+        "y": -24.8,
+        "proposals": 0,
+        "rawRMS": 0.7567322254180908,
+        "rms": 0.01411565113812685,
+        "remainingFraction": 0.01865342939548798,
+        "loc": 0.28284271247461845,
+        "colourRMS": 0.001553293433971703,
+        "flat": {
+          "scene": "L_43XL_2i_H0_V25D.3FR",
+          "flat": "L_43XL_2i_H0_V25D.3FR",
+          "before": 1.8197141170501707,
+          "actual": 0.2364290952682495,
+          "atPhysicalLabel": 0.24120023250579825,
+          "beforeRMS": 0.7015345692634583,
+          "actualRMS": 0.09710703790187836
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H0_V45U.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 1,
+        "y": 44.4,
+        "proposals": 0,
+        "rawRMS": 3.2187514305114746,
+        "rms": 0.31681308150291443,
+        "remainingFraction": 0.09842732138299085,
+        "loc": 1.1661903789690609,
+        "colourRMS": 0.0186228659003973,
+        "flat": {
+          "scene": "L_43XL_2i_H0_V45U.3FR",
+          "flat": "L_43XL_2i_H0_V45U.3FR",
+          "before": 7.24756293296814,
+          "actual": 0.6631486654281615,
+          "atPhysicalLabel": 0.581477689743042,
+          "beforeRMS": 3.1609914302825928,
+          "actualRMS": 0.2693515419960022
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 1,
+        "y": 44.4,
+        "proposals": 0,
+        "rawRMS": 3.2187514305114746,
+        "rms": 0.31681308150291443,
+        "remainingFraction": 0.09842732138299085,
+        "loc": 1.1661903789690609,
+        "colourRMS": 0.0186228659003973,
+        "flat": {
+          "scene": "L_43XL_2i_H0_V45U.3FR",
+          "flat": "L_43XL_2i_H0_V45U.3FR",
+          "before": 7.24756293296814,
+          "actual": 0.6631486654281615,
+          "atPhysicalLabel": 0.581477689743042,
+          "beforeRMS": 3.1609914302825928,
+          "actualRMS": 0.2693515419960022
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25L_V0.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": -24.4,
+        "y": -0.3999999999999999,
+        "proposals": 0,
+        "rawRMS": 0.9654685854911804,
+        "rms": 0.06911718845367432,
+        "remainingFraction": 0.07158926711065494,
+        "loc": 0.721110255092799,
+        "colourRMS": 0.004228695295751095,
+        "flat": {
+          "scene": "L_43XL_2i_H25L_V0.3FR",
+          "flat": "L_43XL_2i_H25L_V0.3FR",
+          "before": 2.1536500453948975,
+          "actual": 0.12800369262695277,
+          "atPhysicalLabel": 0.15401663780212438,
+          "beforeRMS": 0.926568865776062,
+          "actualRMS": 0.07442163676023483
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": -24.4,
+        "y": -0.3999999999999999,
+        "proposals": 0,
+        "rawRMS": 0.9654685854911804,
+        "rms": 0.06911718845367432,
+        "remainingFraction": 0.07158926711065494,
+        "loc": 0.721110255092799,
+        "colourRMS": 0.004228695295751095,
+        "flat": {
+          "scene": "L_43XL_2i_H25L_V0.3FR",
+          "flat": "L_43XL_2i_H25L_V0.3FR",
+          "before": 2.1536500453948975,
+          "actual": 0.12800369262695277,
+          "atPhysicalLabel": 0.15401663780212438,
+          "beforeRMS": 0.926568865776062,
+          "actualRMS": 0.07442163676023483
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25L_V20U.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": -24.6,
+        "y": 19,
+        "proposals": 0,
+        "rawRMS": 2.4096322059631348,
+        "rms": 0.31940245628356934,
+        "remainingFraction": 0.1325523685702497,
+        "loc": 1.0770329614269003,
+        "colourRMS": 0.04014287889003754,
+        "flat": {
+          "scene": "L_43XL_2i_H25L_V20U.3FR",
+          "flat": "L_43XL_2i_H25L_V20U.3FR",
+          "before": 3.7300972938537598,
+          "actual": 0.5263020753860479,
+          "atPhysicalLabel": 0.5668630242347719,
+          "beforeRMS": 1.911519169807434,
+          "actualRMS": 0.32211121916770935
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": -24.6,
+        "y": 19,
+        "proposals": 0,
+        "rawRMS": 2.4096322059631348,
+        "rms": 0.31940245628356934,
+        "remainingFraction": 0.1325523685702497,
+        "loc": 1.0770329614269003,
+        "colourRMS": 0.04014287889003754,
+        "flat": {
+          "scene": "L_43XL_2i_H25L_V20U.3FR",
+          "flat": "L_43XL_2i_H25L_V20U.3FR",
+          "before": 3.7300972938537598,
+          "actual": 0.5263020753860479,
+          "atPhysicalLabel": 0.5668630242347719,
+          "beforeRMS": 1.911519169807434,
+          "actualRMS": 0.32211121916770935
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25L_V25D.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": -24.7,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 2.992818593978882,
+        "rms": 0.09110470116138458,
+        "remainingFraction": 0.03044110369558451,
+        "loc": 0.3000000000000007,
+        "colourRMS": 0.009249632246792316,
+        "flat": {
+          "scene": "L_43XL_2i_H25L_V25D.3FR",
+          "flat": "L_43XL_2i_H25L_V25D.3FR",
+          "before": 5.06868052482605,
+          "actual": 0.21335983276367188,
+          "atPhysicalLabel": 0.2300715446472168,
+          "beforeRMS": 2.2155213356018066,
+          "actualRMS": 0.10332275182008743
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": -24.7,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 2.992818593978882,
+        "rms": 0.09110470116138458,
+        "remainingFraction": 0.03044110369558451,
+        "loc": 0.3000000000000007,
+        "colourRMS": 0.009249632246792316,
+        "flat": {
+          "scene": "L_43XL_2i_H25L_V25D.3FR",
+          "flat": "L_43XL_2i_H25L_V25D.3FR",
+          "before": 5.06868052482605,
+          "actual": 0.21335983276367188,
+          "atPhysicalLabel": 0.2300715446472168,
+          "beforeRMS": 2.2155213356018066,
+          "actualRMS": 0.10332275182008743
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25L_V45U.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 0.9194601328903654,
+        "x": -24.5,
+        "y": 44.7,
+        "proposals": 0,
+        "rawRMS": 3.8185689449310303,
+        "rms": 1.3976181745529175,
+        "remainingFraction": 0.36600574579337886,
+        "loc": 0.5830951894845285,
+        "colourRMS": 0.25235673785209656,
+        "flat": {
+          "scene": "L_43XL_2i_H25L_V45U.3FR",
+          "flat": "L_43XL_2i_H25L_V45U.3FR",
+          "before": 7.441859245300293,
+          "actual": 0.843555212020874,
+          "atPhysicalLabel": 0.5659949779510498,
+          "beforeRMS": 3.0486233234405518,
+          "actualRMS": 0.357706218957901
+        }
+      },
+      "new": {
+        "coverage": 0.9194601328903654,
+        "x": -24.5,
+        "y": 44.7,
+        "proposals": 0,
+        "rawRMS": 3.8185689449310303,
+        "rms": 1.3976181745529175,
+        "remainingFraction": 0.36600574579337886,
+        "loc": 0.5830951894845285,
+        "colourRMS": 0.25235673785209656,
+        "flat": {
+          "scene": "L_43XL_2i_H25L_V45U.3FR",
+          "flat": "L_43XL_2i_H25L_V45U.3FR",
+          "before": 7.441859245300293,
+          "actual": 0.843555212020874,
+          "atPhysicalLabel": 0.5659949779510498,
+          "beforeRMS": 3.0486233234405518,
+          "actualRMS": 0.357706218957901
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25R_V0.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": -0.10000000000000009,
+        "proposals": 0,
+        "rawRMS": 0.9216486811637878,
+        "rms": 0.004652968607842922,
+        "remainingFraction": 0.00504852738677769,
+        "loc": 0.10000000000000009,
+        "colourRMS": 0.0004448875261005014,
+        "flat": {
+          "scene": "L_43XL_2i_H25R_V0.3FR",
+          "flat": "L_43XL_2i_H25R_V0.3FR",
+          "before": 2.0936524152755736,
+          "actual": 0.12318744659423819,
+          "atPhysicalLabel": 0.12167544364929173,
+          "beforeRMS": 0.8936309218406677,
+          "actualRMS": 0.05729798227548599
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 25,
+        "y": -0.10000000000000009,
+        "proposals": 0,
+        "rawRMS": 0.9216486811637878,
+        "rms": 0.004652968607842922,
+        "remainingFraction": 0.00504852738677769,
+        "loc": 0.10000000000000009,
+        "colourRMS": 0.0004448875261005014,
+        "flat": {
+          "scene": "L_43XL_2i_H25R_V0.3FR",
+          "flat": "L_43XL_2i_H25R_V0.3FR",
+          "before": 2.0936524152755736,
+          "actual": 0.12318744659423819,
+          "atPhysicalLabel": 0.12167544364929173,
+          "beforeRMS": 0.8936309218406677,
+          "actualRMS": 0.05729798227548599
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25R_V20U.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": 19.6,
+        "proposals": 0,
+        "rawRMS": 2.2885384559631348,
+        "rms": 0.09065046906471252,
+        "remainingFraction": 0.039610638321811435,
+        "loc": 0.3999999999999986,
+        "colourRMS": 0.014527660794556141,
+        "flat": {
+          "scene": "L_43XL_2i_H25R_V20U.3FR",
+          "flat": "L_43XL_2i_H25R_V20U.3FR",
+          "before": 3.468575954437256,
+          "actual": 0.4855623245239258,
+          "atPhysicalLabel": 0.5197529792785645,
+          "beforeRMS": 1.7869631052017212,
+          "actualRMS": 0.22548793256282806
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 25,
+        "y": 19.6,
+        "proposals": 0,
+        "rawRMS": 2.2885384559631348,
+        "rms": 0.09065046906471252,
+        "remainingFraction": 0.039610638321811435,
+        "loc": 0.3999999999999986,
+        "colourRMS": 0.014527660794556141,
+        "flat": {
+          "scene": "L_43XL_2i_H25R_V20U.3FR",
+          "flat": "L_43XL_2i_H25R_V20U.3FR",
+          "before": 3.468575954437256,
+          "actual": 0.4855623245239258,
+          "atPhysicalLabel": 0.5197529792785645,
+          "beforeRMS": 1.7869631052017212,
+          "actualRMS": 0.22548793256282806
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25R_V25D.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 2.9964075088500977,
+        "rms": 0.0018078696448355913,
+        "remainingFraction": 0.0006033457196646059,
+        "loc": 0.0,
+        "colourRMS": 0.0004953454481437802,
+        "flat": {
+          "scene": "L_43XL_2i_H25R_V25D.3FR",
+          "flat": "L_43XL_2i_H25R_V25D.3FR",
+          "before": 4.126027250289917,
+          "actual": 0.21363651752471924,
+          "atPhysicalLabel": 0.2116810560226443,
+          "beforeRMS": 1.7855284214019775,
+          "actualRMS": 0.09824588894844055
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 25,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 2.9964075088500977,
+        "rms": 0.0018078696448355913,
+        "remainingFraction": 0.0006033457196646059,
+        "loc": 0.0,
+        "colourRMS": 0.0004953454481437802,
+        "flat": {
+          "scene": "L_43XL_2i_H25R_V25D.3FR",
+          "flat": "L_43XL_2i_H25R_V25D.3FR",
+          "before": 4.126027250289917,
+          "actual": 0.21363651752471924,
+          "atPhysicalLabel": 0.2116810560226443,
+          "beforeRMS": 1.7855284214019775,
+          "actualRMS": 0.09824588894844055
+        }
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25R_V45U.3FR",
+      "lens": "43xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 0.9137043189368771,
+        "x": 25,
+        "y": 44.6,
+        "proposals": 0,
+        "rawRMS": 3.755565643310547,
+        "rms": 1.0047528743743896,
+        "remainingFraction": 0.26753702898631687,
+        "loc": 0.3999999999999986,
+        "colourRMS": 0.31758391857147217,
+        "flat": {
+          "scene": "L_43XL_2i_H25R_V45U.3FR",
+          "flat": "L_43XL_2i_H25R_V45U.3FR",
+          "before": 7.348881340026856,
+          "actual": 0.5864853620529171,
+          "atPhysicalLabel": 0.4973218679428104,
+          "beforeRMS": 3.0125598907470703,
+          "actualRMS": 0.2130766212940216
+        }
+      },
+      "new": {
+        "coverage": 0.9137043189368771,
+        "x": 25,
+        "y": 44.6,
+        "proposals": 0,
+        "rawRMS": 3.755565643310547,
+        "rms": 1.0047528743743896,
+        "remainingFraction": 0.26753702898631687,
+        "loc": 0.3999999999999986,
+        "colourRMS": 0.31758391857147217,
+        "flat": {
+          "scene": "L_43XL_2i_H25R_V45U.3FR",
+          "flat": "L_43XL_2i_H25R_V45U.3FR",
+          "before": 7.348881340026856,
+          "actual": 0.5864853620529171,
+          "atPhysicalLabel": 0.4973218679428104,
+          "beforeRMS": 3.0125598907470703,
+          "actualRMS": 0.2130766212940216
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H0_V0.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 0.3999999999999999,
+        "y": 1.2,
+        "proposals": 0,
+        "rawRMS": 0.03604276478290558,
+        "rms": 0.005594315472990274,
+        "remainingFraction": 0.15521327253017936,
+        "loc": 1.2649110640673518,
+        "colourRMS": 0.0033720857463777065,
+        "flat": {
+          "scene": "L_60XL_2i_H0_V0.3FR",
+          "flat": "L_60XL_2i_H0_V0.3FR",
+          "before": 0.0538182258605957,
+          "actual": 0.049320220947265625,
+          "atPhysicalLabel": 0.052044558525085716,
+          "beforeRMS": 0.02068699710071087,
+          "actualRMS": 0.018838927149772644
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 0.3999999999999999,
+        "y": 1.2,
+        "proposals": 0,
+        "rawRMS": 0.03604276478290558,
+        "rms": 0.005594315472990274,
+        "remainingFraction": 0.15521327253017936,
+        "loc": 1.2649110640673518,
+        "colourRMS": 0.0033720857463777065,
+        "flat": {
+          "scene": "L_60XL_2i_H0_V0.3FR",
+          "flat": "L_60XL_2i_H0_V0.3FR",
+          "before": 0.0538182258605957,
+          "actual": 0.049320220947265625,
+          "atPhysicalLabel": 0.052044558525085716,
+          "beforeRMS": 0.02068699710071087,
+          "actualRMS": 0.018838927149772644
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H0_V20U.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 0.3999999999999999,
+        "y": 18.2,
+        "proposals": 0,
+        "rawRMS": 0.2770317494869232,
+        "rms": 0.09721899032592773,
+        "remainingFraction": 0.3509308608344791,
+        "loc": 1.8439088914585782,
+        "colourRMS": 0.01347607746720314,
+        "flat": {
+          "scene": "L_60XL_2i_H0_V20U.3FR",
+          "flat": "L_60XL_2i_H0_V20U.3FR",
+          "before": 0.26970601081848145,
+          "actual": 0.3719939470291136,
+          "atPhysicalLabel": 0.45756208896636985,
+          "beforeRMS": 0.10325963795185089,
+          "actualRMS": 0.1319892406463623
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 0.3999999999999999,
+        "y": 18.2,
+        "proposals": 0,
+        "rawRMS": 0.2770317494869232,
+        "rms": 0.09721899032592773,
+        "remainingFraction": 0.3509308608344791,
+        "loc": 1.8439088914585782,
+        "colourRMS": 0.01347607746720314,
+        "flat": {
+          "scene": "L_60XL_2i_H0_V20U.3FR",
+          "flat": "L_60XL_2i_H0_V20U.3FR",
+          "before": 0.26970601081848145,
+          "actual": 0.3719939470291136,
+          "atPhysicalLabel": 0.45756208896636985,
+          "beforeRMS": 0.10325963795185089,
+          "actualRMS": 0.1319892406463623
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H0_V25D.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 1.8,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 0.22679699957370758,
+        "rms": 0.03327373415231705,
+        "remainingFraction": 0.14671152711393476,
+        "loc": 1.8,
+        "colourRMS": 0.004613498691469431,
+        "flat": {
+          "scene": "L_60XL_2i_H0_V25D.3FR",
+          "flat": "L_60XL_2i_H0_V25D.3FR",
+          "before": 0.5333113670349121,
+          "actual": 0.08632686138153045,
+          "atPhysicalLabel": 0.09044981002807617,
+          "beforeRMS": 0.20225036144256592,
+          "actualRMS": 0.04139472544193268
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 1.8,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 0.22679699957370758,
+        "rms": 0.03327373415231705,
+        "remainingFraction": 0.14671152711393476,
+        "loc": 1.8,
+        "colourRMS": 0.004613498691469431,
+        "flat": {
+          "scene": "L_60XL_2i_H0_V25D.3FR",
+          "flat": "L_60XL_2i_H0_V25D.3FR",
+          "before": 0.5333113670349121,
+          "actual": 0.08632686138153045,
+          "atPhysicalLabel": 0.09044981002807617,
+          "beforeRMS": 0.20225036144256592,
+          "actualRMS": 0.04139472544193268
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H0_V45U.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 0.6000000000000001,
+        "y": 44.4,
+        "proposals": 0,
+        "rawRMS": 1.3255277872085571,
+        "rms": 0.16909539699554443,
+        "remainingFraction": 0.12756835324564883,
+        "loc": 0.8485281374238581,
+        "colourRMS": 0.013809707015752792,
+        "flat": {
+          "scene": "L_60XL_2i_H0_V45U.3FR",
+          "flat": "L_60XL_2i_H0_V45U.3FR",
+          "before": 2.6899965047836307,
+          "actual": 0.4879279494285582,
+          "atPhysicalLabel": 0.4584522366523742,
+          "beforeRMS": 1.2608642578125,
+          "actualRMS": 0.20405100286006927
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 0.6000000000000001,
+        "y": 44.4,
+        "proposals": 0,
+        "rawRMS": 1.3255277872085571,
+        "rms": 0.16909539699554443,
+        "remainingFraction": 0.12756835324564883,
+        "loc": 0.8485281374238581,
+        "colourRMS": 0.013809707015752792,
+        "flat": {
+          "scene": "L_60XL_2i_H0_V45U.3FR",
+          "flat": "L_60XL_2i_H0_V45U.3FR",
+          "before": 2.6899965047836307,
+          "actual": 0.4879279494285582,
+          "atPhysicalLabel": 0.4584522366523742,
+          "beforeRMS": 1.2608642578125,
+          "actualRMS": 0.20405100286006927
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H25L_V0.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": -24.2,
+        "y": 0.8999999999999999,
+        "proposals": 0,
+        "rawRMS": 0.3124830722808838,
+        "rms": 0.018837235867977142,
+        "remainingFraction": 0.06028242019793247,
+        "loc": 1.20415945787923,
+        "colourRMS": 0.002715399954468012,
+        "flat": {
+          "scene": "L_60XL_2i_H25L_V0.3FR",
+          "flat": "L_60XL_2i_H25L_V0.3FR",
+          "before": 0.7847855091094971,
+          "actual": 0.05046725273132324,
+          "atPhysicalLabel": 0.07407777309417707,
+          "beforeRMS": 0.29250651597976685,
+          "actualRMS": 0.021612877026200294
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": -24.2,
+        "y": 0.8999999999999999,
+        "proposals": 0,
+        "rawRMS": 0.3124830722808838,
+        "rms": 0.018837235867977142,
+        "remainingFraction": 0.06028242019793247,
+        "loc": 1.20415945787923,
+        "colourRMS": 0.002715399954468012,
+        "flat": {
+          "scene": "L_60XL_2i_H25L_V0.3FR",
+          "flat": "L_60XL_2i_H25L_V0.3FR",
+          "before": 0.7847855091094971,
+          "actual": 0.05046725273132324,
+          "atPhysicalLabel": 0.07407777309417707,
+          "beforeRMS": 0.29250651597976685,
+          "actualRMS": 0.021612877026200294
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H25L_V20U.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": -24.4,
+        "y": 18.6,
+        "proposals": 0,
+        "rawRMS": 0.6204178333282471,
+        "rms": 0.10650251060724258,
+        "remainingFraction": 0.17166255527489788,
+        "loc": 1.5231546211727809,
+        "colourRMS": 0.012809204868972301,
+        "flat": {
+          "scene": "L_60XL_2i_H25L_V20U.3FR",
+          "flat": "L_60XL_2i_H25L_V20U.3FR",
+          "before": 1.1694540262222288,
+          "actual": 0.3371902704238894,
+          "atPhysicalLabel": 0.4170125007629395,
+          "beforeRMS": 0.5291521549224854,
+          "actualRMS": 0.12130826711654663
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": -24.4,
+        "y": 18.6,
+        "proposals": 0,
+        "rawRMS": 0.6204178333282471,
+        "rms": 0.10650251060724258,
+        "remainingFraction": 0.17166255527489788,
+        "loc": 1.5231546211727809,
+        "colourRMS": 0.012809204868972301,
+        "flat": {
+          "scene": "L_60XL_2i_H25L_V20U.3FR",
+          "flat": "L_60XL_2i_H25L_V20U.3FR",
+          "before": 1.1694540262222288,
+          "actual": 0.3371902704238894,
+          "atPhysicalLabel": 0.4170125007629395,
+          "beforeRMS": 0.5291521549224854,
+          "actualRMS": 0.12130826711654663
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H25L_V25D.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": -24.8,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 0.865690290927887,
+        "rms": 0.016797836869955063,
+        "remainingFraction": 0.019403979744245906,
+        "loc": 0.1999999999999993,
+        "colourRMS": 0.0012822336284443736,
+        "flat": {
+          "scene": "L_60XL_2i_H25L_V25D.3FR",
+          "flat": "L_60XL_2i_H25L_V25D.3FR",
+          "before": 1.6751878261566162,
+          "actual": 0.07179710865020761,
+          "atPhysicalLabel": 0.08185374736785889,
+          "beforeRMS": 0.8458381295204163,
+          "actualRMS": 0.033703118562698364
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": -24.8,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 0.865690290927887,
+        "rms": 0.016797836869955063,
+        "remainingFraction": 0.019403979744245906,
+        "loc": 0.1999999999999993,
+        "colourRMS": 0.0012822336284443736,
+        "flat": {
+          "scene": "L_60XL_2i_H25L_V25D.3FR",
+          "flat": "L_60XL_2i_H25L_V25D.3FR",
+          "before": 1.6751878261566162,
+          "actual": 0.07179710865020761,
+          "atPhysicalLabel": 0.08185374736785889,
+          "beforeRMS": 0.8458381295204163,
+          "actualRMS": 0.033703118562698364
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H25L_V45U.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 0.970124584717608,
+        "x": -24.5,
+        "y": 44.4,
+        "proposals": 0,
+        "rawRMS": 2.8877198696136475,
+        "rms": 0.9850220084190369,
+        "remainingFraction": 0.3411071893725012,
+        "loc": 0.7810249675906665,
+        "colourRMS": 0.2818390130996704,
+        "flat": {
+          "scene": "L_60XL_2i_H25L_V45U.3FR",
+          "flat": "L_60XL_2i_H25L_V45U.3FR",
+          "before": 7.16418251991272,
+          "actual": 0.5357450962066648,
+          "atPhysicalLabel": 0.47257533073425284,
+          "beforeRMS": 2.5791008472442627,
+          "actualRMS": 0.25761738419532776
+        }
+      },
+      "new": {
+        "coverage": 0.970124584717608,
+        "x": -24.5,
+        "y": 44.4,
+        "proposals": 0,
+        "rawRMS": 2.8877198696136475,
+        "rms": 0.9850220084190369,
+        "remainingFraction": 0.3411071893725012,
+        "loc": 0.7810249675906665,
+        "colourRMS": 0.2818390130996704,
+        "flat": {
+          "scene": "L_60XL_2i_H25L_V45U.3FR",
+          "flat": "L_60XL_2i_H25L_V45U.3FR",
+          "before": 7.16418251991272,
+          "actual": 0.5357450962066648,
+          "atPhysicalLabel": 0.47257533073425284,
+          "beforeRMS": 2.5791008472442627,
+          "actualRMS": 0.25761738419532776
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H25R_V0.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": 1,
+        "proposals": 0,
+        "rawRMS": 0.28403496742248535,
+        "rms": 0.010601837188005447,
+        "remainingFraction": 0.03732581690280351,
+        "loc": 1.0,
+        "colourRMS": 0.0023745682556182146,
+        "flat": {
+          "scene": "L_60XL_2i_H25R_V0.3FR",
+          "flat": "L_60XL_2i_H25R_V0.3FR",
+          "before": 0.705797863006592,
+          "actual": 0.05924046039581299,
+          "atPhysicalLabel": 0.06027379035949698,
+          "beforeRMS": 0.2668030858039856,
+          "actualRMS": 0.028145914897322655
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 25,
+        "y": 1,
+        "proposals": 0,
+        "rawRMS": 0.28403496742248535,
+        "rms": 0.010601837188005447,
+        "remainingFraction": 0.03732581690280351,
+        "loc": 1.0,
+        "colourRMS": 0.0023745682556182146,
+        "flat": {
+          "scene": "L_60XL_2i_H25R_V0.3FR",
+          "flat": "L_60XL_2i_H25R_V0.3FR",
+          "before": 0.705797863006592,
+          "actual": 0.05924046039581299,
+          "atPhysicalLabel": 0.06027379035949698,
+          "beforeRMS": 0.2668030858039856,
+          "actualRMS": 0.028145914897322655
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H25R_V20U.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": 18.7,
+        "proposals": 0,
+        "rawRMS": 0.5907697081565857,
+        "rms": 0.08376453816890717,
+        "remainingFraction": 0.14178881721996664,
+        "loc": 1.3000000000000007,
+        "colourRMS": 0.009219212457537651,
+        "flat": {
+          "scene": "L_60XL_2i_H25R_V20U.3FR",
+          "flat": "L_60XL_2i_H25R_V20U.3FR",
+          "before": 1.1488471269607543,
+          "actual": 0.3445260643959045,
+          "atPhysicalLabel": 0.4145131587982178,
+          "beforeRMS": 0.5013476610183716,
+          "actualRMS": 0.12323471903800964
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 25,
+        "y": 18.7,
+        "proposals": 0,
+        "rawRMS": 0.5907697081565857,
+        "rms": 0.08376453816890717,
+        "remainingFraction": 0.14178881721996664,
+        "loc": 1.3000000000000007,
+        "colourRMS": 0.009219212457537651,
+        "flat": {
+          "scene": "L_60XL_2i_H25R_V20U.3FR",
+          "flat": "L_60XL_2i_H25R_V20U.3FR",
+          "before": 1.1488471269607543,
+          "actual": 0.3445260643959045,
+          "atPhysicalLabel": 0.4145131587982178,
+          "beforeRMS": 0.5013476610183716,
+          "actualRMS": 0.12323471903800964
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H25R_V25D.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 1,
+        "x": 25,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 0.7842903137207031,
+        "rms": 0.00020674341067206115,
+        "remainingFraction": 0.0002636057172391465,
+        "loc": 0.0,
+        "colourRMS": 2.7147816581418738e-05,
+        "flat": {
+          "scene": "L_60XL_2i_H25R_V25D.3FR",
+          "flat": "L_60XL_2i_H25R_V25D.3FR",
+          "before": 1.6248711824417117,
+          "actual": 0.04478487968444833,
+          "atPhysicalLabel": 0.044757294654846014,
+          "beforeRMS": 0.7791903614997864,
+          "actualRMS": 0.02060260809957981
+        }
+      },
+      "new": {
+        "coverage": 1,
+        "x": 25,
+        "y": -25,
+        "proposals": 0,
+        "rawRMS": 0.7842903137207031,
+        "rms": 0.00020674341067206115,
+        "remainingFraction": 0.0002636057172391465,
+        "loc": 0.0,
+        "colourRMS": 2.7147816581418738e-05,
+        "flat": {
+          "scene": "L_60XL_2i_H25R_V25D.3FR",
+          "flat": "L_60XL_2i_H25R_V25D.3FR",
+          "before": 1.6248711824417117,
+          "actual": 0.04478487968444833,
+          "atPhysicalLabel": 0.044757294654846014,
+          "beforeRMS": 0.7791903614997864,
+          "actualRMS": 0.02060260809957981
+        }
+      }
+    },
+    {
+      "file": "L_60XL_2i_H25R_V45U.3FR",
+      "lens": "60xl-2i",
+      "kind": "plate",
+      "old": {
+        "coverage": 0.9753737541528239,
+        "x": 25,
+        "y": 44.6,
+        "proposals": 0,
+        "rawRMS": 2.9343905448913574,
+        "rms": 0.8590222001075745,
+        "remainingFraction": 0.29274296892862256,
+        "loc": 0.3999999999999986,
+        "colourRMS": 0.21005314588546753,
+        "flat": {
+          "scene": "L_60XL_2i_H25R_V45U.3FR",
+          "flat": "L_60XL_2i_H25R_V45U.3FR",
+          "before": 7.162484240531921,
+          "actual": 0.43811166286468506,
+          "atPhysicalLabel": 0.458894395828247,
+          "beforeRMS": 2.58168625831604,
+          "actualRMS": 0.1713196039199829
+        }
+      },
+      "new": {
+        "coverage": 0.9753737541528239,
+        "x": 25,
+        "y": 44.6,
+        "proposals": 0,
+        "rawRMS": 2.9343905448913574,
+        "rms": 0.8590222001075745,
+        "remainingFraction": 0.29274296892862256,
+        "loc": 0.3999999999999986,
+        "colourRMS": 0.21005314588546753,
+        "flat": {
+          "scene": "L_60XL_2i_H25R_V45U.3FR",
+          "flat": "L_60XL_2i_H25R_V45U.3FR",
+          "before": 7.162484240531921,
+          "actual": 0.43811166286468506,
+          "atPhysicalLabel": 0.458894395828247,
+          "beforeRMS": 2.58168625831604,
+          "actualRMS": 0.1713196039199829
+        }
+      }
+    }
+  ],
+  "exportChecks": [
+    {
+      "file": "B0000660.3FR",
+      "embedded": {
+        "weightCount": 0,
+        "profileOffsetMM": [
+          18,
+          -24.81
+        ],
+        "frameShiftMM": [
+          [
+            -18,
+            24.81
+          ]
+        ],
+        "manifestMatchesRequest": true
+      },
+      "rawIFDShape": [
+        1351,
+        1800
+      ],
+      "previewShape": [
+        1351,
+        1800
+      ],
+      "profile": "Photons Scene Linear",
+      "baselineExposure": 2.644758,
+      "validFraction": 1.0,
+      "signedMedianEV": [
+        -0.0004070139614009635,
+        -0.00013592662704342632,
+        0.001061957456156183
+      ],
+      "medianAbsEV": [
+        0.0029800253892247,
+        0.002604579198399378,
+        0.0022734417862170413
+      ],
+      "p95AbsEV": [
+        0.0529579174072454,
+        0.05834743282940824,
+        0.05605521812223362
+      ],
+      "p99AbsEV": [
+        0.09359030485511524,
+        0.11446483695938696,
+        0.11433690506547599
+      ],
+      "chromaRG_BG_p95EV": [
+        0.023552897820366955,
+        0.02384933471209109
+      ],
+      "limits": {
+        "medianAbs": 0.05,
+        "p95": 0.2,
+        "chromaP95": 0.15
+      },
+      "passed": true,
+      "tiff": {
+        "size": 9117762,
+        "medianAbsCode": [
+          0.0009781867265701294,
+          0.0006851851940155029,
+          0.0006872713565826416
+        ],
+        "p95AbsCode": [
+          0.011355939507484425,
+          0.017167896032333364,
+          0.017145317792892415
+        ],
+        "limits": [
+          0.01,
+          0.035
+        ],
+        "passed": true
+      }
+    },
+    {
+      "file": "L_43XL_2i_H25R_V20U.3FR",
+      "embedded": {
+        "weightCount": 0,
+        "profileOffsetMM": [
+          -25,
+          -19.6
+        ],
+        "frameShiftMM": [
+          [
+            25,
+            19.6
+          ]
+        ],
+        "manifestMatchesRequest": true
+      },
+      "rawIFDShape": [
+        1351,
+        1800
+      ],
+      "previewShape": [
+        1351,
+        1800
+      ],
+      "profile": "Photons Scene Linear",
+      "baselineExposure": 2.78627,
+      "validFraction": 1.0,
+      "signedMedianEV": [
+        -1.609025444767861e-05,
+        -0.00024887370287513,
+        -0.00036465930484808583
+      ],
+      "medianAbsEV": [
+        0.000450047222468132,
+        0.0004749550131394501,
+        0.0006111463080560672
+      ],
+      "p95AbsEV": [
+        0.04504466454031681,
+        0.009270179922518983,
+        0.015882799682693793
+      ],
+      "p99AbsEV": [
+        0.8211145745485638,
+        0.04488255032640612,
+        0.1166368014556857
+      ],
+      "chromaRG_BG_p95EV": [
+        0.048925060995365706,
+        0.007979262750260337
+      ],
+      "limits": {
+        "medianAbs": 0.025,
+        "p95": 0.06,
+        "chromaP95": 0.06
+      },
+      "passed": true
+    },
+    {
+      "file": "L_60XL_2i_H25R_V20U.3FR",
+      "embedded": {
+        "weightCount": 0,
+        "profileOffsetMM": [
+          -25,
+          -18.7
+        ],
+        "frameShiftMM": [
+          [
+            25,
+            18.7
+          ]
+        ],
+        "manifestMatchesRequest": true
+      },
+      "rawIFDShape": [
+        1351,
+        1800
+      ],
+      "previewShape": [
+        1351,
+        1800
+      ],
+      "profile": "Photons Scene Linear",
+      "baselineExposure": 0.0,
+      "validFraction": 1.0,
+      "signedMedianEV": [
+        0.00036491384841122346,
+        0.000359616594040238,
+        0.0003121957009468816
+      ],
+      "medianAbsEV": [
+        0.00036653301480374736,
+        0.00036584908218314344,
+        0.0004065505878133907
+      ],
+      "p95AbsEV": [
+        0.0009397052216553214,
+        0.000848256722737215,
+        0.0009744018909361348
+      ],
+      "p99AbsEV": [
+        0.001254623391210859,
+        0.0010319885995782293,
+        0.001184947551320221
+      ],
+      "chromaRG_BG_p95EV": [
+        0.0006533037347794572,
+        0.0007472033530547022
+      ],
+      "limits": {
+        "medianAbs": 0.025,
+        "p95": 0.06,
+        "chromaP95": 0.06
+      },
+      "passed": true
+    },
+    {
+      "file": "B0001176.3FR",
+      "embedded": {
+        "weightCount": 8,
+        "profileOffsetMM": null,
+        "frameShiftMM": [
+          null
+        ],
+        "manifestMatchesRequest": true
+      },
+      "rawIFDShape": [
+        1351,
+        1800
+      ],
+      "previewShape": [
+        1351,
+        1800
+      ],
+      "profile": "Photons Scene Linear",
+      "baselineExposure": 1.554589,
+      "validFraction": 0.9992897727272727,
+      "signedMedianEV": [
+        0.0017548983215112987,
+        0.000960215883085858,
+        0.0005727818929931015
+      ],
+      "medianAbsEV": [
+        0.007102955713969867,
+        0.006233828665156272,
+        0.004244050500331259
+      ],
+      "p95AbsEV": [
+        0.07787202815756852,
+        0.07531657628638462,
+        0.05832817038670861
+      ],
+      "p99AbsEV": [
+        0.1533545556635705,
+        0.1448853531319858,
+        0.11612882534764146
+      ],
+      "chromaRG_BG_p95EV": [
+        0.02135201456766748,
+        0.02905228315662899
+      ],
+      "limits": {
+        "medianAbs": 0.05,
+        "p95": 0.2,
+        "chromaP95": 0.15
+      },
+      "passed": true,
+      "tiff": {
+        "size": 11397738,
+        "medianAbsCode": [
+          0.0012008845806121826,
+          0.0008739978075027466,
+          0.0007715374231338501
+        ],
+        "p95AbsCode": [
+          0.007384227216243738,
+          0.006181643903255461,
+          0.006033585220575332
+        ],
+        "limits": [
+          0.01,
+          0.035
+        ],
+        "passed": true
+      }
+    },
+    {
+      "file": "B0000662.3FR",
+      "embedded": {
+        "weightCount": 8,
+        "profileOffsetMM": null,
+        "frameShiftMM": [
+          null
+        ],
+        "manifestMatchesRequest": true
+      },
+      "rawIFDShape": [
+        1351,
+        1800
+      ],
+      "previewShape": [
+        1351,
+        1800
+      ],
+      "profile": "Photons Scene Linear",
+      "baselineExposure": 2.411511,
+      "validFraction": 0.9985795454545454,
+      "signedMedianEV": [
+        0.0007998255931629098,
+        0.0009586771013340664,
+        2.0824086625071e-06
+      ],
+      "medianAbsEV": [
+        0.007717260705072172,
+        0.00585521073316596,
+        0.004823962857124699
+      ],
+      "p95AbsEV": [
+        0.04396566435686761,
+        0.04008392468057285,
+        0.035823832026792526
+      ],
+      "p99AbsEV": [
+        0.07844350077972291,
+        0.0714702802063131,
+        0.07541566106177293
+      ],
+      "chromaRG_BG_p95EV": [
+        0.023174634936785184,
+        0.030795610471876463
+      ],
+      "limits": {
+        "medianAbs": 0.05,
+        "p95": 0.2,
+        "chromaP95": 0.15
+      },
+      "passed": true,
+      "tiff": {
+        "size": 11814988,
+        "medianAbsCode": [
+          0.001297086477279663,
+          0.0010083317756652832,
+          0.001208767294883728
+        ],
+        "p95AbsCode": [
+          0.00791250467300415,
+          0.007835879921913133,
+          0.01143203675746909
+        ],
+        "limits": [
+          0.01,
+          0.035
+        ],
+        "passed": true
+      }
+    }
+  ],
+  "textureInjection": [
+    {
+      "oldHalf": 12,
+      "newHalf": 29,
+      "oldHarm": 28,
+      "newHarm": 26,
+      "gainedHalf": 23,
+      "lostHalf": 6,
+      "fixedHarm": 15,
+      "newlyHarmed": 13,
+      "oldMedianRatio": 0.7978420201677121,
+      "newMedianRatio": 0.6665381477324466,
+      "group": "fresh",
+      "lens": "43xl-iiic",
+      "unique": 64,
+      "minOldCoverage": 1.0,
+      "minNewCoverage": 1.0,
+      "legacy": 0,
+      "mixed": 22,
+      "fallback": 0,
+      "backgroundWins": 10,
+      "backgroundTies": 3,
+      "backgroundLosses": 3,
+      "gainHalf95Percentile": [
+        0.015625,
+        0.515625
+      ]
+    },
+    {
+      "oldHalf": 17,
+      "newHalf": 33,
+      "oldHarm": 22,
+      "newHarm": 14,
+      "gainedHalf": 25,
+      "lostHalf": 9,
+      "fixedHarm": 16,
+      "newlyHarmed": 8,
+      "oldMedianRatio": 0.7187284315411968,
+      "newMedianRatio": 0.4849939049638062,
+      "group": "fresh",
+      "lens": "43xl-2i",
+      "unique": 64,
+      "minOldCoverage": 1.0,
+      "minNewCoverage": 1.0,
+      "legacy": 0,
+      "mixed": 57,
+      "fallback": 0,
+      "backgroundWins": 10,
+      "backgroundTies": 2,
+      "backgroundLosses": 4,
+      "gainHalf95Percentile": [
+        0.030859375000000355,
+        0.46875
+      ]
+    },
+    {
+      "oldHalf": 8,
+      "newHalf": 25,
+      "oldHarm": 35,
+      "newHarm": 27,
+      "gainedHalf": 22,
+      "lostHalf": 5,
+      "fixedHarm": 17,
+      "newlyHarmed": 9,
+      "oldMedianRatio": 1.0776564294902733,
+      "newMedianRatio": 0.7144232630565662,
+      "group": "fresh",
+      "lens": "60xl-2i",
+      "unique": 64,
+      "minOldCoverage": 1.0,
+      "minNewCoverage": 1.0,
+      "legacy": 0,
+      "mixed": 50,
+      "fallback": 0,
+      "backgroundWins": 11,
+      "backgroundTies": 2,
+      "backgroundLosses": 3,
+      "gainHalf95Percentile": [
+        0.078125,
+        0.453125
+      ]
+    },
+    {
+      "oldHalf": 10,
+      "newHalf": 15,
+      "oldHarm": 29,
+      "newHarm": 24,
+      "gainedHalf": 13,
+      "lostHalf": 8,
+      "fixedHarm": 18,
+      "newlyHarmed": 13,
+      "oldMedianRatio": 1.18525975965284,
+      "newMedianRatio": 1.0199843889009728,
+      "group": "content",
+      "lens": "43xl-iiic",
+      "unique": 48,
+      "minOldCoverage": 1.0,
+      "minNewCoverage": 1.0,
+      "legacy": 0,
+      "mixed": 25,
+      "fallback": 0,
+      "backgroundWins": 5,
+      "backgroundTies": 3,
+      "backgroundLosses": 4,
+      "gainHalf95Percentile": [
+        -0.125,
+        0.3541666666666667
+      ]
+    },
+    {
+      "oldHalf": 10,
+      "newHalf": 24,
+      "oldHarm": 29,
+      "newHarm": 12,
+      "gainedHalf": 20,
+      "lostHalf": 6,
+      "fixedHarm": 22,
+      "newlyHarmed": 5,
+      "oldMedianRatio": 1.2394338980250246,
+      "newMedianRatio": 0.509610537860544,
+      "group": "content",
+      "lens": "43xl-2i",
+      "unique": 48,
+      "minOldCoverage": 1.0,
+      "minNewCoverage": 1.0,
+      "legacy": 0,
+      "mixed": 43,
+      "fallback": 0,
+      "backgroundWins": 9,
+      "backgroundTies": 1,
+      "backgroundLosses": 2,
+      "gainHalf95Percentile": [
+        0.0,
+        0.5625
+      ]
+    },
+    {
+      "oldHalf": 5,
+      "newHalf": 10,
+      "oldHarm": 34,
+      "newHarm": 29,
+      "gainedHalf": 6,
+      "lostHalf": 1,
+      "fixedHarm": 9,
+      "newlyHarmed": 4,
+      "oldMedianRatio": 1.8389437316421704,
+      "newMedianRatio": 1.231105123562641,
+      "group": "content",
+      "lens": "60xl-2i",
+      "unique": 48,
+      "minOldCoverage": 1.0,
+      "minNewCoverage": 0.9693287037037037,
+      "legacy": 0,
+      "mixed": 31,
+      "fallback": 0,
+      "backgroundWins": 4,
+      "backgroundTies": 7,
+      "backgroundLosses": 1,
+      "gainHalf95Percentile": [
+        -0.020833333333333332,
+        0.22916666666666666
+      ]
+    }
+  ],
+  "nativeDNGChecks": [
+    {
+      "embedded": {
+        "weightCount": 8,
+        "profileOffsetMM": null,
+        "frameShiftMM": [
+          null
+        ],
+        "manifestMatchesRequest": true
+      },
+      "rawIFDShape": [
+        8750,
+        11664
+      ],
+      "previewShape": [
+        1351,
+        1800
+      ],
+      "profile": "Photons Scene Linear",
+      "baselineExposure": 3.023754,
+      "validFraction": 0.9985795454545454,
+      "signedMedianEV": [
+        -0.0002738361077254944,
+        0.0002628254458875859,
+        -0.0007093099902748766
+      ],
+      "medianAbsEV": [
+        0.006460343637958398,
+        0.004096017199802659,
+        0.005253723180271995
+      ],
+      "p95AbsEV": [
+        0.03533236473282809,
+        0.02963599871401121,
+        0.04034853755308575
+      ],
+      "p99AbsEV": [
+        0.05570948921524383,
+        0.05333146791252812,
+        0.07068207633326304
+      ],
+      "chromaRG_BG_p95EV": [
+        0.022263887366544978,
+        0.03279803092772111
+      ],
+      "limits": {
+        "medianAbs": 0.05,
+        "p95": 0.2,
+        "chromaP95": 0.15
+      },
+      "passed": true,
+      "file": "B0000662.3FR",
+      "lens": "43xl-iiic",
+      "sourceNativeSize": [
+        11664,
+        8750
+      ],
+      "bytesRead": 324259236,
+      "seconds": 22.235
+    },
+    {
+      "embedded": {
+        "weightCount": 8,
+        "profileOffsetMM": null,
+        "frameShiftMM": [
+          null
+        ],
+        "manifestMatchesRequest": true
+      },
+      "rawIFDShape": [
+        8750,
+        11664
+      ],
+      "previewShape": [
+        1351,
+        1800
+      ],
+      "profile": "Photons Scene Linear",
+      "baselineExposure": 2.321928,
+      "validFraction": 0.9992897727272727,
+      "signedMedianEV": [
+        0.0010728571676497983,
+        0.00047568829521323877,
+        3.1629079421791814e-05
+      ],
+      "medianAbsEV": [
+        0.006213227771109182,
+        0.004591966876321981,
+        0.0032309606656112837
+      ],
+      "p95AbsEV": [
+        0.0695574711574382,
+        0.0665305281784013,
+        0.05037869102514482
+      ],
+      "p99AbsEV": [
+        0.1401115367274912,
+        0.12616188131123524,
+        0.09923950389478448
+      ],
+      "chromaRG_BG_p95EV": [
+        0.021072912659320354,
+        0.028787105004463142
+      ],
+      "limits": {
+        "medianAbs": 0.05,
+        "p95": 0.2,
+        "chromaP95": 0.15
+      },
+      "passed": true,
+      "file": "B0001176.3FR",
+      "lens": "60xl-2i",
+      "sourceNativeSize": [
+        11664,
+        8750
+      ],
+      "bytesRead": 308741500,
+      "seconds": 19.22
+    }
+  ]
+}
