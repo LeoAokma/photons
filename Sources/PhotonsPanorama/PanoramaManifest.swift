@@ -64,6 +64,7 @@ public struct PanoramaManifest: Codable {
     public var profileOffsetMM: CGPoint?
     /// Uniform magnification of the calibration about its optical axis, when fitted at a stop.
     public var profileScale: Double? = nil
+    public var weightedOffsets: [LCCWeightedOffset]? = nil
     public var bodyOrientation: PanoramaBodyOrientation
     public var cameraBody: PanoramaCameraBody? = nil
     public var correctionApplied: Bool
@@ -109,7 +110,9 @@ public struct PanoramaManifest: Codable {
         self.profileScale=plan.lccState?.profileScale
         self.profileID=plan.lccState?.profileID ?? profileID
         self.profileName=plan.lccState?.profileName ?? profileName
-        self.profileOffsetMM=plan.lccState?.offsetMM ?? offsetMM
+        weightedOffsets = plan.lccState?.weightedOffsets
+        let singleOrigin = weightedOffsets == nil ? (plan.lccState?.offsetMM ?? offsetMM) : nil
+        self.profileOffsetMM=singleOrigin
         self.bodyOrientation=plan.lccState?.bodyOrientation ?? bodyOrientation
         self.cameraBody=plan.lccState?.cameraBody ?? cameraBody
         correctionApplied=plan.lccState != nil
@@ -120,7 +123,7 @@ public struct PanoramaManifest: Codable {
             let sensorRect=CGRect(origin:plan.origins[i],size:source.size)
             let physical=plan.lccState?.sensor ?? sensor ?? source.sensor
             var shift:CGPoint?
-            if let physical,let offset=plan.lccState?.offsetMM ?? offsetMM {
+            if let physical,let offset=singleOrigin {
                 let center = plan.relativeShiftCenter(i,sensor:physical)
                 shift=CGPoint(x:center.x-offset.x,y:center.y-offset.y)
             }
@@ -177,6 +180,7 @@ public struct PanoramaManifest: Codable {
               canvas.width.isFinite,canvas.height.isFinite,canvas.width>0,canvas.height>0,
               crop.width>0,crop.height>0,crop.minX>=0,crop.minY>=0,crop.maxX<=1.001,crop.maxY<=1.001,
               profileScale.map({ (1...LCCProfileFootprint.maximumScale).contains($0) }) ?? true,
+              weightedOffsets.map(LCCWeightedOffset.valid) ?? true,
               maskWidth>0,maskHeight>0,maskWidth<=8192,maskHeight<=8192,
               outputTransform.map({$0.count==9 && $0.allSatisfy(\.isFinite)}) ?? true,
               exposureGains.map({$0.count==frames.count && $0.allSatisfy {$0.isFinite && $0>0 && $0<=16}}) ?? true,

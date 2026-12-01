@@ -12,14 +12,19 @@ public struct LCCCameraGainMap: Codable {
     private(set) var clippedColors:LCCClippedColorMap?
     init(field:LCCCorrectionField,source:PanoramaSource,origin:CGPoint,panoramaSize:CGSize,sensor:SensorSize,offset:CGPoint,
          bodyOrientation:PanoramaBodyOrientation = .degrees0, profileScale: Double = 1) {
+        let oriented = LCCOrientedField(field: field, bodyOrientation: bodyOrientation)
+        let sampling = LCCFrameGainField(field: oriented, offsets: [.init(offsetMM: offset, weight: 1, profileScale: profileScale)])
+        self.init(field: sampling, source: source, origin: origin, panoramaSize: panoramaSize, sensor: sensor)
+    }
+    init(field: LCCFrameGainField, source: PanoramaSource, origin: CGPoint, panoramaSize: CGSize, sensor: SensorSize) {
         width=257;height=193
         var grid:[SIMD4<Float>]=[];grid.reserveCapacity(width*height)
         for y in 0..<height {for x in 0..<width {
             let u=Double(x)/Double(width-1),v=Double(y)/Double(height-1)
             let p=Self.orient(u,v,orientation:source.orientation)
-            let point=CGPoint(x:(origin.x+p.x*source.size.width-panoramaSize.width/2)*sensor.width/source.size.width-offset.x,
-                              y:(panoramaSize.height/2-origin.y-p.y*source.size.height)*sensor.height/source.size.height-offset.y)
-            let gain=field.cameraGain(at:LCCProfileFootprint.sample(bodyOrientation.inverse.rotate(point), atScale: profileScale)) ?? SIMD4<Double>(repeating:1)
+            let point=CGPoint(x:(origin.x+p.x*source.size.width-panoramaSize.width/2)*sensor.width/source.size.width,
+                              y:(panoramaSize.height/2-origin.y-p.y*source.size.height)*sensor.height/source.size.height)
+            let gain=field.cameraGain(at:point) ?? SIMD4<Double>(repeating:1)
             grid.append(SIMD4<Float>(gain))
         }}
         values=grid

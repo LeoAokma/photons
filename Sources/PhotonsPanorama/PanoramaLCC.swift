@@ -38,6 +38,27 @@ public struct LCCCoverageRegion {
         }
         return false
     }
+    /// Intersect the measured unions, retaining holes. Slabs are disjoint in X
+    /// and contain sorted, disjoint intervals in Y.
+    func intersection(_ other: Self) -> Self {
+        var result: [CGRect] = []
+        var i = 0, j = 0
+        while i < slabs.count, j < other.slabs.count {
+            let a = slabs[i], b = other.slabs[j]
+            let x0 = max(a.left, b.left), x1 = min(a.right, b.right)
+            if x1 > x0 {
+                for u in a.intervals {
+                    for v in b.intervals {
+                        let y0 = max(u.lowerBound, v.lowerBound), y1 = min(u.upperBound, v.upperBound)
+                        if y1 > y0 { result.append(CGRect(x: x0, y: y0, width: x1-x0, height: y1-y0)) }
+                    }
+                }
+            }
+            if a.right <= b.right { i += 1 }
+            if b.right <= a.right { j += 1 }
+        }
+        return Self(result)
+    }
     /// Largest fully-covered axis-aligned rectangle in a conservative cell mask.
     public static func largestRectangle(_ mask:[Bool],width:Int,height:Int)->CGRect? {
         guard width>0,height>0,mask.count==width*height else {return nil}
@@ -197,12 +218,85 @@ struct LCCOrientedField {
     func gain(at point:CGPoint)->SIMD3<Double>? {field.gain(at:LCCProfileFootprint.sample(bodyOrientation.inverse.rotate(point), atScale: profileScale))}
 }
 
+/// A physical optical-origin hypothesis, in the same right/up coordinates as
+/// PanoramaLCCState.offsetMM. The remaining weight up to one has unit gain.
+public struct LCCWeightedOffset: Codable, Equatable {
+    public let offsetMM: CGPoint
+    public let weight: Double
+    public let profileScale: Double
+
+    public init(offsetMM: CGPoint, weight: Double, profileScale: Double = 1) {
+        self.offsetMM = offsetMM; self.weight = weight; self.profileScale = profileScale
+    }
+
+    static func valid(_ candidates: [Self]) -> Bool {
+        let sum = candidates.reduce(0) { $0 + $1.weight }
+        return sum > 0 && sum <= 1 + 1e-8 && candidates.allSatisfy {
+            $0.offsetMM.x.isFinite && $0.offsetMM.y.isFinite && $0.weight.isFinite && $0.weight >= 0
+                && (1...LCCProfileFootprint.maximumScale).contains($0.profileScale)
+        }
+    }
+}
+
+/// The same physical sampler produces the RGB preview map and the native CFA
+/// map. Calibration coverage is the intersection across nonzero hypotheses.
+struct LCCFrameGainField {
+    private struct Component {
+        let oriented: LCCOrientedField
+        let offset: CGPoint
+        let weight: Double
+
+        func gain(at point: CGPoint, rgb: Bool) -> SIMD4<Double>? {
+            let delta = CGPoint(x: point.x-offset.x, y: point.y-offset.y)
+            let p = LCCProfileFootprint.sample(oriented.bodyOrientation.inverse.rotate(delta), atScale: oriented.profileScale)
+            guard var g = oriented.field.cameraGain(at: p) else { return nil }
+            if rgb { g.y = (g.y + g.w) / 2 }
+            return g
+        }
+    }
+    private let components: [Component]
+    let region: LCCCoverageRegion
+    let isCameraSpace: Bool
+
+    init(field: LCCOrientedField, offsets: [LCCWeightedOffset], adjustment: CGPoint = .zero) {
+        isCameraSpace = field.isCameraSpace
+        components = offsets.map { candidate in
+            Component(oriented: field.scaled(by: candidate.profileScale),
+                      offset: CGPoint(x: candidate.offsetMM.x-adjustment.x, y: candidate.offsetMM.y-adjustment.y),
+                      weight: candidate.weight)
+        }
+        let regions = components.map { c in
+            LCCCoverageRegion(c.oriented.region.rectangles.map { $0.offsetBy(dx: c.offset.x, dy: c.offset.y) })
+        }
+        region = regions.dropFirst().reduce(regions[0]) { $0.intersection($1) }
+    }
+
+    private func sample(_ p: CGPoint, rgb: Bool) -> SIMD4<Double>? {
+        if components.count == 1, components[0].weight == 1 {
+            return components[0].gain(at: p, rgb: rgb)
+        }
+        var sum = SIMD4<Double>.zero
+        for c in components {
+            guard let g = c.gain(at: p, rgb: rgb) else { return nil }
+            sum += SIMD4(log(g.x), log(g.y), log(g.z), log(g.w)) * c.weight
+        }
+        return SIMD4(exp(sum.x), exp(sum.y), exp(sum.z), exp(sum.w))
+    }
+
+    func gain(at p: CGPoint) -> SIMD3<Double>? {
+        sample(p, rgb: true).map { SIMD3($0.x, $0.y, $0.z) }
+    }
+
+    func cameraGain(at p: CGPoint) -> SIMD4<Double>? { sample(p, rgb: false) }
+}
+
 public struct PanoramaLCCState {
     public var profileID:UUID
     public var profileName:String
     /// Per-frame corrections to the registered millimetre centers at mechanical stops.
     public var centerAdjustments: [CGPoint]? = nil
     public var profileScale: Double? = nil
+    public var weightedOffsets: [LCCWeightedOffset]? = nil
     /// Optical/profile origin relative to the panorama center, right/up positive, in mm.
     public var offsetMM:CGPoint
     public var gainImages:[CIImage]
@@ -263,12 +357,16 @@ extension PanoramaEngine {
     public func applyingLCC(_ original:PanoramaPlan,profile:LCCLensProfile,fields:[LCCCaptureOrientation:LCCCorrectionField],
                            offsetMM:CGPoint,sensor:SensorSize,crop:Bool,cancellation:PanoramaCancellation = .init(),
                            rebuildSeams:Bool=true,exposureEV:Double=0,protectHighlights:Bool=true,whiteBalanceOverride:(Float,Float)?=nil,
-                           cameraBody:PanoramaCameraBody?=nil,bodyOrientation:PanoramaBodyOrientation = .degrees0) throws -> PanoramaPlan {
+                           cameraBody:PanoramaCameraBody?=nil,bodyOrientation:PanoramaBodyOrientation = .degrees0,
+                           weightedOffsets: [LCCWeightedOffset]? = nil) throws -> PanoramaPlan {
         guard original.registrationMode != .perspective else { throw PanoramaFailure(PanoramaRegistrationMode.perspectiveLCCNotice) }
         guard offsetMM.x.isFinite,offsetMM.y.isFinite,sensor.width>0,sensor.height>0 else {throw PanoramaFailure(L10n.tr("ff85097641dd"))}
         guard exposureEV.isFinite,(-8...8).contains(exposureEV) else {throw PanoramaFailure(L10n.tr("0d2075dd3f5d"))}
         if let wb=whiteBalanceOverride {
             guard wb.0.isFinite,wb.1.isFinite,(2000...50000).contains(wb.0),(-150...150).contains(wb.1) else {throw PanoramaFailure(L10n.tr("cdd222f5e634"))}
+        }
+        if let weightedOffsets, !LCCWeightedOffset.valid(weightedOffsets) {
+            throw PanoramaFailure(L10n.tr("ff85097641dd"))
         }
         var plan=original
         let summary=LCCProfileSummary(profile),sw=plan.sources[0].size.width,sh=plan.sources[0].size.height
@@ -278,17 +376,13 @@ extension PanoramaEngine {
                                     body:body,orientation:bodyOrientation,calibration:profile.endStopCalibration)
         }
         let offset = constraint?.constrained(offsetMM) ?? offsetMM
-        let offsets = plan.sources.indices.map { i in
-            let delta = constraint?.centerAdjustments[i] ?? .zero
-            return CGPoint(x:offset.x-delta.x,y:offset.y-delta.y)
-        }
         let unscaled=plan.sources.map { source -> LCCOrientedField? in
             guard let match=summary.placement(camera:source.camera,exifOrientation:source.orientation,sensor:source.sensor ?? sensor,
                 cameraBody:cameraBody,bodyOrientation:bodyOrientation),let field=fields[match.variant.orientation] else {return nil}
             return LCCOrientedField(field:field,bodyOrientation:match.bodyOrientation)
         }
-        func fieldPoint(_ p:CGPoint,frame:Int)->CGPoint {
-            CGPoint(x:(p.x-plan.size.width/2)*mx-offsets[frame].x,y:(plan.size.height/2-p.y)*my-offsets[frame].y)
+        func fieldPoint(_ p:CGPoint)->CGPoint {
+            CGPoint(x:(p.x-plan.size.width/2)*mx,y:(plan.size.height/2-p.y)*my)
         }
         let sensorFootprints = unscaled.enumerated().compactMap { i, field -> LCCProfileFootprint? in
             guard let field else { return nil }
@@ -297,8 +391,15 @@ extension PanoramaEngine {
             return LCCProfileFootprint(center: CGPoint(x: center.x + adjustment.x, y: center.y + adjustment.y),
                 size: CGSize(width: sensor.width, height: sensor.height), region: field.region)
         }
-        let scale = sensorFootprints.count == plan.sources.count ? LCCProfileFootprint.scale(for: sensorFootprints, offset: offset) : 1
-        let matches = unscaled.map { $0?.scaled(by: scale) }
+        let appliedOffsets = (weightedOffsets ?? [LCCWeightedOffset(offsetMM: offset, weight: 1)])
+            .filter { $0.weight > 0 }.map { candidate in
+                let origin = constraint?.constrained(candidate.offsetMM) ?? candidate.offsetMM
+                let scale = sensorFootprints.count == plan.sources.count ? LCCProfileFootprint.scale(for: sensorFootprints, offset: origin) : 1
+                return LCCWeightedOffset(offsetMM: origin, weight: candidate.weight, profileScale: scale)
+            }
+        let matches = unscaled.enumerated().map { i, field in
+            field.map { LCCFrameGainField(field: $0, offsets: appliedOffsets, adjustment: constraint?.centerAdjustments[i] ?? .zero) }
+        }
         var gainImages:[CIImage]=[]
         for i in plan.sources.indices {
             try cancellation.check()
@@ -309,7 +410,7 @@ extension PanoramaEngine {
                     if y%16==0 {try cancellation.check()}
                     for x in 0..<w {
                         let p=CGPoint(x:plan.origins[i].x+(Double(x)+0.5)/Double(w)*sw,y:plan.origins[i].y+(Double(y)+0.5)/Double(h)*sh)
-                        if let gain=field.gain(at:fieldPoint(p,frame:i)) {
+                        if let gain=field.gain(at:fieldPoint(p)) {
                             let j=(y*w+x)*4;pixels[j]=Float(gain.x);pixels[j+1]=Float(gain.y);pixels[j+2]=Float(gain.z)
                         }
                     }
@@ -336,7 +437,7 @@ extension PanoramaEngine {
                 }
                 guard !relevant.isEmpty else {continue};used+=1
                 let good = relevant.allSatisfy { i, overlap in
-                    let a=fieldPoint(CGPoint(x:overlap.minX,y:overlap.maxY),frame:i),b=fieldPoint(CGPoint(x:overlap.maxX,y:overlap.minY),frame:i)
+                    let a=fieldPoint(CGPoint(x:overlap.minX,y:overlap.maxY)),b=fieldPoint(CGPoint(x:overlap.maxX,y:overlap.minY))
                     let fieldRect=CGRect(x:a.x,y:a.y,width:b.x-a.x,height:b.y-a.y)
                     guard let field=matches[i],field.region.covers(fieldRect) else {return false}
                     return field.gain(at:CGPoint(x:fieldRect.midX,y:fieldRect.midY)) != nil
@@ -354,16 +455,18 @@ extension PanoramaEngine {
         }
         if crop && candidate==nil {throw PanoramaFailure(L10n.tr("b3cde958b3bb"))}
         var footprints:[CGRect]=[]
-        for (i,match) in matches.enumerated() {
+        for match in matches {
             guard let field=match else {continue}
             for r in field.region.rectangles {
-                footprints.append(CGRect(x:plan.size.width/2+(r.minX+offsets[i].x)/mx,
-                    y:plan.size.height/2-(r.maxY+offsets[i].y)/my,width:r.width/mx,height:r.height/my))
+                footprints.append(CGRect(x:plan.size.width/2+r.minX/mx,
+                    y:plan.size.height/2-r.maxY/my,width:r.width/mx,height:r.height/my))
             }
         }
         let adjustments = constraint?.centerAdjustments
+        let scale = weightedOffsets == nil ? appliedOffsets[0].profileScale : 1
         plan.lccState=PanoramaLCCState(profileID:profile.id,profileName:profile.name,
-            centerAdjustments:adjustments?.allSatisfy({$0 == .zero}) == false ? adjustments : nil,profileScale:scale > 1 ? scale : nil,offsetMM:offset,gainImages:gainImages,
+            centerAdjustments:adjustments?.allSatisfy({$0 == .zero}) == false ? adjustments : nil,profileScale:scale > 1 ? scale : nil,
+            weightedOffsets: weightedOffsets == nil ? nil : appliedOffsets,offsetMM:offset,gainImages:gainImages,
             usesFixedDecode:matches.map {$0 != nil},complete:covered==used && used>0,coveredFraction:used>0 ? Double(covered)/Double(used):0,
             suggestedCropRect:candidate,cropRect:crop ? candidate:nil,footprintRects:footprints,sensor:sensor,
             exposureEV:exposureEV,protectHighlights:protectHighlights,cameraBody:cameraBody,bodyOrientation:bodyOrientation)
@@ -373,7 +476,7 @@ extension PanoramaEngine {
         for i in plan.sources.indices {
             guard let field=matches[i],field.isCameraSpace else {continue}
             guard let raw=plan.lccRawPreviews?[i] else {throw PanoramaFailure(L10n.tr("8c0a27d8b9db" , String(describing: (plan.sources[i].url.lastPathComponent))))}
-            let map=LCCCameraGainMap(field:field.field,source:plan.sources[i],origin:plan.origins[i],panoramaSize:plan.size,sensor:sensor,offset:offsets[i],bodyOrientation:field.bodyOrientation,profileScale:scale)
+            let map=LCCCameraGainMap(field:field,source:plan.sources[i],origin:plan.origins[i],panoramaSize:plan.size,sensor:sensor)
             cameraGains[i]=map
             if let flat=plan.lccFlatPreviews?[i] {
                 flatReadings.append(try LCCCameraPipeline.whiteBalance(flat,gain:map,whitePlate:true))
