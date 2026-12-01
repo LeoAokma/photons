@@ -444,6 +444,7 @@ struct MobileDraggablePositions: View {
     @Binding var positions: [Int: CGPoint]
     @Binding var selected: Int
     var bindingSelection: Binding<PanoramaBindingSelection> = .constant(.init())
+    var approximatePosition = false
     let changed: (Int, CGPoint, CGPoint) -> Void
     @Namespace private var canvasSpace
     var body: some View {
@@ -468,7 +469,7 @@ struct MobileDraggablePositions: View {
                     MobileDraggableFrame(name: names[i], index: i, sensor: footprint, travel: travel,
                         position: Binding(get: { positions[i] ?? .zero }, set: { positions[i] = $0 }),
                         selected: $selected, bindingSelection: bindingSelection, scale: scale, zero: CGPoint(x: x0, y: y0),
-                        coordinateSpace: canvasSpace, changed: changed)
+                        coordinateSpace: canvasSpace, approximatePosition: approximatePosition, changed: changed)
                         .zIndex(selected == i ? 2 : 1)
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height)
@@ -489,6 +490,7 @@ private struct MobileDraggableFrame: View {
     let scale: Double
     let zero: CGPoint
     let coordinateSpace: Namespace.ID
+    let approximatePosition: Bool
     let changed: (Int, CGPoint, CGPoint) -> Void
     @GestureState private var translation = CGSize.zero
 
@@ -524,7 +526,8 @@ private struct MobileDraggableFrame: View {
             .position(x: zero.x + center.x * scale, y: zero.y - center.y * scale)
             .accessibilityElement(children: .ignore).accessibilityLabel(name)
             .accessibilityAddTraits(.isButton).accessibilityAddTraits(marked ? .isSelected : []).accessibilityAction { select() }
-            .accessibilityValue(String(format: L10n.tr("ipad.95fedff80e4b"), center.x, center.y))
+            .accessibilityValue(approximatePosition ? L10n.tr("lcc.position.approximateCenter") :
+                String(format: L10n.tr("ipad.95fedff80e4b"), center.x, center.y))
             .accessibilityIdentifier("shift-frame-\(index)")
     }
 

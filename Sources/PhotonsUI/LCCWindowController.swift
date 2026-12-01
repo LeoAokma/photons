@@ -50,6 +50,7 @@ final class LCCWindowModel: ObservableObject {
     @Published var manifests:[Int:PanoramaManifest] = [:]
     @Published var profilePreview:PanoramaPlan?
     @Published var correctedManifest:PanoramaManifest?
+    var hasBlendedPosition: Bool { correctedManifest?.weightedOffsets != nil }
     @Published var resolvedOffset:CGPoint?
     @Published var positionExplanation=""
     @Published var referenceFrame=0
@@ -185,7 +186,11 @@ final class LCCWindowModel: ObservableObject {
                         let result=try LCCCorrectionEngine.single(scene:source,profile:profile,position:suppliedPosition ? position:nil,refine:refine,physicalPosition:pictureCenter,reading:suppliedPosition ? nil:reading,body:body,orientation:orientation,cancellation:token,progress:progress)
                         plan=result.plan;provenance=PanoramaManifest(plan:plan)
                         solvedOffset=CGPoint(x:-result.position.x,y:-result.position.y)
-                        explanation=L10n.tr(suppliedPosition && !refine ? "lcc.position.manual":"lcc.position.estimated")
+                        if provenance.weightedOffsets != nil {
+                            explanation=L10n.tr("lcc.position.blended")
+                        } else {
+                            explanation=L10n.tr(suppliedPosition && !refine ? "lcc.position.manual":"lcc.position.estimated")
+                        }
                     }
                 }
                 try LCCCorrectionEngine.validatePreview(plan)
@@ -208,7 +213,8 @@ final class LCCWindowModel: ObservableObject {
         let manifest=sceneGeometry
         guard manifest?.correctionApplied != true else { return }
         guard let sensor=manifest?.frames.first?.sensor ?? source.sensor else { error=L10n.tr("2b2e356aa95e"); return }
-        let body=cameraBody, orientation=bodyOrientation, offset=resolvedOffset ?? .zero, store=profileStore
+        let body=cameraBody, orientation=bodyOrientation, store=profileStore
+        let offset=manualStartingPoint(resolvedOffset ?? .zero)
         cancellation.cancel()
         let token=PanoramaCancellation()
         cancellation=token;busy=true;error=nil;status=L10n.tr("c7bbd14f9634")
@@ -336,8 +342,19 @@ final class LCCWindowModel: ObservableObject {
     }
     func setPositionConfirmed(_ confirmed:Bool) {
         // Start from the displayed estimate, not stale fields from before the solve.
-        if confirmed {updateReferencePosition()}
+        if confirmed {
+            updateReferencePosition()
+            if hasBlendedPosition {
+                let start=manualStartingPoint(CGPoint(x:shiftX,y:shiftY))
+                shiftX=start.x;shiftY=start.y;refine=false
+            }
+        }
         libraryReading=nil;positionConfirmed=confirmed;invalidateCorrection()
+    }
+    private func manualStartingPoint(_ point: CGPoint) -> CGPoint {
+        guard hasBlendedPosition else { return point }
+        return CGPoint(x:libraryReading?.x == nil ? point.x.rounded() : point.x,
+                       y:libraryReading?.y == nil ? point.y.rounded() : point.y)
     }
     private func updateReferencePosition() {
         let position:CGPoint
@@ -590,10 +607,12 @@ struct LCCProfileCorrectionView:View {
                         }
                         Toggle(L10n.tr(model.usePictureCenter ? "lcc.position.useCenter":"lcc.position.useReference"),isOn:Binding(get:{model.positionConfirmed},set:{model.setPositionConfirmed($0)}))
                             .toggleStyle(.checkbox).disabled(model.busy)
-                        HStack {
-                            TextField("X (mm)",value:Binding(get:{model.shiftX},set:{model.shiftX=$0;model.invalidateCorrection()}),format:.number.precision(.fractionLength(2)))
-                            TextField("Y (mm)",value:Binding(get:{model.shiftY},set:{model.shiftY=$0;model.invalidateCorrection()}),format:.number.precision(.fractionLength(2)))
-                        }.textFieldStyle(.roundedBorder).disabled(!model.positionConfirmed || model.busy)
+                        if !model.hasBlendedPosition {
+                            HStack {
+                                TextField("X (mm)",value:Binding(get:{model.shiftX},set:{model.shiftX=$0;model.invalidateCorrection()}),format:.number.precision(.fractionLength(2)))
+                                TextField("Y (mm)",value:Binding(get:{model.shiftY},set:{model.shiftY=$0;model.invalidateCorrection()}),format:.number.precision(.fractionLength(2)))
+                            }.textFieldStyle(.roundedBorder).disabled(!model.positionConfirmed || model.busy)
+                        }
                         if model.manifests[model.selected] == nil {
                             Toggle(L10n.tr("3d0cb62afa54"),isOn:Binding(get:{model.refine},set:{model.refine=$0;model.invalidateCorrection()})).disabled(model.busy)
                         }
@@ -654,7 +673,8 @@ struct LCCProfileCorrectionView:View {
                 pictureCorners:model.sceneGeometry == nil ? [] : [CGPoint(x:0,y:0),CGPoint(x:1,y:0),CGPoint(x:1,y:1),CGPoint(x:0,y:1)].compactMap {
                     manifest.physicalPoint(u:$0.x,v:$0.y).map { CGPoint(x:$0.x-(offset?.x ?? 0),y:$0.y-(offset?.y ?? 0)) }
                 },cameraBody:model.cameraBody,orientation:model.bodyOrientation,
-                absolute:offset != nil,selected:model.usePictureCenter ? -1:model.referenceFrame, movesTogether:true,
+                absolute:offset != nil,selected:model.usePictureCenter ? -1:model.referenceFrame,
+                showsShiftValues:!model.hasBlendedPosition,movesTogether:true,
                 onMove:model.movePlacement) {model.selectReference($0)}
                 .disabled(model.busy)
                 .frame(height:260).padding(8).background(.primary.opacity(0.025),in:RoundedRectangle(cornerRadius:10))
@@ -665,7 +685,8 @@ struct LCCProfileCorrectionView:View {
                         HStack {
                             Text(manifest.frames[i].filename).lineLimit(1)
                             Spacer()
-                            if let p {Text(String(format:offset == nil ? "Δ %+.1f, %+.1f mm":"%+.1f, %+.1f mm",p.x,p.y)).monospacedDigit()}
+                            if model.hasBlendedPosition { Text(L10n.tr("lcc.position.approximateCenter")) }
+                            else if let p {Text(String(format:offset == nil ? "Δ %+.1f, %+.1f mm":"%+.1f, %+.1f mm",p.x,p.y)).monospacedDigit()}
                         }.font(.caption).foregroundStyle(!model.usePictureCenter && model.referenceFrame==i ? Color.accentColor:Color.primary)
                     }.buttonStyle(.plain).disabled(model.busy)
                 }

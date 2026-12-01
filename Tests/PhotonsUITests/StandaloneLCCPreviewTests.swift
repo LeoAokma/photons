@@ -3,6 +3,7 @@ import CoreImage
 import XCTest
 @testable import PhotonsPanorama
 @testable import PhotonsUI
+import PhotonsWorkspaceUI
 
 @MainActor
 final class StandaloneLCCPreviewTests: XCTestCase {
@@ -27,8 +28,19 @@ final class StandaloneLCCPreviewTests: XCTestCase {
         try await waitUntilIdle(model)
         let corrected = try XCTUnwrap(model.displayedPlan?.preview)
         let manifest = try XCTUnwrap(model.correctedManifest)
+        let plan = try XCTUnwrap(model.profilePreview)
         XCTAssertTrue(manifest.correctionApplied)
-        XCTAssertEqual(manifest.profileOffsetMM, model.resolvedOffset)
+        if let candidates = plan.lccState?.weightedOffsets {
+            XCTAssertTrue(model.hasBlendedPosition)
+            XCTAssertEqual(manifest.weightedOffsets, candidates)
+            XCTAssertNil(manifest.profileOffsetMM)
+            XCTAssertTrue(manifest.frames.allSatisfy { $0.shiftMM == nil })
+            XCTAssertEqual(model.resolvedOffset, plan.lccState?.offsetMM)
+            XCTAssertTrue(CapturePositionWriteback.positions(plan:plan,manifest:manifest,standalone:true).isEmpty)
+        } else {
+            XCTAssertFalse(model.hasBlendedPosition)
+            XCTAssertEqual(manifest.profileOffsetMM, model.resolvedOffset)
+        }
         let originalSamples = samples(before), correctedSamples = samples(corrected)
         XCTAssertGreaterThan(zip(originalSamples, correctedSamples).map { abs($0 - $1) }.max() ?? 0, 0.01)
         model.showingOriginal = true
@@ -37,6 +49,21 @@ final class StandaloneLCCPreviewTests: XCTestCase {
         XCTAssertFalse(model.busy)
         model.showingOriginal = false
         XCTAssertTrue(model.displayedPlan?.preview === corrected)
+        if model.hasBlendedPosition {
+            model.setPositionConfirmed(true)
+            XCTAssertNil(model.correctedManifest)
+            XCTAssertTrue(model.displayedPlan?.preview === before)
+            XCTAssertFalse(model.refine)
+            XCTAssertEqual(model.shiftX, model.shiftX.rounded())
+            XCTAssertEqual(model.shiftY, model.shiftY.rounded())
+            model.correct(traditional:false)
+            try await waitUntilIdle(model)
+            let confirmed = try XCTUnwrap(model.correctedManifest)
+            let confirmedPlan = try XCTUnwrap(model.profilePreview)
+            XCTAssertNil(confirmed.weightedOffsets)
+            XCTAssertEqual(confirmed.profileOffsetMM, model.resolvedOffset)
+            XCTAssertEqual(CapturePositionWriteback.positions(plan:confirmedPlan,manifest:confirmed,standalone:true).count, 1)
+        }
         model.sensorFormat.choice = .fullFrame
         XCTAssertNil(model.correctedManifest)
         XCTAssertTrue(model.displayedPlan?.preview === before)

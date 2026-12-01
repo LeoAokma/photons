@@ -46,6 +46,9 @@ struct MobileInspector: View {
                         if let lcc = plan.lccState {
                             Label(lcc.profileName, systemImage: "checkmark.seal")
                             Text(String(format: L10n.tr("ipad.0858f5e8bf0a"), lcc.coveredFraction * 100)).font(.caption)
+                            if lcc.weightedOffsets != nil {
+                                Text(L10n.tr("lcc.position.blendedApplied")).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         if let note = model.lccPositionNote { Text(note).font(.caption).foregroundStyle(.orange) }
                         if model.manifest != nil && plan.sources.count == 1 {
@@ -68,7 +71,7 @@ struct MobileInspector: View {
                                 if plan.registrationMode == .perspective {
                                     let rect = plan.sourceRect(index)
                                     Text(String(format: L10n.tr("ipad.7134affd85e6"), rect.midX, rect.midY)).font(.caption).foregroundStyle(.secondary)
-                                } else if let sensor = source.sensor {
+                                } else if plan.lccState?.weightedOffsets == nil, let sensor = source.sensor {
                                     let center = plan.relativeShiftCenter(index,sensor:sensor), offset = plan.lccState?.offsetMM ?? .zero
                                     let x = center.x-offset.x, y = center.y-offset.y
                                     Text(String(format: L10n.tr("ipad.9126f1282784"), x,y)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)

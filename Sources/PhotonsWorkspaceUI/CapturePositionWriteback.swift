@@ -36,7 +36,8 @@ public struct CapturePositionWriteback: Identifiable {
     /// A composite has no single camera shift. Older manifests identify its original frames
     /// by sibling filenames. Only an unambiguous original in this library can receive a reading.
     public static func positions(plan: PanoramaPlan, manifest: PanoramaManifest, standalone: Bool) -> [(URL,CGPoint)] {
-        guard manifest.registrationMode != .perspective, let offset=manifest.profileOffsetMM else {return []}
+        guard manifest.registrationMode != .perspective, manifest.weightedOffsets == nil,
+              plan.lccState?.weightedOffsets == nil, let offset=manifest.profileOffsetMM else {return []}
         if standalone, let url=plan.sources.first?.url, manifest.frames.count == 1 {
             return manifest.pictureCenter(offset:offset).map { [(url,$0)] } ?? []
         }

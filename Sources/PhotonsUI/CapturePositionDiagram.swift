@@ -20,6 +20,7 @@ struct CapturePositionDiagram:View {
     var selected:Int?
     var marked = Set<Int>()
     var showsTravel=true
+    var showsShiftValues=true
     var movesTogether = false
     var numbered = false
     var anchoredX = false
@@ -138,7 +139,7 @@ struct CapturePositionDiagram:View {
                     context.stroke(Path(rect),with:.color(outside ? .orange:color),lineWidth:marked.contains(i) || selected==(frame.sourceIndex ?? i) || drag?.index == i ? 2.5:1.2)
                     if numbered { continue }
                     context.draw(Text(frame.name).font(.system(size:10,weight:.medium)),at:CGPoint(x:rect.midX,y:rect.midY))
-                    if showsTravel {
+                    if showsTravel && showsShiftValues {
                         let text=String(format:absolute ? "X %+.1f · Y %+.1f mm":"Δ %+.1f, %+.1f mm",center.x,center.y)
                         context.draw(Text(text).font(.system(size:8)).foregroundColor(.secondary),at:CGPoint(x:rect.midX,y:rect.midY+13))
                     }

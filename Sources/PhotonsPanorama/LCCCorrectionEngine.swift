@@ -37,14 +37,55 @@ public enum LCCCorrectionEngine {
             let p = physicalPosition ? reading : (profile.endStopCalibration?.position(forReading: reading, body: body, orientation: orientation) ?? reading)
             return CGPoint(x: -p.x, y: -p.y)
         } ?? .zero
-        if refine || position == nil {
-            offset=try LCCPositionSolver.solve(plan:plan,fields:fields,sensor:sensor,cameraBody:body,bodyOrientation:orientation,
-                shiftHints:reading.map { [0:$0] } ?? [:], approximateOffset:position == nil ? nil:offset,searchRadius:3,cancellation:cancellation,progress:progress).offsetMM
+        var mixture: [LCCWeightedOffset]?
+        if position == nil || refine {
+            let reference = Result { try LCCPositionSolver.solve(plan:plan,fields:fields,sensor:sensor,cameraBody:body,bodyOrientation:orientation,
+                shiftHints:reading.map { [0:$0] } ?? [:], approximateOffset:position == nil ? nil:offset,searchRadius:3,cancellation:cancellation,progress:progress) }
+            try cancellation.check()
+            let legacy = try? reference.get()
+            // Preserve the explicit alignment and paired-flat paths, including errors
+            // reading a paired file. A failed unpaired search may still have a spatial solution.
+            let hasPair = legacy.map { $0.flatCount > 0 } ?? LCCPairingStore().records().contains {
+                $0.scene.standardizedFileURL == scene.url.standardizedFileURL
+            }
+            if position == nil, reading?.point == nil, !hasPair,
+               let spatial = try sceneCorrection(plan:plan, scene:scene, profile:profile, fields:fields,
+                    sensor:sensor, body:body, orientation:orientation, reading:reading, legacyOffset:legacy?.offsetMM,
+                    engine:engine, cancellation:cancellation) {
+                offset = spatial.offsetMM
+                if spatial.candidates.count > 1 {
+                    mixture = spatial.candidates.map { LCCWeightedOffset(offsetMM:$0.offsetMM, weight:$0.weight * spatial.strength) }
+                }
+            } else {
+                offset = try reference.get().offsetMM
+            }
         }
         let corrected=try engine.applyingLCC(plan,profile:profile,fields:fields,offsetMM:offset,sensor:sensor,crop:false,
-            cancellation:cancellation,rebuildSeams:false,protectHighlights:false,whiteBalanceOverride:plan.whiteBalance,cameraBody:body,bodyOrientation:orientation)
+            cancellation:cancellation,rebuildSeams:false,protectHighlights:false,whiteBalanceOverride:plan.whiteBalance,
+            cameraBody:body,bodyOrientation:orientation,weightedOffsets:mixture)
         let applied = corrected.lccState?.offsetMM ?? offset
         return (corrected,CGPoint(x:-applied.x,y:-applied.y))
+    }
+
+    private static func sceneCorrection(plan: PanoramaPlan, scene: PanoramaSource, profile: LCCLensProfile,
+                                        fields: [LCCCaptureOrientation:LCCCorrectionField], sensor: SensorSize,
+                                        body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
+                                        reading: PanoramaShiftPosition?, legacyOffset: CGPoint?, engine: PanoramaEngine,
+                                        cancellation: PanoramaCancellation) throws -> LCCSinglePhotoScorer.Result? {
+        guard let linear = plan.lccLinearPreviewImages?.first,
+              let placement = LCCProfileSummary(profile).placement(camera:scene.camera, exifOrientation:scene.orientation,
+                    sensor:sensor, cameraBody:body, bodyOrientation:orientation),
+              let measured = fields[placement.variant.orientation] else { return nil }
+        let field = LCCOrientedField(field:measured, bodyOrientation:placement.bodyOrientation)
+        let travel = try LCCTravelConstraint(centers:[.zero], body:body, orientation:orientation,
+                                             calibration:profile.endStopCalibration)
+        // In a single-frame plan the frame center is the origin. The optical
+        // origin has the opposite sign to a right/up reading on the back.
+        let x = LCCPositionSolver.guidedRange(travel.horizontal, origins:reading?.x.map { [-$0] } ?? [])
+        let y = LCCPositionSolver.guidedRange(travel.vertical, origins:reading?.y.map { [-$0] } ?? [])
+        let raster = PanoramaRaster(image:linear, context:engine.context, width:48, height:36)
+        return try LCCSinglePhotoScorer.solve(raster:raster, sensor:sensor, field:field, xRange:x, yRange:y,
+                                              legacyOffset:legacyOffset, cancellation:cancellation)
     }
     /// Rendered images have lost their original camera channels. Use measured rendered-RGB
     /// fields, never misinterpret a CFA map as an RGB map. Recorded blend weights handle mixed

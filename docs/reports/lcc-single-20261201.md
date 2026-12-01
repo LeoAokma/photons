@@ -17,3 +17,11 @@ RGB 增益图及 RAW 的四个 CFA 通道增益随导出快照冻结。每个候
 涉及 PhotonsPanorama 的 LCCSinglePhotoScorer、PanoramaLCC、LCCCameraPipeline、PanoramaSnapshot、PanoramaManifest，以及对应的评分和增益测试。该提交提供计算与存储能力，软件的自动入口在 LCC-S02 接入。
 
 本次验证通过 Release 模块构建、4 个场景评分测试，以及 26 个候选增益、CFA、跨机身和旋转机身测试。混合回归使用 320 × 240 临时 CFA DNG，验证几何均值、缺测区、快照往返以及空的移轴字段。实际照片与导出的数值另见 LCC-S03。
+
+## LCC-S02　独立 LCC 窗口与移轴标注
+
+依赖 LCC-S01（89f16fd1）。macOS 和 iPadOS 的独立配置文件校正共用 LCCCorrectionEngine.single。未指定位置时，先计算原有解，再在同一相机线性代理上判别白板或进行场景搜索。已有配对白板、手动位置及其附近的微调继续使用原有路径。只填了一个轴时，在该轴的允许范围内搜索，另一轴保留机身行程。若无足够可用样点或找不到完整标定支持的空间候选，则沿用可用的原解。
+
+混合时显示校正预览和估计中心，图库移轴保持原值。手动对齐可以从示意位置开始，重新计算单一位置的效果，用户确认后可选择写回。macOS 与 iPadOS 的写回均检查候选状态。修改覆盖共享求解入口、两端独立 LCC 界面、CapturePositionWriteback、中英本地化及手动/部分读数/预览回归。拼接和已拼全景的后期校正仍走各自原有入口。
+
+本次 `swift test -c release --filter 'LCCTravelTests|StandaloneLCCPreviewTests|LCCSinglePhotoScorerTests|LCCMixedGainTests'` 提供 Boston 0604–0607 及 Holyoke 0482 原片，运行 12 项，全部通过。另用 Boston 0613 原片验证 macOS 预览和手动确认/取消，两项通过。iPad Pro 11 (M5) 模拟器的独立 LCC 教程、手动指定画幅及预览应用两项通过。iPad 验证使用模拟器。

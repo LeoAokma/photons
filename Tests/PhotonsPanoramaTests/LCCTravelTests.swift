@@ -75,7 +75,30 @@ final class LCCTravelTests: XCTestCase {
             if !refine {XCTAssertEqual(corrected.position,CGPoint(x:18,y:-18))}
             let state=try XCTUnwrap(corrected.plan.lccState)
             XCTAssertEqual(state.offsetMM,CGPoint(x:-corrected.position.x,y:-corrected.position.y))
+            XCTAssertNil(state.weightedOffsets)
             XCTAssertTrue(state.complete)
         }
+    }
+
+    func testSinglePhotoSceneCandidatesRespectAPartialCaptureReading() throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_STANDALONE_LCC_RAW"] else {
+            throw XCTSkip("Set PHOTONS_STANDALONE_LCC_RAW to a compatible 43XL + IIIc RAW")
+        }
+        let original = URL(fileURLWithPath:path)
+        let sceneURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(original.pathExtension)
+        try FileManager.default.createSymbolicLink(at:sceneURL, withDestinationURL:original)
+        defer { try? FileManager.default.removeItem(at:sceneURL) }
+        let scene = try PanoramaSource(url:sceneURL)
+        let file = URL(fileURLWithPath:"Sources/PhotonsPanorama/Profiles/43xl-iiic-cfv100c.photonslcc")
+        let profile = try LCCProfileCodec.decode(Data(contentsOf:file))
+        let result = try LCCCorrectionEngine.single(scene:scene, profile:profile, refine:false,
+            reading:PanoramaShiftPosition(x:7), body:.alpa12Max)
+        let state = try XCTUnwrap(result.plan.lccState)
+        XCTAssertTrue((5.5...8.5).contains(result.position.x))
+        for member in state.weightedOffsets ?? [] {
+            XCTAssertTrue((5.5...8.5).contains(-member.offsetMM.x))
+        }
+        try LCCCorrectionEngine.validatePreview(result.plan)
     }
 }

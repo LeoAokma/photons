@@ -63,6 +63,9 @@ struct MobileLCCSheet: View {
     @State private var reviewedInput: Input?
     @State private var pendingPreview: Task<Void,Never>?
     @State private var reviewed: (plan: PanoramaPlan, manifest: PanoramaManifest?, frame: MobileFrame)?
+    private var hasBlendedPosition: Bool {
+        reviewedInput == input && reviewed?.plan.lccState?.weightedOffsets != nil
+    }
     @State private var showingOriginal = false
     @State private var operation: PanoramaCancellation?
     @State private var failure: String?
@@ -79,6 +82,9 @@ struct MobileLCCSheet: View {
             if panorama == nil, !traditional, let image = (showingOriginal ? original?.image : reviewed?.frame.image) ?? original?.image {
                 Section {
                     if reviewed != nil { LCCPreviewComparison(showingOriginal:$showingOriginal) }
+                    if hasBlendedPosition {
+                        Text(L10n.tr("lcc.position.blended")).font(.caption).foregroundStyle(.secondary)
+                    }
                     GeometryReader { viewport in
                         MobilePhotoCanvas(image:image,hdr:model.hdr,identity:(model.active?.id ?? "lcc") + (manual ? "-align" : "-review"),
                             accessibilityID:"lcc.preview.image",fullSize:reviewed?.plan.outputSize)
@@ -98,11 +104,12 @@ struct MobileLCCSheet: View {
                     }.frame(height:300)
                     Button(L10n.tr("c5160c4ce0c4")) {
                         guard let reviewed,reviewedInput == input else { return }
+                        let manifest=reviewed.manifest ?? PanoramaManifest(plan:reviewed.plan)
+                        let positions=CapturePositionWriteback.positions(plan:reviewed.plan,manifest:manifest,standalone:true)
+                        guard !positions.isEmpty else { acceptReview(); return }
                         Task { @MainActor in
                             do {
                                 let library=try await model.engine.capturePositions(model.active.map {[$0]} ?? [])
-                                let manifest=reviewed.manifest ?? PanoramaManifest(plan:reviewed.plan)
-                                let positions=CapturePositionWriteback.positions(plan:reviewed.plan,manifest:manifest,standalone:true)
                                 if let proposal=try CapturePositionWriteback(library:library,positions:positions) { writeback=proposal }
                                 else { acceptReview() }
                             } catch {failure=error.localizedDescription}
@@ -142,6 +149,11 @@ struct MobileLCCSheet: View {
                     Toggle(L10n.tr("ipad.866dd753c78b"), isOn: Binding(get:{ manual },set:{ enabled in
                         if enabled, panorama == nil, let result=reviewed,let offset=result.plan.lccState?.offsetMM {
                             position=result.manifest?.pictureCenter(offset:offset) ?? CGPoint(x:-offset.x,y:-offset.y)
+                            if hasBlendedPosition {
+                                if libraryReading?.x == nil { position.x=position.x.rounded() }
+                                if libraryReading?.y == nil { position.y=position.y.rounded() }
+                                refine=false
+                            }
                         }
                         libraryReading=nil;manual=enabled
                     })).tourTarget("profile.manual").id("profile.manual")
@@ -171,7 +183,8 @@ struct MobileLCCSheet: View {
                         Text(String(format:L10n.tr("lcc.native.size"),size.width,size.height)).font(.caption)
                     }
                     MobileDraggablePositions(names:[model.active?.name ?? ""],sensor:sensor,frameSize:geometry.visiblePhysicalSize,
-                        travel:bodyType.travel(at:orientation),positions:.constant([0:current]),selected:.constant(0)) { _,_,end in
+                        travel:bodyType.travel(at:orientation),positions:.constant([0:current]),selected:.constant(0),
+                        approximatePosition:hasBlendedPosition) { _,_,end in
                             libraryReading=nil; position=end; refine=false; manual=true
                         }.frame(height:200)
                 }
