@@ -16,3 +16,9 @@
 P01 范围为 PhotonsPanorama 的选择序列化、加载、两份资源和相应测试。回退会恢复运行时分析。T01 以本版 60XL 资源为例。原始白板的实拍验证参见[机械遮挡记录](../lcc-overlap-edges/README.md)。
 
 本次 Release 构建 PhotonsPanorama 成功。初次直接运行的 XCTest 内嵌了旧资源，四项资源断言失败。使用本次构建的资源并提供两份旧安装夹具后，LCCProfileTests、LCCBundledEdgeTests、LCCOverlapEdgeTests 共 13 项通过，1 项显式重建夹具跳过，0 项失败。覆盖两份旧工厂文件升级、已编辑的文件保留以及保存和现场识别的选择完全一致。
+
+## LCC-T01 · 三页 60XL 实测教程
+
+依赖 P01（`eac58079`）。共用视图位于 PhotonsWorkspaceUI，英文和简体中文文案位于 PhotonsLocalization。教程读取随包 60XL 工厂资源，按 Y 从上到下、X 从左到右排列 12 张白板缩略图。第二页的两张图使用同一坐标与比例，按键依次放入 (0,0)、(−25,+45)、(+25,0) mm 三帧。第三页同时显示全部 12 个画框。亮度按绿通道相对光轴的 EV 绘制，红移为 Bayer R/G 相对光轴的变化。图例标出显示范围；文件大小读自实际资源字节数。
+
+本次 Mac Release 测试 `swift test -c release --filter LCCCreationTutorialTests` 2 项通过。iPad Pro 11 英寸 M5 模拟器编译成功。Mac 将共用视图装入窗口，以实际回车键依次走完六个画面状态，核对三页中文截图并验证结束回调。此提交提供教程内容，T02 负责创建入口。

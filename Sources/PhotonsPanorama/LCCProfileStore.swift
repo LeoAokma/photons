@@ -111,11 +111,16 @@ public struct LCCProfileStore {
         3_702_535: "b99a41830f51423cde2fff5409c83b1e42bd3a1e6c2b488c76f7593ce344de27"
     ]
 
+    private static let creationExampleName = "60xl-2i-cfv100c"
+    public static var creationExampleURL: URL? {
+        Bundle.module.url(forResource: creationExampleName, withExtension: "photonslcc", subdirectory: "Profiles")
+    }
+
     private static let bundledSamples = [
         (LCCLensProfile.builtInID, "43xl-iiic-cfv100c"),
         (LCCEndStopCalibration.lens80ID, "80n-cfv100c"),
         (UUID(uuidString: "6F1A26C1-F461-44CA-A05D-CAD1CCA9DEDF")!, "43xl-2i-cfv100c"),
-        (UUID(uuidString: "38E4F9D9-5984-485C-AD18-41A843094A10")!, "60xl-2i-cfv100c"),
+        (UUID(uuidString: "38E4F9D9-5984-485C-AD18-41A843094A10")!, creationExampleName),
         (UUID(uuidString: "5AB9D0D2-4FAE-4727-9BBC-956124FDAB49")!, "105-apo-sironar-digital-cfv100c"),
         (UUID(uuidString: "1324F825-CAE8-4D19-96C8-DF0DB88DD2AF")!, "120aa-cfv100c"),
         (UUID(uuidString: "DEE978A6-D990-42A4-885A-FFA3912DD06C")!, "120n-cfv100c"),
