@@ -34,6 +34,33 @@ public enum IIQBayer {
         return url
     }
 
+    static let plateDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("Photons-IIQ-LCC-v1", isDirectory: true)
+
+    private static func clearPlateDirectory() throws {
+        let fm = FileManager.default
+        for file in try fm.contentsOfDirectory(at: plateDirectory, includingPropertiesForKeys: nil) {
+            try fm.removeItem(at: file)
+        }
+    }
+
+    public static func discardAbandonedPlate() {
+        guard FileManager.default.fileExists(atPath: plateDirectory.path) else { return }
+        do { try withDirectoryLock(plateDirectory) { try clearPlateDirectory() } }
+        catch { NSLog("IIQ gray-plate cleanup: %@", error.localizedDescription) }
+    }
+
+    /// All LCC windows share one slot. The lease covers reading and measuring the plate.
+    public static func withTemporaryPlate<T>(_ source: URL, _ body: (URL) throws -> T) throws -> T {
+        try withDirectoryLock(plateDirectory) {
+            try clearPlateDirectory()
+            let dng = plateDirectory.appendingPathComponent("plate.dng")
+            try convert(source, to: dng)
+            defer { try? FileManager.default.removeItem(at: dng) }
+            return try body(dng)
+        }
+    }
+
     /// Both the input copy and unpublished output live in a private directory. Inherited
     /// sandbox helpers can read this copy even for security-scoped external originals.
     static func convert(_ source: URL, to destination: URL) throws {

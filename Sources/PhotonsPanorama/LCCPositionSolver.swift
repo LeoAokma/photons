@@ -67,7 +67,15 @@ public enum LCCPositionSolver {
                         defer {withExtendedLifetime(flatAccess) {}}
                         let source=try PanoramaSource(url:flatAccess.url)
                 guard LCCInspector.incompatibility(scene:plan.sources[i],flat:source)==nil else {continue}
-                image=field.isCameraSpace ? LCCCameraPipeline.cameraImage(try LCCCameraPipeline.read(source,maxDimension:512)):try LCCProfileBuilder.linearImage(source:source,scale:256/source.size.width);flats += 1
+                if field.isCameraSpace {
+                    image = try source.withPlateSource { LCCCameraPipeline.cameraImage(try LCCCameraPipeline.read($0, maxDimension: 512)) }
+                } else {
+                    image = try source.withPlateSource { pixels in
+                        let decoded = try LCCProfileBuilder.linearImage(source: pixels, scale: 256/source.size.width)
+                        return pixels.url == source.url ? decoded : engine.materialize(decoded)
+                    }
+                }
+                flats += 1
             } else {
                 guard let images=plan.lccLinearPreviewImages else {throw PanoramaFailure(L10n.tr("4f3510d3b9ac"))}
                 image=images[i]

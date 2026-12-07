@@ -331,7 +331,7 @@ extension PanoramaEngine {
             let records=LCCPairingStore().records()
             for (i,source) in plan.sources.enumerated() {
                 try cancellation.check();progress(L10n.tr("6267568b6d4b" , String(describing: (i+1)), String(describing: (plan.sources.count))))
-                if ["3fr","dng"].contains(source.url.pathExtension.lowercased()) {
+                if source.supportsCameraMosaic {
                     let raw=try LCCCameraPipeline.read(source,maxDimension:LCCCameraPipeline.previewLongEdge)
                     raws.append(raw);images.append(LCCCameraPipeline.cameraImage(raw))
                     if let pair=records.first(where:{$0.scene==source.url.standardizedFileURL}) {
@@ -339,7 +339,7 @@ extension PanoramaEngine {
                         defer {withExtendedLifetime(flatAccess) {}}
                         let flat=try PanoramaSource(url:flatAccess.url)
                         guard LCCInspector.incompatibility(scene:source,flat:flat)==nil else {throw PanoramaFailure(L10n.tr("ee285a263f1c"))}
-                        flats.append(try LCCCameraPipeline.read(flat,maxDimension:512))
+                        flats.append(try flat.withPlateSource { try LCCCameraPipeline.read($0,maxDimension:512) })
                     } else {flats.append(nil)}
                 } else {
                     raws.append(nil);flats.append(nil)

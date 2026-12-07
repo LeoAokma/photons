@@ -2,6 +2,7 @@ import PhotonsLocalization
 import Foundation
 import CoreImage
 import PhotonsExtensions
+import PhotonsCore
 
 /// A four-channel map in unrotated sensor coordinates. Exactly the same normalized positions
 /// drive the interactive proxy and full-resolution CFA, independently of the preview size.
@@ -72,9 +73,19 @@ enum LCCCameraPipeline {
     static func read(_ source:PanoramaSource,maxDimension:Int?=nil) throws->CameraMosaic {
         try source.checkUnchanged()
         let portrait=[6,8].contains(source.orientation)
-        let result=try CameraMosaic(url:source.url,visibleWidth:Int(portrait ? source.size.height:source.size.width),
-                                visibleHeight:Int(portrait ? source.size.width:source.size.height),maxDimension:maxDimension)
-        try source.checkUnchanged();return result
+        func readPixels(_ url: URL) throws -> CameraMosaic {
+            try CameraMosaic(url: url, visibleWidth: Int(portrait ? source.size.height : source.size.width),
+                             visibleHeight: Int(portrait ? source.size.width : source.size.height), maxDimension: maxDimension)
+        }
+        let result: CameraMosaic
+        #if os(macOS)
+        if IIQBayer.accepts(source.url) { result = try IIQImageCache.shared.withImageURL(for: source.url, readPixels) }
+        else { result = try readPixels(source.url) }
+        #else
+        result = try readPixels(source.url)
+        #endif
+        try source.checkUnchanged()
+        return result
     }
     static func cameraImage(_ raw:CameraMosaic)->CIImage {
         let w=raw.width/2,h=raw.height/2

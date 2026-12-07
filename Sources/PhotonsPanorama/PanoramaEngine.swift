@@ -28,7 +28,7 @@ public final class PanoramaEngine {
     /// A single photo uses the same physical coordinate convention as a panorama.
     public func singlePhoto(_ source:PanoramaSource, cancellation:PanoramaCancellation = .init()) throws -> PanoramaPlan {
         let scale=min(1,1600/max(source.size.width,source.size.height))
-        let wb:(Float,Float)?=source.temperature.flatMap {t in source.tint.map {(t,$0)}}
+        let wb = try source.developmentWhiteBalance()
         let image=try materialize(decoded(source,scale:scale,whiteBalance:wb))
         var plan=PanoramaPlan(sources:[source],origins:[.zero],size:source.size,registrationScores:[1],whiteBalance:wb,
             gains:[1],ownership:[0],maskWidth:1,maskHeight:1,
@@ -57,8 +57,8 @@ public final class PanoramaEngine {
         guard sources.allSatisfy({ abs($0.size.width-first.size.width)<2 && abs($0.size.height-first.size.height)<2 && $0.orientation == first.orientation }) else {
             throw PanoramaFailure(L10n.tr("ff9aa3d63f3f"))
         }
-        let readings=sources.compactMap {s->(Float,Float)? in
-            guard let temperature=s.temperature,let tint=s.tint,temperature.isFinite,tint.isFinite else {return nil}
+        let readings=try sources.compactMap {s->(Float,Float)? in
+            guard let (temperature,tint) = try s.developmentWhiteBalance(), temperature.isFinite, tint.isFinite else {return nil}
             return (temperature,tint)
         }
         let wb:(Float,Float)?=readings.isEmpty ? nil:(readings.reduce(0) {$0+$1.0}/Float(readings.count),readings.reduce(0) {$0+$1.1}/Float(readings.count))

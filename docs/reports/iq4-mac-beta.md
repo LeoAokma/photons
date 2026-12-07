@@ -24,3 +24,13 @@
 涉及 PhotonsCore 的 RAW 滤镜入口、PhotonsCatalog 的源 URL 和 EXIF 尺寸、PhotonsUI 的开库与预览请求。Release 构建通过。样片直接显影到 1/8 时为 1776 × 1332，像素 SHA-256 为 `e2032930e0155222a453a50e1e6e87cd20391c7ad182276e2ac9afeb20c7c852`。`photonsctl library import` 实际引用导入一张，`export batch` 导出全尺寸 JPEG，ImageIO 回读 14204 × 10652（17,735,080 字节）。
 
 `swift test -c release --filter 'IQ4LibraryTests|IIQBayerTests|ImportUITests|ExportDecoderSelectionTests'` 在中文界面、真实 IIQ、Bayer DNG 和打包辅助工具环境下 22 项通过。首轮英文环境有既有中文文案断言失败，补齐测试语言和 RAW 对照后全部通过。GUI 导入协调器及预览生产器确认仅生成内嵌缩略图；+1 EV 改变渲染哈希，GUI 批量导出写出 2048 × 1536 JPEG；重复使用、同库重开、开库失败、成功切库及切库前创建的滤镜继续渲染均通过。
+
+## IIQ-03 · LCC 灰片
+
+依赖 IIQ-01（`6817cf28`）与 IIQ-02（`7aa51b3c`）。配置创建器从 IIQ 原件读取尺寸、拍摄方向、ISO、缩略图和文件名。测量时为每张灰片借用一个进程间互斥的临时位置，同一个 Bayer DNG 同时供四通道测量及 6500 K 线性 RGB 参考测量使用。创建、取消和测量错误均释放临时文件；若进程被强制结束，下次启动或使用该位置时清理。持久配置仅包含原有格式的测量网格和元数据。校正场景可以复用当前图片库的图片转换缓存。传感器按 IQ4 150MP 的 53.4 × 40 mm 处理。[飞思规格](https://www.phaseone.com/wp-content/uploads/2021/12/XF_IQ4_Technical_Specs_Brochure.pdf#page=3)
+
+涉及 PhotonsCore 转换生命周期、Mac 启动清理，以及 PhotonsPanorama 的源元数据、灰片测量、配对和 Bayer 校正入口。样片生成 192 × 144 的 R/G1/B/G2 网格；与 Capture One 导出的全尺寸 DNG 比较，各通道按中心归一化后，各自的绝对相对差 95 分位为 0.18%–0.31%，最大单点差 4.89%。这是同一张灰片的数据比较，镜头和后背的其他组合尚待验证。
+
+验证：`IQ4LCCTests` 两项实测通过。配置保存后仅有一个 639,829 字节的 `.photonslcc`，载入并应用到样片的预览覆盖率为 100%。灰片检查和生成配置未写入图片转换缓存；并发两个请求最多持有一个临时 DNG，取消和正常结束后目录均为空。独立沙盒签名探针使用捆绑工具实际通过图片与灰片转换。用样片副本充当场景做传统一对一 LCC，也成功导出 14204 × 10652、16 位 TIFF 并读回清单。该试验验证文件与计算链路，实际摄影校正效果尚需独立场景样片。
+
+第一组 `swift test -c release --filter 'IQ4LCCTests|LCCProfileTests'` 11 项中 9 项通过，2 项为可选配置重建或旧发布资源对照。第二组覆盖 IQ4 图库与 LCC、相机通道、传感器、普通 DNG 和预览缓存，24 项中 22 项通过；外部 Boston DNG 和拼接样片条件不满足，2 项跳过。

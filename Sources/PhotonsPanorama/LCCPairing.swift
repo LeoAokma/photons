@@ -13,9 +13,14 @@ public struct LCCInspection {
 
 public enum LCCInspector {
     public static func inspect(_ url: URL) throws -> LCCInspection {
-        let source = try PanoramaSource(url:url), engine = PanoramaEngine()
+        let source = try PanoramaSource(url: url)
+        return try source.withPlateSource { pixels in try inspect(source, pixels: pixels) }
+    }
+
+    private static func inspect(_ source: PanoramaSource, pixels: PanoramaSource) throws -> LCCInspection {
+        let engine = PanoramaEngine()
         let scale = min(1,640/max(source.size.width,source.size.height))
-        let image = try engine.decoded(source,scale:scale,whiteBalance:nil)
+        let image = try engine.decoded(pixels,scale:scale,whiteBalance:nil)
         let raster = PanoramaRaster(image:image,context:engine.context,width:Int(image.extent.width),height:Int(image.extent.height))
         let gray = raster.gray
         var textured = 0, clipped = 0, dark = 0, total = 0

@@ -98,7 +98,25 @@ public struct PanoramaSource: Codable {
             || PhotonsPanoramaLabel.includesLabel(exif?[kCGImagePropertyExifUserComment as String] as? String)
             || PhotonsPanoramaLabel.isMarked(CGImageSourceCopyMetadataAtIndex(src,0,nil))
         var identified = SensorSize.identify(properties: props)
-        if isRAW, let initial = CIRAWFilter(imageURL: url) {
+        // Reading a plate's identity or adding it to the list must not start a full unpack.
+        var iiqSize: CGSize?
+        #if os(macOS)
+        if IIQBayer.accepts(url) {
+            if model == "IQ4 150MP" {
+                nativeSensorLongEdge = 14204
+                identified = SensorSize(width: 53.4, height: 40, source: camera)
+            }
+            if let w = exif?[kCGImagePropertyExifPixelXDimension as String] as? NSNumber,
+               let h = exif?[kCGImagePropertyExifPixelYDimension as String] as? NSNumber,
+               w.doubleValue > 0, h.doubleValue > 0 {
+                iiqSize = orientation >= 5 ? CGSize(width: h.doubleValue, height: w.doubleValue)
+                                          : CGSize(width: w.doubleValue, height: h.doubleValue)
+            }
+        }
+        #endif
+        if let iiqSize {
+            size = iiqSize; temperature = nil; tint = nil
+        } else if isRAW, let initial = CIRAWFilter(imageURL: url) {
             let f = try LinearDNGCompatibility.filter(for: url, initial: initial)
             f.isLensCorrectionEnabled = false
             guard let image = f.outputImage else { throw PanoramaFailure(L10n.tr("ae0e8fc37498" , String(describing: (url.lastPathComponent)))) }
@@ -112,6 +130,42 @@ public struct PanoramaSource: Codable {
         }
         sensor = sensorOverride ?? identified
     }
+    /// Resolve the as-shot balance only when developing a scene. Plate lists stay metadata-only.
+    func developmentWhiteBalance() throws -> (Float, Float)? {
+        if let temperature, let tint { return (temperature, tint) }
+        #if os(macOS)
+        if IIQBayer.accepts(url), let filter = try RAWDecoder.developmentFilter(for: url) {
+            return (filter.neutralTemperature, filter.neutralTint)
+        }
+        #endif
+        return nil
+    }
+
+    var supportsCameraMosaic: Bool {
+        #if os(macOS)
+        if IIQBayer.accepts(url) { return true }
+        #endif
+        return ["3fr", "dng"].contains(url.pathExtension.lowercased())
+    }
+
+    /// Gray plates never enter the image library's conversion cache, even if also imported.
+    func withPlateSource<T>(_ body: (PanoramaSource) throws -> T) throws -> T {
+        #if os(macOS)
+        if IIQBayer.accepts(url) {
+            try checkUnchanged()
+            let result = try IIQBayer.withTemporaryPlate(url) { working in
+                let pixels = try PanoramaSource(url: working, sensorOverride: sensor)
+                guard pixels.size == size else { throw PanoramaFailure(L10n.tr("8883220d2555")) }
+                guard pixels.orientation == orientation else { throw PanoramaFailure(L10n.tr("d9bd50d31ae9")) }
+                return try body(pixels)
+            }
+            try checkUnchanged()
+            return result
+        }
+        #endif
+        return try body(self)
+    }
+
     func withSensor(_ value: SensorSize?) -> Self {
         var copy = self
         copy.sensor = value

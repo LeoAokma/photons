@@ -1,4 +1,5 @@
 import AppKit
+import PhotonsCore
 import PhotonsFileAccess
 import PhotonsCatalog
 import PhotonsUI
@@ -36,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controllers: [EditorWindowController] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.global(qos: .utility).async { IIQBayer.discardAbandonedPlate() }
         ApplicationPreferencesRuntime.shared.start()
         NSApp.mainMenu = MainMenu.build()
         let args = LaunchArguments(CommandLine.arguments)
