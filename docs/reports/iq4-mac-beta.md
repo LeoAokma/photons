@@ -58,3 +58,9 @@
 | 用 IIQ 灰片建立及应用 LCC | 保存四通道网格与配置，临时 Bayer 文件数归零。相同灰片副本通过场景校正与全尺寸 16 位 TIFF 导出 |
 
 在原样片旁保留了全尺寸和半尺寸 Bayer DNG、Capture One 导出的全尺寸和半尺寸 16 位 TIFF。TIFF 的文件标签均为 RGB、每像素三个样本。用半尺寸 TIFF 建立灰片配置时，在传感器检查处复现错误：像素缩至 7102 × 5326，按保留的焦平面像素密度推算仅为 26.70 × 20.03 mm。全尺寸 TIFF 通过此检查后，在读取 Bayer 数据时失败。直接选择原始 IIQ 已通过相同入口。光学校正效果仅用这一张灰片对照。
+
+## IIQ-TF27 · TestFlight 归档与上传
+
+IIQ-QA（`c05baa00`）验收的源码 `c1a49cc7` 已按 Apple Silicon macOS Release 分发签名，应用版本为 0.3.5（27），App ID 为 `com.leoaokma.photons`。归档核对通过主应用严格签名、描述文件、主程序和四个辅助程序的 dSYM UUID、沙盒 worker 运行、七份内置 LCC 校验和以及样片排除检查。主程序 UUID 为 `797A7688-E95C-318E-8F99-157BEC659F37`。
+
+`xcodebuild -exportArchive` 使用现有 App Store Connect 分发配置上传。Apple 于纽约时间 2026-12-06 23:36:24 返回 `Upload succeeded`，Xcode 返回 `EXPORT SUCCEEDED`。当前记录覆盖已签名归档及 Apple 接收回执。TestFlight 客户端下载安装未验证。
