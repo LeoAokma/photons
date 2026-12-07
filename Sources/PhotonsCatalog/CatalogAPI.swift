@@ -256,6 +256,21 @@ extension Catalog {
         rootURL = rootURL.standardizedFileURL
         let rootPath = rootURL.path
 
+        // An individually selected file grants access to that file. Its parent remains the
+        // catalog's organizational root even when macOS refuses a directory bookmark.
+        func bookmarkForRoot() throws -> Data? {
+            do { return try FileAccessStore.bookmark(for: rootURL) }
+            catch {
+                #if os(macOS)
+                if !isDir.boolValue, mode == .reference, IIQBayer.accepts(path), SandboxEnvironment.isSandboxed {
+                    try FileAccessStore.shared.rememberSelection(path)
+                    return nil
+                }
+                #endif
+                throw error
+            }
+        }
+
         let existing = try roots().filter { $0.managementMode == mode }
         if mode == .reference {
             // Deepest container wins; a folder that contains itself matches exactly.
@@ -267,7 +282,7 @@ extension Catalog {
                     try dbQueue.write { db in try hit.update(db) }
                 }
                 if hit.pathHint == rootPath {
-                    hit.bookmark = try FileAccessStore.bookmark(for: rootURL)
+                    hit.bookmark = try bookmarkForRoot() ?? hit.bookmark
                     try dbQueue.write { db in try hit.update(db) }
                 }
                 retainSourceAccess(hit)
@@ -289,7 +304,7 @@ extension Catalog {
         }
 
         let volumeUUID = (try? rootURL.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString) ?? nil
-        let bookmark = try FileAccessStore.bookmark(for: rootURL)
+        let bookmark = try bookmarkForRoot()
         let root = SourceRoot(volumeUuid: volumeUUID,
                               bookmark: bookmark,
                               displayName: rootURL.lastPathComponent,
@@ -314,7 +329,16 @@ extension Catalog {
         let fm = FileManager.default
         var out: [SourceRoot] = []
         for var root in try roots() {
-            let reachable = fm.fileExists(atPath: root.pathHint, isDirectory: nil)
+            var reachable = fm.fileExists(atPath: root.pathHint, isDirectory: nil)
+            #if os(macOS)
+            if !reachable, root.managementMode == .reference, root.bookmark == nil {
+                reachable = FileAccessStore.shared.rememberedURLs().contains { url in
+                    guard IIQBayer.accepts(url), Self.path(root.pathHint, contains: url.path) else { return false }
+                    let access = FileAccessStore.shared.access(to: url)
+                    return withExtendedLifetime(access) { fm.fileExists(atPath: access.url.path) }
+                }
+            }
+            #endif
             let status: RootStatus = reachable ? .online : .offline
             if status != root.status {
                 root.status = status
@@ -519,9 +543,14 @@ extension Catalog {
         let base = root.managementMode == .copy
             ? layout.originalsURL
             : sourceURL(for: root)
-        let url = base.appendingPathComponent(asset.relPath)
+        var url = base.appendingPathComponent(asset.relPath)
         #if os(macOS)
-        if IIQBayer.accepts(url) { IIQImageCache.shared.register(url, library: layout.packageURL) }
+        if IIQBayer.accepts(url) {
+            if root.managementMode == .reference, root.bookmark == nil || !FileManager.default.isReadableFile(atPath: url.path) {
+                url = retainedIIQFileURL(url)
+            }
+            IIQImageCache.shared.register(url, library: layout.packageURL)
+        }
         #endif
         return url
     }

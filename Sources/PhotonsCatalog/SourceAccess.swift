@@ -32,6 +32,20 @@ extension Catalog {
         if let bookmark = root.bookmark { FileAccessStore.shared.rememberBookmark(bookmark, for: access.url) }
     }
 
+    #if os(macOS)
+    /// Keep the exact file grant alive for lazy ImageIO readers and background rendering.
+    /// File and folder leases are released together when the catalog handle closes.
+    func retainedIIQFileURL(_ url: URL) -> URL {
+        let key = "iiq-file:" + url.standardizedFileURL.path
+        return sourceAccessLock.withLock {
+            if let hit = sourceAccess[key] { return hit.url }
+            let access = FileAccessStore.shared.access(to: url)
+            if FileManager.default.isReadableFile(atPath: access.url.path) { sourceAccess[key] = access }
+            return access.url
+        }
+    }
+    #endif
+
     func sourceURL(for root: SourceRoot) -> URL {
         sourceAccessLock.lock(); defer { sourceAccessLock.unlock() }
         return sourceAccess[root.id]?.url ?? URL(fileURLWithPath: root.pathHint, isDirectory: true)

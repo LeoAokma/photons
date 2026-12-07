@@ -1,3 +1,4 @@
+import PhotonsCore
 import PhotonsLocalization
 import Foundation
 import PhotonsFileAccess
@@ -109,12 +110,12 @@ extension Catalog {
         var report = AvailabilityReport()
         let fm = FileManager.default
         let allRoots = try refreshRootStatus()
-        var base: [String: (url: URL, online: Bool)] = [:]
+        var base: [String: (url: URL, online: Bool, fileGrants: Bool)] = [:]
         for root in allRoots {
             let url = root.managementMode == .copy
                 ? layout.originalsURL
                 : URL(fileURLWithPath: root.pathHint, isDirectory: true)
-            base[root.id] = (url, root.status == .online)
+            base[root.id] = (url, root.status == .online, root.managementMode == .reference && root.bookmark == nil)
             if root.status != .online { report.offlineRoots += 1 }
         }
 
@@ -130,7 +131,15 @@ extension Catalog {
             guard let root = base[row.root], root.online else { continue }
             report.checked += 1
             let url = root.url.appendingPathComponent(row.rel)
-            let exists = fm.fileExists(atPath: url.path)
+            let exists: Bool
+            #if os(macOS)
+            if root.fileGrants, IIQBayer.accepts(url) {
+                let access = FileAccessStore.shared.access(to: url)
+                exists = withExtendedLifetime(access) { fm.fileExists(atPath: access.url.path) }
+            } else { exists = fm.fileExists(atPath: url.path) }
+            #else
+            exists = fm.fileExists(atPath: url.path)
+            #endif
             if !exists, !row.wasMissing {
                 toMissing.append(row.id)
             } else if exists, row.wasMissing {
