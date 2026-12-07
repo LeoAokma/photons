@@ -8,8 +8,8 @@
 | IIQ-02 | 图片库直接导入、预览、编辑和导出，切库释放图片转换缓存 | IIQ-01 | `7aa51b3c` |
 | IIQ-03 | LCC 灰片串行转换、创建配置及释放临时文件 | IIQ-01、IIQ-02 | `b8367ec4` |
 | IIQ-04 | 修复系统文件面板只授予单个 IIQ 时的引用导入 | IIQ-02 | `c1a49cc7` |
-| IIQ-QA | 打包及 IQ4 实际入口验收记录 | 前四项 | 按标题 `IIQ-QA` 查询 |
-| IIQ-TF27 | macOS 0.3.5（27）分发签名及 Apple 上传回执 | IIQ-QA | 按标题 `IIQ-TF27` 查询 |
+| IIQ-QA | 打包及 IQ4 实际入口验收记录 | 前四项 | `c05baa00` |
+| IIQ-TF27 | macOS 0.3.5（27）分发签名及 Apple 上传回执 | IIQ-QA | `4b2d1785` |
 | IIQ-GROUPS | TestFlight 测试说明、DB 与 PB 分配 | IIQ-TF27 | 按标题 `IIQ-GROUPS` 查询 |
 
 ## IIQ-01 · 独立 Bayer 转换
@@ -64,3 +64,16 @@
 IIQ-QA（`c05baa00`）验收的源码 `c1a49cc7` 已按 Apple Silicon macOS Release 分发签名，应用版本为 0.3.5（27），App ID 为 `com.leoaokma.photons`。归档核对通过主应用严格签名、描述文件、主程序和四个辅助程序的 dSYM UUID、沙盒 worker 运行、七份内置 LCC 校验和以及样片排除检查。主程序 UUID 为 `797A7688-E95C-318E-8F99-157BEC659F37`。
 
 `xcodebuild -exportArchive` 使用现有 App Store Connect 分发配置上传。Apple 于纽约时间 2026-12-06 23:36:24 返回 `Upload succeeded`，Xcode 返回 `EXPORT SUCCEEDED`。当前记录覆盖已签名归档及 Apple 接收回执。TestFlight 客户端下载安装未验证。
+
+## IIQ-GROUPS · TestFlight 测试组
+
+Apple 处理完 IIQ-TF27（`4b2d1785`）后，已在内置浏览器为 [macOS 0.3.5（27）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/25f575e8-7732-4a8f-b7a9-aef7e8c18355) 保存中英双语测试说明，包含单文件导入、编辑、全尺寸导出、灰片 LCC 及切库缓存检查。已关联两个既有测试组，保留自动通知选项并提交外部 Beta App Review。
+
+在两个组的构建列表逐一核对了 macOS、版本 0.3.5（27）与同一构建详情链接。纽约时间 2026-12-06 的状态如下。
+
+| TestFlight 测试组 | Apple 显示的状态 |
+| --- | --- |
+| [Developer Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9/builds) | Testing |
+| [Private Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624/builds) | Waiting for Review |
+
+PB 测试者的可用时间由 Apple 审核决定。两组沿用各自的测试者名单。发布记录可用 `git log -1 --grep='^IIQ-GROUPS:'` 定位。
