@@ -25,3 +25,15 @@
 回归使用 `swift test -c release --filter LCCBundledEdgeTests.test43XL2iExtremeShiftsUseTheUnobstructedPlate`。检查安装的内置配置、CFA 与渲染 RGB 的端位、全部四个增益分量和端位覆盖。实测使用 XY 横幅，12 MAX 实拍未在此套样本中验证。
 
 M02 本次 1 项通过，0 项跳过，0 项失败。提交可由 `git log -1 --grep='^LCC-M02 '` 定位。此提交仅含回归与实测记录，可单独回退。
+
+## LCC-M03 · 60XL + 2i
+
+运行规则来自 M01（`8b08c339`），实测回归复用 M02（`d4b8fb68`）的双网格检查。原始目录为 `Documents/Photos/26.11.28 Lens Test/AD60XL_2i_XY-vertical-100c-horizontal`。12 张 3FR 使用与 43XL 相同的坐标、光圈、读数方法和导出路径。
+
+三个横移位置的 +45 mm 白板均在底部受挡，中心剖面约 **1.53 mm** 后恢复至 90%。−25 mm 的三张顶部均有较窄的半影，最外层信号约为内侧的 10–13%，至 **0.29 mm** 恢复到 90%。+20 mm 的底端最外一排约为内侧的 79–81%，距底边约 0.12 mm 已恢复。已检查整组四边，其余位置未见同类横贯画幅的硬黑带。
+
+上下端位分别由同横移的 +20 mm 和零移轴白板覆盖。实测网格在三个横移位置的中央均检出底边和顶边。对 `L_60XL_2i_H0_V20U.3FR` 做相同的全尺寸 TIFF 实验。Y ≈ +29.5 mm 处原绿通道比对照高 13.59%，修复后高 0.21%。修复前后均完整覆盖。阴影宽度内的重复测量趋于对照，范围之外继续采用两组可用实测数据。两款镜头的检查均使用 XY 横幅，未以其他机身替代实拍。
+
+![60XL 原始白板两端的信号与 TIFF 导出差值](60xl.png)
+
+本次 `swift test -c release --filter 'LCCBundledEdgeTests|LCCOverlapEdgeTests|LCCPostProcessTests|LCCCameraTests|LCCCrossBodyTests|LCCMixedGainTests|LCCSinglePhotoScorerTests'` 共 32 项通过，3 项 Boston 外部全景夹具测试按其环境条件跳过，0 项失败。M02 和 M03 的两套实测配置回归均通过。M03 提交可由 `git log -1 --grep='^LCC-M03 '` 定位，可独立回退。

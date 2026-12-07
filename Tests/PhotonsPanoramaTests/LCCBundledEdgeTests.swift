@@ -6,6 +6,10 @@ final class LCCBundledEdgeTests: XCTestCase {
         try verifyProfile("APO-Digitar 43XL + 2i", bottom: 1.7...2.5, top: 0.3...1.0)
     }
 
+    func test60XL2iExtremeShiftsUseTheUnobstructedPlate() throws {
+        try verifyProfile("APO-Digitar 60XL + 2i", bottom: 1.2...1.8, top: 0.15...0.7)
+    }
+
     private func verifyProfile(_ name: String, bottom: ClosedRange<Double>, top: ClosedRange<Double>) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
