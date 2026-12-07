@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / '.build/testflight'
 APP = OUT / 'Photons Studio.app'
 PKG = OUT / 'Photons-Studio.pkg'
-HELPERS = ('ansel-denoise-swift', 'hdrmerge-swift', 'photons-panorama-worker')
+HELPERS = ('dnglab', 'ansel-denoise-swift', 'hdrmerge-swift', 'photons-panorama-worker')
 
 
 def run(*args, capture=False, env=None):

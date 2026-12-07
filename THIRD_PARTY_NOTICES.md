@@ -175,3 +175,15 @@ Same arrangement as `hdrmerge-swift` above, for the same reason.
 - Only the two vendored executables and their `Vendor/` trees are GPLv3. The Photons
   application remains MIT. The feature is optional at runtime: with no tool built, the
   denoise entry is unavailable and nothing else changes.
+
+## DNGLab 0.8.0 (independent macOS arm64 executable)
+
+The macOS beta runs the unmodified DNGLab command-line converter for Phase One IIQ.
+The application exchanges files with the executable. DNGLab and rawler are licensed
+under LGPL-2.1. The application bundle includes the license and the corresponding
+upstream source archive in Contents/Resources/licenses. Extract that archive and
+run `cargo build --release --locked --bin dnglab` to rebuild the program.
+The macOS executable comes from the dnglab-macos-arm64_v0.8.0.zip release asset.
+The repository pins both archive checksums in Vendor/dnglab/SHA256SUMS.
+[DNGLab release and source](https://github.com/dnglab/dnglab/releases/tag/v0.8.0)
+(commit ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7).

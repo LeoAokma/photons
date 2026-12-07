@@ -2016,5 +2016,8 @@
   "guide.profile.export.title": "确认后导出校正结果",
   "guide.profile.export.body": "满意后点导出。若软件询问是否保存移轴量，你可以把本次解算值记入原片的图库拍摄标注，也可以保留当前标注。",
   "guide.profile.apply.title": "确认预览并回到工作区",
-  "guide.profile.apply.body": "预览就绪后，用预览下方的「应用对齐」确认结果。若出现提示，可选择是否把解算移轴量保存到图库拍摄标注，然后回到工作区继续编辑或导出。"
+  "guide.profile.apply.body": "预览就绪后，用预览下方的「应用对齐」确认结果。若出现提示，可选择是否把解算移轴量保存到图库拍摄标注，然后回到工作区继续编辑或导出。",
+  "iiq.helper": "无法找到用于 {0} 的内置 IIQ 转换工具。",
+  "iiq.convert": "无法解包 {0} 的飞思 RAW 数据。",
+  "iiq.bayer": "{0} 未生成支持的 16 位 Bayer 数据。"
 }

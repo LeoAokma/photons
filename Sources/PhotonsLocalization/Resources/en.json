@@ -2016,5 +2016,8 @@
   "guide.profile.export.title": "Export the reviewed correction",
   "guide.profile.export.body": "Choose Export once the preview looks right. If asked about shift readings, you can save the solved values to the source photo’s library capture notes or keep the existing notes.",
   "guide.profile.apply.title": "Apply the reviewed correction",
-  "guide.profile.apply.body": "When the preview is ready, use Apply alignment beneath it. If prompted, decide whether to save the solved shift in the library capture notes. Continue editing or export from the workspace."
+  "guide.profile.apply.body": "When the preview is ready, use Apply alignment beneath it. If prompted, decide whether to save the solved shift in the library capture notes. Continue editing or export from the workspace.",
+  "iiq.helper": "The bundled IIQ converter is unavailable for {0}.",
+  "iiq.convert": "Could not unpack the Phase One RAW data in {0}.",
+  "iiq.bayer": "{0} did not produce a supported 16-bit Bayer image."
 }

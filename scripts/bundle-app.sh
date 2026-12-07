@@ -127,6 +127,7 @@ if [ -x "$ROOT/scripts/build-hdrmerge.sh" ] && [ -x "$ROOT/scripts/bundle-hdrmer
         echo "hdrmerge    skipped（没有构建好的 hdrmerge-swift；「HDR 合并…」会显示未找到工具）" >&2
 fi
 
+"$ROOT/scripts/bundle-iiq.sh" "$APP"
 python3 "$ROOT/scripts/bundle-gpl-sources.py" "$APP"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/licenses/Photons-MIT.txt"
 cp "$ROOT/THIRD_PARTY_NOTICES.md" "$APP/Contents/Resources/licenses/THIRD_PARTY_NOTICES.md"
