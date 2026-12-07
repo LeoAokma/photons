@@ -71,7 +71,7 @@ final class LCCProfileTests:XCTestCase {
         XCTAssertEqual(try Data(contentsOf:url),before)
         XCTAssertEqual(try store.load(profile.id).name,"我的测量")
     }
-    func testUpgradingPreviouslyShippedProfilesChangesOnlySampleMetadata() throws {
+    func testUpgradingPreviouslyShippedProfilesRetainsOriginalMeasurements() throws {
         guard let path = ProcessInfo.processInfo.environment["PHOTONS_PREVIOUS_LCC_BUNDLE"] else {
             throw XCTSkip("Set PHOTONS_PREVIOUS_LCC_BUNDLE to a previous Profiles resource directory")
         }
@@ -88,7 +88,12 @@ final class LCCProfileTests:XCTestCase {
             expected.aperture = 11
             if expected.id == LCCLensProfile.builtInID { expected.notes = "" }
             try store.installBundledProfile()
-            XCTAssertEqual(try store.load(expected.id), expected)
+            var installed = try store.load(expected.id)
+            if file.lastPathComponent == "43xl-2i-cfv100c.photonslcc" || file.lastPathComponent == "60xl-2i-cfv100c.photonslcc" {
+                XCTAssertEqual(installed.measuredOverlapSelections?.count, 2)
+                installed.measuredOverlapSelections = expected.measuredOverlapSelections
+            }
+            XCTAssertEqual(installed, expected)
             try FileManager.default.removeItem(at: root)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         }

@@ -101,9 +101,11 @@ public struct LCCProfileCatalog {
 }
 public struct LCCProfileStore {
     private static let writeLock = NSLock()
-    // Exact file revisions distributed before both samples had editable f/11 metadata.
+    // Exact, superseded factory revisions. User-edited copies keep their own calibration.
     // The size check avoids reading an entire calibration on each catalog refresh.
     private static let supersededSamples = [
+        7_969_152: "508a7db927b11e66ce9ee8a3b918ecd4da77c418aa1dc363427d06ad7f63a1fe",
+        7_518_981: "f17da6bd97b3d8ac3e963b20175b25801fd06cc801af2fa86c951d3377326c71",
         42_229_536: "496fb9c3a0d19bee994b26ae0d64d76c35e1ff22aae945af2c1f0778310a50c2",
         42_229_618: "d25fa4a33a1fc7fbd45849b29799362535b7abf80b3e1279411861dac509cd41",
         3_702_535: "b99a41830f51423cde2fff5409c83b1e42bd3a1e6c2b488c76f7593ce344de27"

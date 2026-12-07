@@ -25,7 +25,14 @@ final class LCCBundledEdgeTests: XCTestCase {
                     profile.captures[i].grid = try XCTUnwrap(original.captures[i].renderGrid)
                 }
             }
+            let saved = try XCTUnwrap(profile.measuredOverlapSelections)
+            XCTAssertEqual(saved.count, 2)
             let field = try LCCCorrectionField(profile: profile, orientation: .landscape)
+            var measured = profile
+            measured.measuredOverlapSelections = nil
+            let detected = try LCCCorrectionField(profile: measured, orientation: .landscape).measuredOverlapSelection()
+            XCTAssertTrue(saved.contains(detected))
+            XCTAssertEqual(field.measuredOverlapSelection(), detected)
             var control = profile
             control.captures.removeAll { $0.shiftY == 45 }
             let clean = try LCCCorrectionField(profile: control, orientation: .landscape)

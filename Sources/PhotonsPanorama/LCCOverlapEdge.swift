@@ -3,7 +3,7 @@ import Foundation
 /// One edge of a plate, measured against a particular overlapping plate in lens coordinates.
 /// The inset varies along the edge so a partially blocked corner does not trim a whole row.
 struct LCCOverlapEdge {
-    enum Side: CaseIterable { case left, right, bottom, top
+    enum Side: String, Codable, CaseIterable { case left, right, bottom, top
         var horizontal: Bool { self == .bottom || self == .top }
         func distance(_ p: CGPoint, in r: CGRect) -> Double {
             switch self {
@@ -27,6 +27,22 @@ struct LCCOverlapEdge {
     let witness: LCCSampler
     let span: ClosedRange<Double>
     let depths: [Double]
+
+    init?(saved: LCCOverlapSelection.Edge, plate: LCCSampler, witness: LCCSampler) {
+        let rect = plate.capture.fieldRect
+        let overlap = rect.intersection(witness.capture.fieldRect)
+        guard !overlap.isEmpty else { return nil }
+        let side = saved.side
+        let span: ClosedRange<Double> = side.horizontal
+            ? Double(overlap.minX)...Double(overlap.maxX) : Double(overlap.minY)...Double(overlap.maxY)
+        let size = side.horizontal ? rect.height : rect.width
+        guard saved.depths.count == max(2, Int(ceil(span.upperBound - span.lowerBound))),
+              saved.depths.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= size }) else { return nil }
+        self.side = side
+        self.witness = witness
+        self.span = span
+        depths = saved.depths
+    }
 
     /// Estimate a single exposure ratio from brighter paired patches inside the overlap.
     /// It is used to identify a deficit only; the original channel measurements are blended.

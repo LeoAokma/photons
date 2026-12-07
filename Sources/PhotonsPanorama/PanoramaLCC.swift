@@ -135,20 +135,14 @@ public final class LCCCorrectionField {
         endStopCalibration = profile.endStopCalibration
         self.orientation=orientation;isCameraSpace=profile.captures(for:orientation).allSatisfy {$0.grid.space.hasPrefix("camera-cfa-")};samplers=profile.captures(for:orientation).compactMap(LCCSampler.init)
         guard !samplers.isEmpty else {throw PanoramaFailure(L10n.tr("da5dd0a43564" , String(describing: (orientation.title))))}
-        var edges = [[LCCOverlapEdge]](repeating: [], count: samplers.count)
-        for (i, plate) in samplers.enumerated() {
-            for (j, witness) in samplers.enumerated() where i != j {
-                try cancellation.check()
-                let overlap = plate.capture.fieldRect.intersection(witness.capture.fieldRect)
-                guard !overlap.isEmpty, let ratio = LCCOverlapEdge.exposureRatio(plate, to: witness, overlap: overlap) else { continue }
-                for side in LCCOverlapEdge.Side.allCases {
-                    if let edge = LCCOverlapEdge(side: side, plate: plate, witness: witness, overlap: overlap, exposureRatio: ratio) {
-                        edges[i].append(edge)
-                    }
-                }
-            }
+        let signature = profile.measuredOverlapSelections == nil ? nil : LCCOverlapSelection.signature(for: samplers)
+        if let saved = profile.measuredOverlapSelections,
+           let selection = saved.first(where: { $0.signature == signature }),
+           let restored = selection.resolve(samplers) {
+            overlapEdges = restored
+        } else {
+            overlapEdges = try Self.detectEdges(samplers, cancellation: cancellation)
         }
-        overlapEdges = edges
         region=LCCCoverageRegion(samplers.map {$0.capture.fieldRect});bounds=region.rectangles.reduce(.null) {$0.union($1)}
         width=max(2,min(512,Int(ceil(bounds.width/0.5))));height=max(2,min(512,Int(ceil(bounds.height/0.5))))
         for y in 0..<height {
@@ -187,6 +181,31 @@ public final class LCCCorrectionField {
             };reference=best
         }
     }
+    private static func detectEdges(_ samplers: [LCCSampler], cancellation: PanoramaCancellation) throws -> [[LCCOverlapEdge]] {
+        var edges = [[LCCOverlapEdge]](repeating: [], count: samplers.count)
+        for (i, plate) in samplers.enumerated() {
+            for (j, witness) in samplers.enumerated() where i != j {
+                try cancellation.check()
+                let overlap = plate.capture.fieldRect.intersection(witness.capture.fieldRect)
+                guard !overlap.isEmpty, let ratio = LCCOverlapEdge.exposureRatio(plate, to: witness, overlap: overlap) else { continue }
+                for side in LCCOverlapEdge.Side.allCases {
+                    if let edge = LCCOverlapEdge(side: side, plate: plate, witness: witness, overlap: overlap, exposureRatio: ratio) {
+                        edges[i].append(edge)
+                    }
+                }
+            }
+        }
+        return edges
+    }
+
+    func measuredOverlapSelection() -> LCCOverlapSelection {
+        let indices = Dictionary(uniqueKeysWithValues: samplers.enumerated().map { ($1.capture.id, $0) })
+        let plates = overlapEdges.map { edges in
+            edges.map { LCCOverlapSelection.Edge(witness: indices[$0.witness.capture.id]!, side: $0.side, depths: $0.depths) }
+        }
+        return LCCOverlapSelection(signature: LCCOverlapSelection.signature(for: samplers), plates: plates)
+    }
+
     private func exact(_ p:CGPoint)->SIMD4<Double>? {
         var sum = SIMD4<Double>.zero, total = 0.0
         var fallback = SIMD4<Double>.zero, fallbackTotal = 0.0

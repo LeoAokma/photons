@@ -103,6 +103,7 @@ public struct LCCLensProfile: Codable, Equatable, Identifiable {
     /// on this body; the active panorama body separately constrains attainable positions.
     public var cameraBody:PanoramaCameraBody? = nil
     public var endStopCalibration: LCCEndStopCalibration? = nil
+    var measuredOverlapSelections: [LCCOverlapSelection]? = nil
     public var orientations: [LCCCaptureOrientation] {
         Array(Set(captures.map(\.orientation))).sorted { $0.rawValue < $1.rawValue }
     }
