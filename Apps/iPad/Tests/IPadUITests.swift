@@ -2,6 +2,47 @@ import XCTest
 
 final class IPadUITests: XCTestCase {
     @MainActor
+    func testLensCreationGuideReopensAfterSkipAndShowsAllFrames() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let photo = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 60))
+        photo.tap()
+        func openCreator() {
+            app.buttons["settings-button"].tap()
+            app.buttons["Lens profiles"].firstMatch.tap()
+            let start = app.buttons["profile-create-start"]
+            for _ in 0..<5 where !start.isHittable { app.swipeUp() }
+            XCTAssertTrue(start.isEnabled)
+            start.tap()
+            XCTAssertTrue(app.staticTexts["creation-guide-page-1"].waitForExistence(timeout: 10))
+        }
+        openCreator()
+        let next = app.buttons["creation-guide-next"]
+        next.tap()
+        app.buttons["creation-guide-skip"].tap()
+        XCTAssertFalse(next.exists)
+        app.buttons["close-settings"].tap()
+        openCreator()
+        next.tap()
+        let map = app.descendants(matching:.any)["creation-guide-map-falloff"].firstMatch
+        for count in 0...3 {
+            XCTAssertTrue(app.staticTexts["creation-guide-page-2"].exists)
+            XCTAssertTrue(NSPredicate(format: "value == %@", "\(count) frames").evaluate(with: map))
+            next.tap()
+        }
+        XCTAssertTrue(app.staticTexts["creation-guide-page-3"].exists)
+        XCTAssertTrue(NSPredicate(format: "value == %@", "12 frames").evaluate(with: map))
+        next.tap()
+        XCTAssertFalse(next.exists)
+        XCTAssertTrue(app.buttons["close-settings"].exists)
+    }
+
+    @MainActor
     func testExportedPanoramaLocksOnlyTheTwoShiftFields() throws {
         continueAfterFailure=false
         let app=XCUIApplication()

@@ -328,6 +328,7 @@ struct MobileProfilesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var importer = false
     @State private var creating = false
+    @State private var showingCreationGuide = false
     @State private var name = L10n.tr("ipad.16e850a2bbae")
     @State private var frames: [LCCCreationFrame] = []
     @State private var sensorWidth = 43.8
@@ -359,9 +360,10 @@ struct MobileProfilesSheet: View {
                                 frames = try await Task.detached { try urls.map { try LCCCreationFrame(url: $0) } }.value
                                 if let sensor = frames.first?.source.sensor { sensorWidth = sensor.width; sensorHeight = sensor.height }
                                 creating = true
+                                showingCreationGuide = true
                             } catch { model.error = error.localizedDescription }
                         }
-                    }.disabled(model.selected.isEmpty)
+                    }.disabled(model.selected.isEmpty).accessibilityIdentifier("profile-create-start")
                 } else {
                     TextField(L10n.tr("ipad.d3663280e101"), text: $name)
                     LabeledContent(L10n.tr("ipad.4196e68453f4")) { TextField(L10n.tr("ipad.3019947b6daf"), value: $sensorWidth, format: .number) }
@@ -380,6 +382,10 @@ struct MobileProfilesSheet: View {
                 }
             }
         }.navigationTitle(L10n.tr("ipad.bf744e98a728"))
+            .sheet(isPresented: $showingCreationGuide) {
+                LCCCreationTutorial { showingCreationGuide = false }
+                    .presentationDetents([.large])
+            }
             .fileImporter(isPresented: $importer, allowedContentTypes: [UTType(filenameExtension: "photonslcc") ?? .data]) { result in
                 do { model.importProfile(try result.get()); dismiss() } catch { model.error = error.localizedDescription }
             }

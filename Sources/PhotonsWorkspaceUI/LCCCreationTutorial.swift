@@ -30,7 +30,7 @@ public struct LCCCreationTutorial: View {
                 Spacer()
                 Text("\(progress.page) / 3").monospacedDigit().foregroundStyle(.secondary)
                 Button(L10n.tr("lcc.create.guide.skip"), action: dismiss)
-                    .accessibilityIdentifier("creation-guide-skip")
+                    .keyboardShortcut(.cancelAction).accessibilityIdentifier("creation-guide-skip")
             }
             Divider()
             ScrollView {

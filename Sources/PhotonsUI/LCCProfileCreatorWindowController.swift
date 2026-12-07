@@ -19,6 +19,18 @@ final class LCCProfileCreatorWindowController: NSWindowController, NSWindowDeleg
         // beyond the display and push the creation controls off screen.
         hosting.sizingOptions=[];w.contentView=hosting;w.center()
     }
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        guard let parent = window, parent.attachedSheet == nil else { return }
+        let tutorial = LCCCreationTutorial { [weak parent] in
+            guard let parent, let sheet = parent.attachedSheet else { return }
+            parent.endSheet(sheet)
+        }.frame(width: 680, height: 570)
+        let sheet = NSWindow(contentViewController: NSHostingController(rootView: tutorial))
+        sheet.styleMask = [.titled]
+        parent.beginSheet(sheet)
+    }
+
     required init?(coder:NSCoder) { fatalError("no nib") }
     func windowWillClose(_ notification:Notification) { model.close();onClose?() }
 }
