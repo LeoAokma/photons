@@ -864,7 +864,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         let display = displayPixels
         cell.cardView.thumbnailDisplayPixels = display
         let document = document(for: asset)
-        let key = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        let key = ThumbnailProvider.browserKey(for: asset, document: document)
         // `serveFromMemory` (not `memoryImage`) so a warm cell is counted as a hit rather than
         // disappearing from the statistics.
         if let cached = provider.serveFromMemory(for: key, display: display) {
@@ -963,7 +963,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         guard let provider = provider() else { return }
         guard let session, let url = session.fileURL(for: asset) else { return }
         let document = document(for: asset)
-        let wanted = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        let wanted = ThumbnailProvider.browserKey(for: asset, document: document)
         if let pending = thumbRequests[index] {
             // Already asking for exactly this: one request per cell.
             guard pending.key.digest != wanted.digest else { return }
@@ -995,7 +995,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         // land on a cell that already carries a newer one: that is precisely the "preview goes back
         // to the old picture" the user reported, one document earlier.
         let row = session.assets[index]
-        guard key.digest == ThumbnailProvider.hdJPEGKey(for: row, document: document(for: row)).digest
+        guard key.digest == ThumbnailProvider.browserKey(for: row, document: document(for: row)).digest
         else {
             staleThumbnailDrops += 1
             return
@@ -1078,7 +1078,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         for index in wanted {
             guard index < session.assets.count else { continue }
             let asset = session.assets[index]
-            if provider.memoryImage(for: ThumbnailProvider.hdJPEGKey(for: asset,
+            if provider.memoryImage(for: ThumbnailProvider.browserKey(for: asset,
                                                                  document: document(for: asset)),
                                      display: display) != nil { continue }
             if thumbRequests[index] != nil { continue }

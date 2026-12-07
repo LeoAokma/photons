@@ -894,7 +894,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         let display = displayPixels
         cell.thumbnailDisplayPixels = display
         let document = document(for: asset)
-        let key = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        let key = ThumbnailProvider.browserKey(for: asset, document: document)
         if let cached = provider.serveFromMemory(for: key, display: display) {
             cell.applyThumbnail(cached, key: key, display: display)
             return
@@ -920,7 +920,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         guard let provider = provider() else { return }
         guard let session, let url = session.fileURL(for: asset) else { return }
         let document = document(for: asset)
-        let wanted = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        let wanted = ThumbnailProvider.browserKey(for: asset, document: document)
         if let pending = thumbRequests[row] {
             // One request per row for one key.
             guard pending.key.digest != wanted.digest else { return }
@@ -948,7 +948,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         // The row may have been recycled between request and delivery; the asset id is the guard.
         // 363 — and the document may have moved on: a frame for an older edit must not land here.
         let asset = session.assets[row]
-        guard key.digest == ThumbnailProvider.hdJPEGKey(for: asset, document: document(for: asset)).digest
+        guard key.digest == ThumbnailProvider.browserKey(for: asset, document: document(for: asset)).digest
         else {
             staleThumbnailDrops += 1
             return
@@ -1009,7 +1009,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
             guard row < session.assets.count else { continue }
             let asset = session.assets[row]
             let display = displayPixels
-            let key = ThumbnailProvider.hdJPEGKey(for: asset, document: document(for: asset))
+            let key = ThumbnailProvider.browserKey(for: asset, document: document(for: asset))
             if provider.memoryImage(for: key, display: display) != nil { continue }
             if thumbRequests[row] != nil { continue }
             requestThumbnail(row: row, asset: asset, tier: cellTier, display: display,

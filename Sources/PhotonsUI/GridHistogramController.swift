@@ -74,7 +74,7 @@ public final class GridHistogramController {
         guard let session, session.mode == .grid, let asset = session.anchorAsset,
               session.loadedEditAssetID == asset.id, let provider else { return }
         let document = session.edit
-        let key = HistogramCacheKey(thumbnail: ThumbnailProvider.hdJPEGKey(for: asset, document: document))
+        let key = HistogramCacheKey(thumbnail: ThumbnailProvider.browserKey(for: asset, document: document))
         if requested != nil && requested != key { requested = nil; generation += 1 }
         if let hit = provider.histograms.cache.cached(key) {
             session.recordHistogram(hit.histogram(hdr: ProcessingPreferences.hdrPreview, headroom: headroom()))
@@ -90,7 +90,7 @@ public final class GridHistogramController {
             guard
                   session.mode == .grid, session.anchorID == asset.id,
                   self.provider === provider,
-                  HistogramCacheKey(thumbnail: ThumbnailProvider.hdJPEGKey(for: asset, document: session.edit)) == key
+                  HistogramCacheKey(thumbnail: ThumbnailProvider.browserKey(for: asset, document: session.edit)) == key
             else { return }
             if let snapshot {
                 session.recordHistogram(snapshot.histogram(hdr: ProcessingPreferences.hdrPreview, headroom: self.headroom()))

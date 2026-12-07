@@ -74,6 +74,13 @@ public enum MetadataReader {
         let tiff = (props[kCGImagePropertyTIFFDictionary as String] as? [String: Any]) ?? [:]
         let exif = (props[kCGImagePropertyExifDictionary as String] as? [String: Any]) ?? [:]
 
+        #if os(macOS)
+        if IIQBayer.accepts(url), let w = exif[kCGImagePropertyExifPixelXDimension as String] as? NSNumber,
+           let h = exif[kCGImagePropertyExifPixelYDimension as String] as? NSNumber, w.intValue > 0, h.intValue > 0 {
+            meta.width = w.intValue
+            meta.height = h.intValue
+        }
+        #endif
         let md = CGImageSourceCopyMetadataAtIndex(source, 0, nil)
         let manifest = md.flatMap { try? PanoramaManifest.read(from:$0) }
         meta.panoramaCrop = manifest?.initialCrop

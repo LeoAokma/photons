@@ -44,7 +44,7 @@ final class PreviewPreparation {
         }
         let (asset, url) = entries[processed]
         task.message += " · " + asset.filename
-        let key = ThumbnailProvider.hdJPEGKey(for: asset)
+        let key = ThumbnailProvider.browserKey(for: asset)
         provider.rememberDocument(ThumbnailProvider.document(from: asset), for: key.digest)
         provider.rememberSourceEdge(ThumbnailProvider.sourceLongEdge(of: asset), for: key.digest)
         let access = FileAccessStore.shared.access(to: url)

@@ -589,7 +589,7 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
         let display = displayPixels
         cell.cardView.thumbnailDisplayPixels = display
         let document = document(for: asset)
-        let key = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        let key = ThumbnailProvider.browserKey(for: asset, document: document)
         if let cached = provider.serveFromMemory(for: key, display: display) {
             cell.cardView.applyThumbnail(cached, key: key, display: display)
             return
@@ -621,7 +621,7 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
         guard let provider = provider() else { return }
         guard let session, let url = session.fileURL(for: asset) else { return }
         let document = document(for: asset)
-        let wanted = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        let wanted = ThumbnailProvider.browserKey(for: asset, document: document)
         if let pending = thumbRequests[index] {
             // One request per cell for one key.
             guard pending.key.digest != wanted.digest else { return }
@@ -648,7 +648,7 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
         guard cell.cardView.asset?.id == session.assets[index].id else { return }
         // 363 — and the document may have moved on: a frame for an older edit must not land here.
         let row = session.assets[index]
-        guard key.digest == ThumbnailProvider.hdJPEGKey(for: row, document: document(for: row)).digest
+        guard key.digest == ThumbnailProvider.browserKey(for: row, document: document(for: row)).digest
         else {
             staleThumbnailDrops += 1
             return
@@ -726,7 +726,7 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
         for index in wanted {
             guard index < session.assets.count else { continue }
             let asset = session.assets[index]
-            if provider.memoryImage(for: ThumbnailProvider.hdJPEGKey(for: asset,
+            if provider.memoryImage(for: ThumbnailProvider.browserKey(for: asset,
                                                                  document: document(for: asset)),
                                      display: display) != nil { continue }
             if thumbRequests[index] != nil { continue }

@@ -157,6 +157,10 @@ public enum DecoderVersionPreference {
     /// by the session so a photo switch does not pay it twice.
     public static func facts(for url: URL) -> DocumentFacts? {
         guard let filter = CIRAWFilter(imageURL: url) else { return nil }
+        #if os(macOS)
+        // Selecting a grid row also requests these facts. Defer unsupported IIQs until development.
+        if IIQBayer.accepts(url), filter.nativeSize.width <= 0 { return nil }
+        #endif
         let exif = RAWDecoder.exifFacts(from: filter)
         let crop = cropFactor(orFullFrame: exif.focalLength, exif.focalLength35mm)
         return DocumentFacts(available: filter.supportedDecoderVersions.map { $0.rawValue },
@@ -374,7 +378,7 @@ public enum DecoderVersionPreference {
                                resolved: String? = nil,
                                denoised: Bool = false,
                                for url: URL) -> Resolution {
-        guard let filter = CIRAWFilter(imageURL: url) else {
+        guard let filter = try? RAWDecoder.developmentFilter(for: url) else {
             return Resolution(available: [], selected: nil, readBacks: [],
                               notes: ["读不出解码器版本，跟随默认"])
         }
@@ -410,7 +414,7 @@ public enum DecoderVersionPreference {
 
     /// The live form used by the denoise product: one filter, the file's own list, assign → read back.
     public static func resolve(for url: URL) -> Resolution {
-        guard let filter = CIRAWFilter(imageURL: url) else {
+        guard let filter = try? RAWDecoder.developmentFilter(for: url) else {
             return Resolution(available: [], selected: nil, readBacks: [],
                               notes: ["读不出解码器版本，跟随默认"])
         }

@@ -460,6 +460,9 @@ public final class CatalogSession {
 
     public func open(_ url: URL) throws {
         let c = try Catalog.open(at: url)
+        #if os(macOS)
+        IIQImageCache.shared.activate(library: c.layout.packageURL)
+        #endif
         catalog = c
         libraryURL = c.layout.packageURL
         // A missing cache directory is created by the initialiser; a failure here only means the

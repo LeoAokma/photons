@@ -14,7 +14,7 @@ public enum ImageSourceDecoder {
     /// Full-resolution dimensions in the upright coordinate space used by the edit graph.
     public static func size(at url: URL) throws -> ImageSize {
         if isRAW(url) {
-            guard let initial = CIRAWFilter(imageURL: url) else { throw DecodeError.unsupportedFile(url) }
+            guard let initial = try RAWDecoder.developmentFilter(for: url) else { throw DecodeError.unsupportedFile(url) }
             let filter = try LinearDNGCompatibility.filter(for: url, initial: initial)
             let orientation = ImageOrientation(exifOrDefault: Int(filter.orientation.rawValue))
             let upright = orientation.uprightSize(width: Int(filter.nativeSize.width), height: Int(filter.nativeSize.height))

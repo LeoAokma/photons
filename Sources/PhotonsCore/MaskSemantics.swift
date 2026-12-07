@@ -317,7 +317,7 @@ public enum SemanticMatteProbe {
     /// Which kinds this file actually carries. Opening the file is the cost (~0.2–1 s for a 66 MB
     /// DNG); the answer is an environment fact and belongs in memory, never in the document.
     public static func availability(url: URL) -> [SemanticKind: Bool] {
-        guard let filter = CIRAWFilter(imageURL: url) else { return [:] }
+        guard let filter = try? RAWDecoder.developmentFilter(for: url) else { return [:] }
         var out: [SemanticKind: Bool] = [:]
         for kind in SemanticKind.allCases { out[kind] = matteImage(filter, kind) != nil }
         return out
@@ -326,7 +326,7 @@ public enum SemanticMatteProbe {
     /// The matte as a raster, or `nil` when this file does not carry it.
     public static func raster(url: URL, kind: SemanticKind, modelVersion: String,
                               analysisLongEdge: Int = 1024) -> SemanticRaster? {
-        guard let filter = CIRAWFilter(imageURL: url),
+        guard let filter = try? RAWDecoder.developmentFilter(for: url),
               let image = matteImage(filter, kind) else { return nil }
         return rasterise(image, modelVersion: modelVersion, longEdge: analysisLongEdge)
     }

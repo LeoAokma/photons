@@ -485,6 +485,19 @@ public final class ThumbnailProvider: @unchecked Sendable {
                 document: document ?? ThumbnailProvider.document(from: asset))
     }
 
+    /// A neutral IIQ browser cell can display the camera JPEG without unpacking 150 MP.
+    /// A live or saved edit still gets its normal document-keyed preview.
+    public static func browserKey(for asset: Asset, document: EditModel? = nil) -> ThumbKey {
+        #if os(macOS)
+        if asset.ext.lowercased() == "iiq" {
+            var edit = document ?? Self.document(from: asset)
+            edit.resolvedDecoderVersion = nil
+            if edit == .neutral { return .preview(contentHash: asset.contentHash, tier: .t512) }
+        }
+        #endif
+        return hdJPEGKey(for: asset, document: document)
+    }
+
     /// 223 — the pixel rectangle a cell actually shows, from its layout size in points and the
     /// window's backing scale. One helper: the grid, the filmstrip and the list must not each round
     /// differently, or the memory key would never be hit twice.
@@ -544,8 +557,8 @@ public final class ThumbnailProvider: @unchecked Sendable {
             // cells, the filmstrip and (now) the loupe's first-frame stand-in. A `.hd` request is
             // mapped onto it rather than producing the retired HEIC: two files per photo meant two
             // encodes per render, and the HEIC was the expensive one.
-            key = ThumbKey.hdJPEG(contentHash: asset.contentHash, document: doc)
-            rememberDocument(doc, for: key.digest)
+            key = Self.browserKey(for: asset, document: doc)
+            if key.spec.isHDFamily { rememberDocument(doc, for: key.digest) }
             // 351 — the catalog already knows the pixel size; the producer must not re-open the RAW
             // to learn it (147 ms per cell).
             rememberSourceEdge(ThumbnailProvider.sourceLongEdge(of: asset), for: key.digest)
@@ -559,7 +572,7 @@ public final class ThumbnailProvider: @unchecked Sendable {
 
         // 1. memory. Synchronous, so a cell that scrolls back into view draws in the same frame.
         // 223 — the key includes the display pixels: a grid bitmap is never handed to the list.
-        if let hit = memoryImage(for: key, display: spec.isHDFamily ? pixels : nil) {
+        if let hit = memoryImage(for: key, display: key.spec.isHDFamily ? pixels : nil) {
             note { $0.requests += 1; $0.memoryHits += 1; $0.applied += 1 }
             let token = ThumbnailRequest(index: index, key: key, ticket: nil, provider: self)
             token.state.markFinished()
@@ -876,6 +889,9 @@ public final class ThumbnailProvider: @unchecked Sendable {
                 provenance = "filter"
                 sourceEdge = outcome.sourceLongEdge
             } else {
+                #if os(macOS)
+                if IIQBayer.accepts(source) { throw ThumbProviderError.noPreview(source, tier: key.tier) }
+                #endif
                 embedded = renderedThumbnail(decoder, url: source, longEdge: key.tier.longEdge,
                                              identity: key.digest)
                 provenance = "graph"

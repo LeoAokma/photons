@@ -519,7 +519,11 @@ extension Catalog {
         let base = root.managementMode == .copy
             ? layout.originalsURL
             : sourceURL(for: root)
-        return base.appendingPathComponent(asset.relPath)
+        let url = base.appendingPathComponent(asset.relPath)
+        #if os(macOS)
+        if IIQBayer.accepts(url) { IIQImageCache.shared.register(url, library: layout.packageURL) }
+        #endif
+        return url
     }
 
     // MARK: mutations

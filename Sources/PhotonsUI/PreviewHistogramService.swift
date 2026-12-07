@@ -27,7 +27,7 @@ public final class PreviewHistogramService: @unchecked Sendable {
     public func request(asset: Asset, source: URL?, document: EditModel,
                         completion: @escaping @MainActor (HistogramSnapshot?) -> Void) {
         let generation = cache.generation
-        let thumb = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        let thumb = ThumbnailProvider.browserKey(for: asset, document: document)
         let key = HistogramCacheKey(thumbnail: thumb)
         let requestKey = RequestKey(histogram: key, generation: generation)
         if let hit = cache.cached(key) {
@@ -121,7 +121,7 @@ public final class PreviewHistogramService: @unchecked Sendable {
             self.backfillScheduled = false
             guard self.backfillIndex < self.backfill.count else { return }
             let asset = self.backfill[self.backfillIndex]; self.backfillIndex += 1
-            let thumb = ThumbnailProvider.hdJPEGKey(for: asset)
+            let thumb = ThumbnailProvider.browserKey(for: asset)
             let generation = self.cache.generation
             if self.cache.load(HistogramCacheKey(thumbnail: thumb)) == nil,
                let data = self.thumbnails.data(for: thumb) { _ = self.measurePreview(data, thumb: thumb, generation: generation) }

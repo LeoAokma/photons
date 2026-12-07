@@ -600,12 +600,12 @@ public final class RAWDecoder {
     }
 
     public static func availableVersions(for url: URL) throws -> [String] {
-        guard let filter = CIRAWFilter(imageURL: url) else { throw DecodeError.unsupportedFile(url) }
+        guard let filter = try RAWDecoder.developmentFilter(for: url) else { throw DecodeError.unsupportedFile(url) }
         return filter.supportedDecoderVersions.map { versionString($0) }
     }
 
     public func probe(_ url: URL) throws -> RAWProbe {
-        guard let filter = CIRAWFilter(imageURL: url) else { throw DecodeError.unsupportedFile(url) }
+        guard let filter = try RAWDecoder.developmentFilter(for: url) else { throw DecodeError.unsupportedFile(url) }
         let versions = filter.supportedDecoderVersions.map { Self.versionString($0) }
         let props = filter.properties
         let tiff = (props[kCGImagePropertyTIFFDictionary as String] as? [String: Any])
@@ -901,7 +901,7 @@ public final class RAWDecoder {
     private func decodeDetailed(_ url: URL, options: DecodeOptions,
                                 measurement: Bool) throws -> DecodeOutcome {
         let tStart = CACurrentMediaTime()
-        guard let initialFilter = CIRAWFilter(imageURL: url) else { throw DecodeError.unsupportedFile(url) }
+        guard let initialFilter = try RAWDecoder.developmentFilter(for: url) else { throw DecodeError.unsupportedFile(url) }
         let filter = try LinearDNGCompatibility.filter(for: url, initial: initialFilter)
         var ph = DecodePhases()
         ph.scale = options.scale

@@ -16,3 +16,11 @@
 `Vendor/dnglab`、打包与签名脚本、第三方声明含上游发布包、对应源码和许可证。上游提交为 `ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7`。未新增 Swift 包依赖。本内测面向 Apple Silicon。
 
 验证：`scripts/bundle-iiq.sh` 通过两个 SHA-256 校验并签名；`swift test -c release --filter IIQBayerTests` 加上样片及打包工具路径，执行 1 项通过。苹果从输出读到 14204 × 10652，空 IIQ 返回错误，未留下部分输出。未验证 Intel、其他后背或 iPad。
+
+## IIQ-02 · 图片库与显影
+
+依赖 IIQ-01（`6817cf28`）。原始文件仍是图录、编辑文档和导出任务的来源。未编辑 IIQ 的网格、胶片带、列表、导入后台预览及浏览直方图共用相机内嵌图。进入显影时先检查 Apple 原生 IIQ 能力，当前系统上走 Bayer 兼容路径。其他格式仍用原来的 URL 建立 Apple RAW 滤镜。文件属性标识转换结果；同一库共用结果，跨库清理仅作用于应用缓存中的 `Photons/IIQ/images-v1`。已开始的渲染持有映射而可继续完成。
+
+涉及 PhotonsCore 的 RAW 滤镜入口、PhotonsCatalog 的源 URL 和 EXIF 尺寸、PhotonsUI 的开库与预览请求。Release 构建通过。样片直接显影到 1/8 时为 1776 × 1332，像素 SHA-256 为 `e2032930e0155222a453a50e1e6e87cd20391c7ad182276e2ac9afeb20c7c852`。`photonsctl library import` 实际引用导入一张，`export batch` 导出全尺寸 JPEG，ImageIO 回读 14204 × 10652（17,735,080 字节）。
+
+`swift test -c release --filter 'IQ4LibraryTests|IIQBayerTests|ImportUITests|ExportDecoderSelectionTests'` 在中文界面、真实 IIQ、Bayer DNG 和打包辅助工具环境下 22 项通过。首轮英文环境有既有中文文案断言失败，补齐测试语言和 RAW 对照后全部通过。GUI 导入协调器及预览生产器确认仅生成内嵌缩略图；+1 EV 改变渲染哈希，GUI 批量导出写出 2048 × 1536 JPEG；重复使用、同库重开、开库失败、成功切库及切库前创建的滤镜继续渲染均通过。

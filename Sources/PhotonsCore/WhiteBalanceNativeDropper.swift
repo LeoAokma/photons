@@ -78,7 +78,7 @@ public enum WhiteBalanceNativeDropper {
     /// The seam the tests use to prove the coordinate convention: same file, an arbitrary
     /// `neutralLocation`.
     public static func whiteBalance(url: URL, neutralLocation: CGPoint) -> WhiteBalance? {
-        guard let filter = CIRAWFilter(imageURL: url) else { return nil }
+        guard let filter = try? RAWDecoder.developmentFilter(for: url) else { return nil }
         filter.neutralLocation = neutralLocation
         return whiteBalance(readBackFrom: filter)
     }
