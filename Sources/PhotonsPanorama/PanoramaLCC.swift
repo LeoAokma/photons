@@ -79,7 +79,7 @@ public struct LCCCoverageRegion {
     }
 }
 
-private struct LCCSampler {
+struct LCCSampler {
     let capture:LCCProfileCapture
     let grid:LCCMeasurementGrid
     let values:[Float]
@@ -106,13 +106,17 @@ private struct LCCSampler {
         }
         return (at(ix,iy)*(1-fx)+at(ix+1,iy)*fx)*(1-fy)+(at(ix,iy+1)*(1-fx)+at(ix+1,iy+1)*fx)*fy
     }
-    func weight(_ p:CGPoint)->Double {
-        let r=capture.fieldRect
-        // A measurement enters/leaves the atlas continuously. Equal-weight medians jump
-        // whenever the set of overlapping captures changes, especially in green/luminance.
-        let d=max(0,min(p.x-r.minX,r.maxX-p.x,p.y-r.minY,r.maxY-p.y))
-        let t=min(1,d/4)
-        return max(1e-12,t*t*(3-2*t))
+    func green(_ p: CGPoint) -> Double? {
+        guard let c = rgb(p) else { return nil }
+        return max(0, (c.y + c.w) / 2)
+    }
+    func clearance(_ p: CGPoint) -> Double {
+        let r = capture.fieldRect
+        return min(p.x-r.minX, r.maxX-p.x, p.y-r.minY, r.maxY-p.y)
+    }
+    static func weight(clearance: Double) -> Double {
+        let t = min(1, max(0, clearance / 4))
+        return t*t*(3-2*t)
     }
 }
 
@@ -123,6 +127,7 @@ public final class LCCCorrectionField {
     public let region:LCCCoverageRegion
     public let bounds:CGRect
     private let samplers:[LCCSampler]
+    private let overlapEdges: [[LCCOverlapEdge]]
     private let width:Int,height:Int
     private var values:[SIMD4<Double>]=[]
     private var reference=SIMD4<Double>(repeating:1)
@@ -130,6 +135,20 @@ public final class LCCCorrectionField {
         endStopCalibration = profile.endStopCalibration
         self.orientation=orientation;isCameraSpace=profile.captures(for:orientation).allSatisfy {$0.grid.space.hasPrefix("camera-cfa-")};samplers=profile.captures(for:orientation).compactMap(LCCSampler.init)
         guard !samplers.isEmpty else {throw PanoramaFailure(L10n.tr("da5dd0a43564" , String(describing: (orientation.title))))}
+        var edges = [[LCCOverlapEdge]](repeating: [], count: samplers.count)
+        for (i, plate) in samplers.enumerated() {
+            for (j, witness) in samplers.enumerated() where i != j {
+                try cancellation.check()
+                let overlap = plate.capture.fieldRect.intersection(witness.capture.fieldRect)
+                guard !overlap.isEmpty, let ratio = LCCOverlapEdge.exposureRatio(plate, to: witness, overlap: overlap) else { continue }
+                for side in LCCOverlapEdge.Side.allCases {
+                    if let edge = LCCOverlapEdge(side: side, plate: plate, witness: witness, overlap: overlap, exposureRatio: ratio) {
+                        edges[i].append(edge)
+                    }
+                }
+            }
+        }
+        overlapEdges = edges
         region=LCCCoverageRegion(samplers.map {$0.capture.fieldRect});bounds=region.rectangles.reduce(.null) {$0.union($1)}
         width=max(2,min(512,Int(ceil(bounds.width/0.5))));height=max(2,min(512,Int(ceil(bounds.height/0.5))))
         for y in 0..<height {
@@ -169,12 +188,24 @@ public final class LCCCorrectionField {
         }
     }
     private func exact(_ p:CGPoint)->SIMD4<Double>? {
-        var sum=SIMD4<Double>.zero,total=0.0
-        for sampler in samplers {
+        var sum = SIMD4<Double>.zero, total = 0.0
+        var fallback = SIMD4<Double>.zero, fallbackTotal = 0.0
+        for (i, sampler) in samplers.enumerated() {
             guard let c=sampler.rgb(p),c.x>0,c.y>0,c.z>0,c.w>0 else {continue}
-            let w=sampler.weight(p);sum += SIMD4(log(c.x),log(c.y),log(c.z),log(c.w))*w;total += w
+            let logarithm = SIMD4(log(c.x),log(c.y),log(c.z),log(c.w))
+            let distance = sampler.clearance(p)
+            let nominal = max(1e-12, LCCSampler.weight(clearance: distance))
+            fallback += logarithm * nominal
+            fallbackTotal += nominal
+            let usable = overlapEdges[i].reduce(min(4, distance)) {
+                $1.clearance(at: p, in: sampler.capture.fieldRect, current: $0)
+            }
+            let weight = usable < min(4, distance) ? LCCSampler.weight(clearance: usable) : nominal
+            sum += logarithm * weight
+            total += weight
         }
-        guard total>0 else {return nil};let v=sum/total
+        guard fallbackTotal > 0 else { return nil }
+        let v = total > 0 ? sum / total : fallback / fallbackTotal
         return SIMD4(exp(v.x),exp(v.y),exp(v.z),exp(v.w))
     }
     private func sample(_ p:CGPoint)->SIMD4<Double>? {
