@@ -50,3 +50,11 @@ PhotonsPanorama 的资源目录、LCCProfileStore 和 LCCProfileTests 包含这�
 基础源码含 LCC-XBACK-01（`a03d31c4`）、LCC-IQ4-01（`8e2673ef`）和 LCC-TIFF-01（`6a3e6105`）。在 Mac 的 App-Info.plist、TestFlight 本地打包默认参数和 iPad 的 Debug／Release 配置统一设置 0.3.6（1）。Mac 的构建号读取同一 Info.plist；显式命令行和环境覆盖仍然生效。
 
 本次两份配置文件通过 plutil 检查。iPad Studio Release 的 xcodebuild -showBuildSettings 显示版本 0.3.6、构建号 1、标识符 com.leoaokma.photons。Mac plist 实际读取为 0.3.6（1），打包脚本的 10 项 Python 单元测试通过。该提交通过 `git log -1 --grep='^TF-036-VERSION '` 定位。上游资源回归最终共 12 项，11 项通过，1 项显式重新生成工厂资源的用例跳过。
+
+## TF-036-IPAD · iPad 分发归档
+
+源码版本 `b34aa6db`。以 Studio.xcconfig 对通用 iOS 设备运行 Release archive，关闭 Boston 样片打包，结果 ARCHIVE SUCCEEDED。产物位于 `.build/testflight-036-1/Photons-Studio-iPad-0.3.6-1.xcarchive`。应用读取为 Photons Studio 0.3.6（1）、com.leoaokma.photons，仅 iPad，最低 iPadOS 18。
+
+对归档执行 codesign 严格递归检查，核对 App Store 分发描述文件、签名团队、主程序与 dSYM 的 UUID（`258C602A-5A97-399C-9FB8-E9D27C3C0306`）。9 个 LCC 文件与源码逐份 SHA-256 相同。包内未发现 RAW 样片和 dnglab，Mac 的 IIQ 解码工具没有进入 iPad 归档。未在实体 iPad 安装。此项仅生成本地归档，未上传苹果。提交可用 `git log -1 --grep='^TF-036-IPAD '` 定位。
+
+LCC-TIFF-01 后续完整筛选回归共 16 项，12 项通过，4 项外部拼接夹具跳过。用 Mac 的实际校正窗口模型加载新内置 43XL，两张 Capture One TIFF 均自动估算位置并生成 100% 覆盖预览，分别保留 14204 × 10652 与 7102 × 5326 像素。
