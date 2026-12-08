@@ -58,3 +58,20 @@ PhotonsPanorama 的资源目录、LCCProfileStore 和 LCCProfileTests 包含这�
 对归档执行 codesign 严格递归检查，核对 App Store 分发描述文件、签名团队、主程序与 dSYM 的 UUID（`258C602A-5A97-399C-9FB8-E9D27C3C0306`）。9 个 LCC 文件与源码逐份 SHA-256 相同。包内未发现 RAW 样片和 dnglab，Mac 的 IIQ 解码工具没有进入 iPad 归档。未在实体 iPad 安装。此项仅生成本地归档，未上传苹果。提交可用 `git log -1 --grep='^TF-036-IPAD '` 定位。
 
 LCC-TIFF-01 后续完整筛选回归共 16 项，12 项通过，4 项外部拼接夹具跳过。用 Mac 的实际校正窗口模型加载新内置 43XL，两张 Capture One TIFF 均自动估算位置并生成 100% 覆盖预览，分别保留 14204 × 10652 与 7102 × 5326 像素。
+
+## TF-036-MAC · macOS 分发归档与本地应用
+
+`swift build -c release` 成功。分发归档位于 `.build/testflight-036-1/Photons-Studio-Mac-0.3.6-1.xcarchive`，版本 0.3.6（1），com.leoaokma.photons。构建标记 `ab02420` 至功能源码 `b34aa6db` 仅差 iPad 归档记录。严格递归签名、分发证书、描述文件、主程序与四个 helper 的 dSYM UUID 核对通过。主程序 UUID 为 `9A04DC2B-0BD7-34AD-9693-920F862A97EA`。沙盒诊断成功运行全景 worker。9 份标定的 SHA-256 与源码和 iPad 产物逐个匹配，包内无测试 RAW。
+
+另已安装并启动开发用应用 `~/Applications/Photons Studio 0.3.6 (1) Local.app`，核对版本、开发标识符 com.nousresearch.photons、签名及 9 份内置配置。分发审查未包含在此步骤。该项提交可用 `git log -1 --grep='^TF-036-MAC '` 定位。[本机核查脚本和实测数据](../../local/testflight-036-1/profile-audit/)与[两端归档校验结果](../../local/testflight-036-1/)保存在发布工作目录。
+
+| 本次提交 | 独立改动 |
+|---|---|
+| `a03d31c4` | LCC-XBACK-01，跨后背确认 |
+| `8e2673ef` | LCC-IQ4-01，内置两份校验后的 IQ4 配置 |
+| `6a3e6105` | LCC-TIFF-01，单张 RGB TIFF 校正 |
+| `b34aa6db` | TF-036-VERSION，双平台版本与构建号 |
+| `ab02420f` | TF-036-IPAD，iPad 归档核验 |
+| `git log -1 --grep='^TF-036-MAC '` | TF-036-MAC，Mac 归档和本地安装核验 |
+
+Mac 单张沙盒导入修复（`8b2898c8`）、型号画幅预设（`1cdf19a8`）及旧配置尺寸迁移（`5c4a284b`）也在本版内。见[导入复现记录](macos-single-photo-import.md)和[后背尺寸核对记录](digital-back-sizes.md)。
