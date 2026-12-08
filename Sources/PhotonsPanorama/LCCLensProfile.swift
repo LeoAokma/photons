@@ -92,6 +92,8 @@ public struct LCCProfileCapture: Codable, Equatable, Identifiable {
 public struct LCCLensProfile: Codable, Equatable, Identifiable {
     public static let builtInID = UUID(uuidString:"43A1CC00-1115-4000-8000-000000000001")!
     public var schemaVersion = 1
+    // Missing in files written before model-specific sensor presets.
+    var sensorGeometryVersion: Int? = 1
     public var id: UUID
     public var name: String
     public var camera: String
@@ -143,7 +145,8 @@ public struct LCCProfileSummary: Codable, Equatable, Identifiable {
     public let camera: String
     public let aperture: Double?
     public let createdAt: Date
-    public let variants: [LCCVariantSummary]
+    public internal(set) var variants: [LCCVariantSummary]
+    var sensorGeometryVersion: Int?
     public var cameraBody:PanoramaCameraBody? = nil
     public var endStopCalibration: LCCEndStopCalibration? = nil
     public var resolvedEndStops: LCCEndStopCalibration? {
@@ -151,6 +154,7 @@ public struct LCCProfileSummary: Codable, Equatable, Identifiable {
     }
     public var calibrationBody:PanoramaCameraBody? {cameraBody ?? (id==LCCLensProfile.builtInID ? .alpa12Max:nil)}
     public init(_ profile: LCCLensProfile) {
+        sensorGeometryVersion = profile.sensorGeometryVersion
         id=profile.id; name=profile.name; camera=profile.camera; aperture=profile.aperture; createdAt=profile.createdAt
         cameraBody=profile.cameraBody; endStopCalibration=profile.endStopCalibration
         variants=profile.orientations.map { o in

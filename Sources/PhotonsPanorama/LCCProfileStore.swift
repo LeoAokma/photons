@@ -82,6 +82,7 @@ public enum LCCProfileCodec {
             throw PanoramaFailure(L10n.tr("8615cf543f0a"))
         }
         profile.resolveLegacyEndStops()
+        profile.resolveLegacySensorGeometry()
         return profile
     }
     public static func summary(at url:URL) throws -> LCCProfileSummary {
@@ -89,8 +90,9 @@ public enum LCCProfileCodec {
         guard let prefix=try handle.read(upToCount:48) else { throw PanoramaFailure(L10n.tr("4fb3133ed0ee")) }
         let l=try lengths(prefix)
         guard let header=try handle.read(upToCount:l.header),header.count==l.header else { throw PanoramaFailure(L10n.tr("05bc388feca5")) }
-        let summary=try JSONDecoder().decode(LCCProfileSummary.self,from:header)
+        var summary=try JSONDecoder().decode(LCCProfileSummary.self,from:header)
         guard !summary.name.isEmpty,!summary.variants.isEmpty,summary.captureCount<=256 else { throw PanoramaFailure(L10n.tr("93604323ed6f")) }
+        summary.resolveLegacySensorGeometry()
         return summary
     }
 }

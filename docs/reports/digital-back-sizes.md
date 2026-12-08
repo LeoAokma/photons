@@ -17,10 +17,22 @@ Mac 和 iPad 的单张 LCC、全景及标定创建使用同一张型号表。每
 
 飞思的镜头像圈汇总页把 IQ180、IQ280 和 60MP 后背一并列为 53.9 × 40.4 mm，各型号手册把 80MP 彩色 CCD 列为 53.7 × 40.4 mm。IQ3 100MP 的 2018 总表将短边写作 40 mm，2020 年逐型号表写作 40.1 mm。程序采用逐型号规格。型号表登记的是后背几何尺寸。各型号的 RAW 解码、黑白、多次曝光合成和 TIFF 校正能力需要各自的图像管线支持。型号缺失时仍可使用元数据或手动输入尺寸。
 
-涉及 PhotonsPanorama 的 DigitalBack、PanoramaModel、LCCSensorFormat 与 LCCLensProfile，以及 Mac/iPad 的创建、单张校正、全景选择器和中英文本。SENSOR-01 可从 `git log -1 --grep='^SENSOR-01 '` 定位，无前置依赖。SENSOR-02 依赖该表解析旧配置，回退时应先回退 SENSOR-02。
+涉及 PhotonsPanorama 的 DigitalBack、PanoramaModel、LCCSensorFormat 与 LCCLensProfile，以及 Mac/iPad 的创建、单张校正、全景选择器和中英文本。SENSOR-01 提交为 `1cdf19a8`，无前置依赖。SENSOR-02 依赖该表解析旧配置，回退时应先回退 SENSOR-02。
 
 ### SENSOR-01 验证
 
 - `PHOTONS_LANGUAGE=zh-Hans swift test -c release --filter 'LCCSensorFormatTests|PanoramaManualLCCTests|PanoramaPerspectiveTests'` 构建成功，16 项中 14 项通过，2 项因缺少指定的外部素材参数跳过。设置 `PHOTONS_HOLYOKE_DIR` 后单独运行 Holyoke 496–501，实际六张 3FR 的手动移轴回归通过。外部拼接 TIFF 那一项未提供。
 - `xcodebuild -project Apps/iPad/PhotonsIPad.xcodeproj -scheme 'Photons iPad Preview' -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/ipad -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO build` 通过。没有在 iPad 真机逐项点选。
 - 用 Release 模块经 PanoramaSource 打开 P0007775.IIQ、全／半尺寸 Bayer DNG 和全／半尺寸 Capture One TIFF，5 个文件均自动返回 IQ4 150MP、53.4 × 40.0 mm。其余型号以规格表、每个条目的元数据用例和横竖画幅计算验证，缺少逐机 RAW 样片。
+
+## SENSOR-02　兼容旧校正配置与全景记录
+
+依赖 SENSOR-01 的型号表。提交可用 `git show ':/^SENSOR-02 '` 定位。PhotonsPanorama 的 LCCProfileCodec 先校验原文件的哈希、头部及数据，再按已知型号换算旧配置中恰为 54 × 40 或 40 × 54 的标定。只读配置库目录和完整读取返回一致的尺寸。按两个轴分别换算原始通道、渲染 RGB 采样点坐标，保留实测值、误差、移轴量和标定 ID。依赖旧坐标的重叠区域缓存会在下次使用时重新计算。
+
+新建配置使用可选几何版本字段，用户明确输入的自定义尺寸可往返保存。旧版本未记录尺寸由预设还是手填而来；对已知型号，历史文件中恰好手填 54 × 40 的记录也会按该型号换算。查看或校正时只转换内存数据，保存或导出时才写入换算结果。旧全景记录则带有来源，仅换算标记为旧版画幅预设的帧，保留手动尺寸与既有照片。回退本提交会恢复旧配置的原始读法；已导出的新版配置仍包含普通毫米坐标。
+
+### SENSOR-02 验证
+
+- `swift test -c release --filter 'LCCLegacySensorGeometryTests|LCCProfileTests|LCCCrossBodyTests|LCCSensorFormatTests'` 提供 IQ4 样片目录和 IIQ helper 后运行 26 项，23 项通过，3 项按外部条件跳过。另取 `14401cd2^` 归档的旧版配置补跑升级用例，通过。首次补跑误用了当前内置资源，其中 120AA 光圈与历史用例前提不符。其余两项是按需重新生成内置标定及外部拼接 TIFF。
+- 新的 4 项回归全部通过，涵盖横竖标定、RGB 和原始通道网格、目录与完整加载、重复读写、自定义尺寸、已有全景的物理范围及真实 IQ4 文件。工作树通过 `git diff --check`，iPad 模拟器 Debug 构建通过。
+- 用户的 43XL 配置包含 44 张白板。在本机 Release 校正引擎中，原始 IIQ 及全／半尺寸 Bayer DNG 均自动匹配，通过校正预览，覆盖率均为 100%。全／半尺寸 Capture One TIFF 均能匹配尺寸；全尺寸 RGB TIFF 接下来触发既有的原始通道 LCC 格式限制。本次没有用户独立场景原片，未测实景画质。

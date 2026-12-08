@@ -170,8 +170,10 @@ public struct PanoramaManifest: Codable {
         guard
               let value=CGImageMetadataCopyStringValueWithPath(metadata,nil,"photonsPano:Manifest" as CFString) as String? else {return nil}
         guard let data=PanoramaMetadataPacket.data(value) else {throw PanoramaFailure(L10n.tr("fa397c8d29a6"))}
-        let result=try JSONDecoder().decode(Self.self,from:data)
-        try result.validate();return result
+        var result=try JSONDecoder().decode(Self.self,from:data)
+        try result.validate()
+        result.resolveLegacySensorGeometry()
+        return result
     }
     public func validate() throws {
         guard initialCrop.map({ $0.width >= 0.001 && $0.height >= 0.001 && $0.left >= 0 && $0.top >= 0 && $0.right <= 1 && $0.bottom <= 1 }) ?? true else { throw PanoramaFailure(L10n.tr("43898da0de51")) }
