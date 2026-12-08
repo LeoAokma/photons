@@ -227,7 +227,10 @@ private struct LCCProfileCreatorView: View {
                 HStack { Text(L10n.tr("dc4ffb23c9a3"));TextField("mm",value:$model.sensorLong,format:.number);Text(L10n.tr("d36b0efe1ed8"));TextField("mm",value:$model.sensorShort,format:.number) }
                 HStack {
                     Button("44 × 33") {model.sensorLong=43.8;model.sensorShort=32.9}
-                    Button("54 × 40") {model.sensorLong=54;model.sensorShort=40}
+                    DigitalBackMenu { back in
+                        model.sensorLong = back.width
+                        model.sensorShort = back.height
+                    }
                     Button("36 × 24") {model.sensorLong=36;model.sensorShort=24}
                 }.controlSize(.small)
                 Text(L10n.tr("d4fe7326c0a1")).font(.caption).foregroundStyle(.secondary)

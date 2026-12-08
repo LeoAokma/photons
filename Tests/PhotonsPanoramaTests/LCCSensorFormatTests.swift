@@ -1,5 +1,6 @@
 import XCTest
 import CoreImage
+import ImageIO
 import PhotonsPanorama
 
 final class LCCSensorFormatTests: XCTestCase {
@@ -44,11 +45,40 @@ final class LCCSensorFormatTests: XCTestCase {
         let recorded = SensorSize(width: 33, height: 44, source: "EXIF")
         XCTAssertEqual(format.sensor(recorded: recorded, pixels: portrait)?.width, 33)
         XCTAssertNil(format.sensor(recorded: nil, pixels: landscape))
-        for (choice, width, height) in [(LCCSensorFormat.Choice.medium44, 43.8, 32.9), (.medium54, 54, 40), (.fullFrame, 36, 24)] {
+        for (choice, width, height) in [(LCCSensorFormat.Choice.medium44, 43.8, 32.9), (.iq4_150, 53.4, 40), (.fullFrame, 36, 24)] {
             format.choice = choice
             XCTAssertEqual(format.sensor(recorded: recorded, pixels: landscape)?.width, width)
             XCTAssertEqual(format.sensor(recorded: nil, pixels: portrait)?.width, height)
         }
+    }
+
+    func testBackPresetsIdentifyByModelAndKeepOrientation() throws {
+        var format = LCCSensorFormat()
+        let manual = Set(LCCSensorFormat.Choice.allCases).subtracting([.automatic, .medium44, .fullFrame, .custom])
+        XCTAssertEqual(Set(DigitalBack.all.map(\.id)), manual)
+        XCTAssertEqual(DigitalBack.all.count, manual.count)
+        for back in DigitalBack.all {
+            format.choice = back.id
+            XCTAssertTrue(back.title.contains(back.model + " 5440"))
+            let properties: [String: Any] = [kCGImagePropertyTIFFDictionary as String: [
+                kCGImagePropertyTIFFModel as String: back.brand.rawValue + " " + back.model]]
+            let metadata = try XCTUnwrap(SensorSize.identify(properties: properties))
+            XCTAssertEqual(metadata.width, back.width)
+            XCTAssertEqual(metadata.height, back.height)
+            XCTAssertEqual(format.sensor(recorded: nil, pixels: portrait)?.width, back.height)
+            XCTAssertEqual(format.sensor(recorded: nil, pixels: landscape), metadata)
+        }
+        let dng: [String: Any] = [kCGImagePropertyDNGDictionary as String: [
+            kCGImagePropertyDNGUniqueCameraModel as String: "Phase One IQ4 150MP"]]
+        XCTAssertEqual(SensorSize.identify(properties: dng)?.width, 53.4)
+        XCTAssertEqual(DigitalBack.identify("Phase One IQ1 80MP")?.width, 53.7)
+        XCTAssertEqual(DigitalBack.identify("IQ260")?.height, 40.4)
+        XCTAssertEqual(DigitalBack.identify("IQ2 60MP Achromatic")?.height, 40.3)
+        XCTAssertEqual(DigitalBack.identify("Leaf Credo 80 WS")?.id, .credo80WS)
+        XCTAssertEqual(DigitalBack.identify("H5D-60/Electronic Shutter")?.height, 40.2)
+        XCTAssertNil(DigitalBack.identify("IQ4"))
+        XCTAssertNil(DigitalBack.identify("H6D-50c"))
+        XCTAssertNil(DigitalBack.identify("IQ1800"))
     }
 
     func testCustomGeometryAndInvalidInput() {

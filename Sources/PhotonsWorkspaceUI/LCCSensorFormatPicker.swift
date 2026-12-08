@@ -2,6 +2,44 @@ import SwiftUI
 import PhotonsLocalization
 import PhotonsPanorama
 
+public struct SensorFormatOptions: View {
+    public init() {}
+    public var body: some View {
+        Text(L10n.tr("97f973377efe")).tag(LCCSensorFormat.Choice.automatic)
+        Text(verbatim: "44 × 33 · 43.8 × 32.9 mm").tag(LCCSensorFormat.Choice.medium44)
+        ForEach(DigitalBack.Brand.allCases, id: \.self) { brand in
+            Section(brand.rawValue) {
+                ForEach(DigitalBack.all.filter { $0.brand == brand }) { back in
+                    Text(verbatim: back.title).tag(back.id)
+                }
+            }
+        }
+        Text(verbatim: "135 · 36 × 24 mm").tag(LCCSensorFormat.Choice.fullFrame)
+        Text(L10n.tr("8a2e28474a49")).tag(LCCSensorFormat.Choice.custom)
+    }
+}
+
+/// Populate editable millimetre fields from the same model table as automatic detection.
+public struct DigitalBackMenu: View {
+    private let select: (DigitalBack) -> Void
+
+    public init(select: @escaping (DigitalBack) -> Void) {
+        self.select = select
+    }
+
+    public var body: some View {
+        Menu(L10n.tr("sensor.back.menu")) {
+            ForEach(DigitalBack.Brand.allCases, id: \.self) { brand in
+                Menu(brand.rawValue) {
+                    ForEach(DigitalBack.all.filter { $0.brand == brand }) { back in
+                        Button(back.title) { select(back) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 public struct LCCSensorFormatPicker: View {
     @Binding var format: LCCSensorFormat
     let recorded: SensorSize?
@@ -10,11 +48,7 @@ public struct LCCSensorFormatPicker: View {
     }
     public var body: some View {
         Picker(L10n.tr("a4f7cbe44e92"),selection:$format.choice) {
-            Text(L10n.tr("97f973377efe")).tag(LCCSensorFormat.Choice.automatic)
-            Text(verbatim:"44 × 33 · 43.8 × 32.9 mm").tag(LCCSensorFormat.Choice.medium44)
-            Text(verbatim:"54 × 40 mm").tag(LCCSensorFormat.Choice.medium54)
-            Text(verbatim:"135 · 36 × 24 mm").tag(LCCSensorFormat.Choice.fullFrame)
-            Text(L10n.tr("8a2e28474a49")).tag(LCCSensorFormat.Choice.custom)
+            SensorFormatOptions()
         }.accessibilityIdentifier("lcc.sensor.format")
         if format.choice == .custom {
             HStack {
@@ -26,7 +60,10 @@ public struct LCCSensorFormatPicker: View {
                 Text("mm")
             }.textFieldStyle(.roundedBorder)
         } else if format.choice == .automatic, let recorded {
-            Text(String(format:"%.2f × %.2f mm",recorded.width,recorded.height)).font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading) {
+                Text(verbatim: recorded.source)
+                Text(String(format:"%.2f × %.2f mm",recorded.width,recorded.height))
+            }.font(.caption).foregroundStyle(.secondary)
         }
         if !format.valid { Text(L10n.tr("0edf8c27def3")).font(.caption).foregroundStyle(.orange) }
     }

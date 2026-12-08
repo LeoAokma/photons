@@ -1460,11 +1460,13 @@
       "Sources/PhotonsUI/PanoramaWindowController.swift"
     ]
   },
-  "288f3856c6ea": {
-    "zh": "手动：54 × 40（按实际后背尺寸）",
-    "files": [
-      "Sources/PhotonsUI/PanoramaWindowController.swift"
-    ]
+  "sensor.back.title": {
+    "zh": "{0} 5440（{1}）",
+    "files": ["Sources/PhotonsPanorama/DigitalBack.swift"]
+  },
+  "sensor.back.menu": {
+    "zh": "后背型号",
+    "files": ["Sources/PhotonsWorkspaceUI/LCCSensorFormatPicker.swift"]
   },
   "749c9afbfd71": {
     "zh": "手动：135 全画幅",

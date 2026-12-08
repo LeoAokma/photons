@@ -43,7 +43,7 @@ final class PanoramaWindowModel: ObservableObject {
     var onExported: (URL,@escaping(String?)->Void)->Void = {_,done in done(nil)}
     @Published var cameraBody:PanoramaCameraBody = .alpa12Max
     @Published var bodyOrientation:PanoramaBodyOrientation = .degrees0
-    @Published var sensorChoice = 0
+    @Published var sensorChoice = LCCSensorFormat.Choice.automatic
     @Published var sensorWidth = 43.8
     @Published var sensorHeight = 32.9
     @Published var positionReference:PanoramaPositionReference?
@@ -330,16 +330,16 @@ final class PanoramaWindowModel: ObservableObject {
         lccWindow = controller; controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil)
     }
     var sensor: SensorSize? {
-        var value:SensorSize?
-        switch sensorChoice {
-        case 0: value=plan?.sources.first?.sensor
-        case 1: value=SensorSize(width:43.8,height:32.9,source:L10n.tr("fe1ba1e1b306"))
-        case 2: value=SensorSize(width:54,height:40,source:L10n.tr("288f3856c6ea"))
-        case 3: value=SensorSize(width:36,height:24,source:L10n.tr("749c9afbfd71"))
-        default: value=sensorWidth>0 && sensorHeight>0 && sensorWidth<100 && sensorHeight<100 ? SensorSize(width:sensorWidth,height:sensorHeight,source:L10n.tr("4eafa9e925b3")):nil
-        }
-        if let source=plan?.sources.first,let s=value,(source.size.height>source.size.width) != (s.height>s.width) {
-            value=SensorSize(width:s.height,height:s.width,source:s.source)
+        let source = plan?.sources.first
+        var format = LCCSensorFormat()
+        format.choice = sensorChoice
+        format.width = sensorWidth
+        format.height = sensorHeight
+        let pixels = source?.size ?? (sensorChoice == .custom ? CGSize(width: sensorWidth, height: sensorHeight) : CGSize(width: 2, height: 1))
+        var value = format.sensor(recorded: source?.sensor, pixels: pixels)
+        if sensorChoice == .automatic, let source, let s = value,
+           (source.size.height > source.size.width) != (s.height > s.width) {
+            value = SensorSize(width: s.height, height: s.width, source: s.source)
         }
         return value
     }
@@ -651,10 +651,9 @@ private struct PanoramaWorkspace: View {
                 }
             }
             Picker(L10n.tr("a4f7cbe44e92"),selection:$model.sensorChoice) {
-                Text(L10n.tr("97f973377efe")).tag(0); Text("44 × 33 · 43.8 × 32.9 mm").tag(1)
-                Text("54 × 40 mm").tag(2); Text("135 · 36 × 24 mm").tag(3); Text(L10n.tr("8a2e28474a49")).tag(4)
+                SensorFormatOptions()
             }
-            if model.sensorChoice == 4 {
+            if model.sensorChoice == .custom {
                 HStack { TextField(L10n.tr("345ff469e07d"),value:$model.sensorWidth,format:.number); Text("×"); TextField(L10n.tr("b8da5e89518e"),value:$model.sensorHeight,format:.number) }.textFieldStyle(.roundedBorder)
             }
             if let sensor = model.sensor {

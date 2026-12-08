@@ -2,7 +2,16 @@ import Foundation
 import PhotonsLocalization
 
 public struct LCCSensorFormat: Equatable, Sendable {
-    public enum Choice: Int, CaseIterable, Sendable { case automatic, medium44, medium54, fullFrame, custom }
+    public enum Choice: Int, CaseIterable, Sendable {
+        case automatic, medium44, iq4_150, fullFrame, custom
+        case iq4_150Achromatic, iq4_100Tri, iq3_100, iq3_100Achromatic, iq3_100Tri, iq3_80, iq3_60
+        case iq280, iq260, iq260Achromatic, iq1_100, iq180, iq160, p65Plus
+        case credo80, credo80WS, credo60, credo60WS, aptus12, aptus12R, dm80
+        case h6d100, h6d400, h5d60, h4d60, afi12
+
+        @available(*, deprecated, renamed: "iq4_150")
+        public static var medium54: Self { .iq4_150 }
+    }
     public var choice: Choice = .automatic
     public var nativePanorama = false
     public var sensorLongEdgePixels: Int?
@@ -18,10 +27,12 @@ public struct LCCSensorFormat: Equatable, Sendable {
         let w: Double, h: Double, name: String
         switch choice {
         case .medium44: (w,h,name) = (43.8,32.9,L10n.tr("fe1ba1e1b306"))
-        case .medium54: (w,h,name) = (54,40,L10n.tr("288f3856c6ea"))
         case .fullFrame: (w,h,name) = (36,24,L10n.tr("749c9afbfd71"))
         case .custom: (w,h,name) = (width,height,L10n.tr("4eafa9e925b3"))
         case .automatic: return recorded
+        default:
+            guard let back = DigitalBack.all.first(where: { $0.id == choice }) else { return nil }
+            (w, h, name) = (back.width, back.height, back.title)
         }
         let swap = (pixels.height > pixels.width) != (h > w)
         return SensorSize(width:swap ? h : w,height:swap ? w : h,source:name)

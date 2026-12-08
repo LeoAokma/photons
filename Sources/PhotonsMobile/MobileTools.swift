@@ -366,6 +366,10 @@ struct MobileProfilesSheet: View {
                     }.disabled(model.selected.isEmpty).accessibilityIdentifier("profile-create-start")
                 } else {
                     TextField(L10n.tr("ipad.d3663280e101"), text: $name)
+                    DigitalBackMenu { back in
+                        sensorWidth = back.width
+                        sensorHeight = back.height
+                    }
                     LabeledContent(L10n.tr("ipad.4196e68453f4")) { TextField(L10n.tr("ipad.3019947b6daf"), value: $sensorWidth, format: .number) }
                     LabeledContent(L10n.tr("ipad.6e9c2ba66c65")) { TextField(L10n.tr("ipad.bfe2eca40179"), value: $sensorHeight, format: .number) }
                     ForEach(frames.indices, id: \.self) { i in

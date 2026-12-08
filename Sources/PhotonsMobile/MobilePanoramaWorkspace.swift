@@ -335,6 +335,11 @@ struct MobilePanoramaWorkspace: View {
                         if !enabled, let known = sources.first?.sensor { sensorWidth = known.width; sensorHeight = known.height }
                     }
                     if manualSensor {
+                        DigitalBackMenu { back in
+                            let portrait = sources.first.map { $0.size.height > $0.size.width } ?? false
+                            sensorWidth = portrait ? back.height : back.width
+                            sensorHeight = portrait ? back.width : back.height
+                        }
                         LabeledContent(L10n.tr("ipad.66194cc31a4f")) { TextField(L10n.tr("ipad.3019947b6daf"), value: $sensorWidth, format: .number) }
                         LabeledContent(L10n.tr("ipad.c52c57e0197a")) { TextField(L10n.tr("ipad.bfe2eca40179"), value: $sensorHeight, format: .number) }
                     } else { Text(String(format: L10n.tr("ipad.6f62f1f9443a"), sensorWidth, sensorHeight)).font(.caption) }

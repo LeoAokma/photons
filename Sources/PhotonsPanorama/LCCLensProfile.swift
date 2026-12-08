@@ -181,7 +181,8 @@ public struct LCCProfileSummary: Codable, Equatable, Identifiable {
         return nil
     }
     static func cameraKey(_ s:String) -> String {
-        s.components(separatedBy:"/")[0].trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
+        if let back = DigitalBack.identify(s) { return back.model.uppercased() }
+        return s.components(separatedBy:"/")[0].trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
     }
 }
 public struct LCCProfilePlacement {

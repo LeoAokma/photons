@@ -57,7 +57,7 @@ final class PanoramaManualLCCTests: XCTestCase {
             options: PanoramaOptions(), previewScale: 1, previewImages: images, preview: nil)
         let model = PanoramaWindowModel(urls: sources.map(\.url), profileStore: store)
         model.choosingMode = false
-        model.sensorChoice = 4
+        model.sensorChoice = .custom
         model.sensorWidth = 36
         model.sensorHeight = 24
         model.selectedLensProfileID = profile.id.uuidString

@@ -33,10 +33,23 @@ public struct SensorSize: Codable, Equatable, Sendable {
     public init(width: Double, height: Double, source: String) {
         self.width = width; self.height = height; self.source = source
     }
+    static func cameraModel(properties: [String: Any]) -> String? {
+        let tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
+        let model = tiff?[kCGImagePropertyTIFFModel as String] as? String
+        let dng = properties[kCGImagePropertyDNGDictionary as String] as? [String: Any]
+        let unique = dng?[kCGImagePropertyDNGUniqueCameraModel as String] as? String
+        if let unique, DigitalBack.identify(model ?? "") == nil, DigitalBack.identify(unique) != nil {
+            return unique
+        }
+        return model ?? unique
+    }
+
     public static func identify(properties: [String: Any]) -> SensorSize? {
-        let tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
         let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
-        let model = (tiff[kCGImagePropertyTIFFModel as String] as? String ?? "").uppercased()
+        let model = (cameraModel(properties: properties) ?? "").uppercased()
+        if let back = DigitalBack.identify(model) {
+            return SensorSize(width: back.width, height: back.height, source: back.title)
+        }
         // Hasselblad's CFV 100C data sheet: 43.8 × 32.9 mm. The actual 3FR model string also
         // contains '/Electronic Shutter'; match the back, not the attached camera or lens.
         if model.contains("CFV 100C") || model.contains("X2D 100C") {
@@ -88,9 +101,12 @@ public struct PanoramaSource: Codable {
         isRAW=CGImageSourceGetType(src).flatMap {UTType($0 as String)}?.conforms(to:.rawImage) == true
         orientation = (props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue ?? 1
         let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
-        camera = tiff[kCGImagePropertyTIFFModel as String] as? String ?? L10n.tr("1e3818fd0c54")
+        camera = SensorSize.cameraModel(properties: props) ?? L10n.tr("1e3818fd0c54")
         let model = camera.uppercased()
         if model.contains("CFV 100C") || model.contains("X2D 100C") { nativeSensorLongEdge = 11664 }
+        if let back = DigitalBack.identify(camera), [.iq4_150, .iq4_150Achromatic].contains(back.id) {
+            nativeSensorLongEdge = 14204
+        }
         let software=(tiff[kCGImagePropertyTIFFSoftware as String] as? String ?? "").lowercased()
         let stem=url.deletingPathExtension().lastPathComponent.lowercased()
         let exif=props[kCGImagePropertyExifDictionary as String] as? [String:Any]
@@ -102,10 +118,6 @@ public struct PanoramaSource: Codable {
         var iiqSize: CGSize?
         #if os(macOS)
         if IIQBayer.accepts(url) {
-            if model == "IQ4 150MP" {
-                nativeSensorLongEdge = 14204
-                identified = SensorSize(width: 53.4, height: 40, source: camera)
-            }
             if let w = exif?[kCGImagePropertyExifPixelXDimension as String] as? NSNumber,
                let h = exif?[kCGImagePropertyExifPixelYDimension as String] as? NSNumber,
                w.doubleValue > 0, h.doubleValue > 0 {

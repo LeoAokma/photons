@@ -82,7 +82,7 @@ final class PanoramaPerspectiveTests:XCTestCase {
         let pair = try fixtures(directory, textured: false)
         let urls = pair + pair
         let model = PanoramaWindowModel(urls: urls)
-        model.sensorChoice = 1
+        model.sensorChoice = .medium44
         let plan = try PanoramaEngine().alignmentDraft(urls: urls, knownPositions: [:], sensorOverride: model.sensor,
                                                       message: "unmatched")
         model.plan = plan
@@ -154,7 +154,7 @@ final class PanoramaPerspectiveTests:XCTestCase {
         let model=PanoramaWindowModel(urls:try fixtures(folder))
         model.shiftHints = [0: .init(x: .millimeters(0), y: .millimeters(0)), 1: .init(x: .millimeters(150), y: .millimeters(150))]
         model.positionReference = .init(sourceIndex:0,positionMM:CGPoint(x:4,y:5))
-        model.sensorChoice=4;model.sensorWidth=54;model.sensorHeight=40
+        model.sensorChoice = .custom;model.sensorWidth=54;model.sensorHeight=40
         model.prepare(mode:.perspective)
         XCTAssertFalse(model.canStitch)
         try await waitUntilIdle(model)
