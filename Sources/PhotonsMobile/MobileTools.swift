@@ -33,6 +33,7 @@ struct MobileLCCSheet: View {
     @State private var sensorFormat = LCCSensorFormat()
     @State private var flat: URL?
     @State private var flatPicker = false
+    @StateObject private var backReview = LCCBackReview()
     @State private var profileID: UUID?
     @State private var libraryReading: PanoramaShiftPosition?
     @State private var manual = false
@@ -194,22 +195,7 @@ struct MobileLCCSheet: View {
                 if let failure { Text(failure).foregroundStyle(.orange) }
                 if operation != nil { ProgressView(L10n.tr("lcc.preview.calculate")) }
                 Button(L10n.tr(panorama == nil && !traditional ? "lcc.preview.calculate" : "ipad.01e027a09783")) {
-                    if panorama == nil && !traditional { calculatePreview(); return }
-                    if let plan = panorama, let profileID {
-                        var offset: CGPoint?
-                        if manual {
-                            if reference >= 0, let sensor = plan.sources[reference].sensor {
-                                let profile = model.profiles.first { $0.id == profileID }
-                                let physical = profile?.resolvedEndStops?.position(forReading: position, body: bodyType, orientation: orientation) ?? position
-                                offset = PanoramaPositionReference(sourceIndex: reference, positionMM: physical).profileOffset(in: plan, sensor: sensor)
-                            } else { offset = CGPoint(x: -position.x, y: -position.y) }
-                        }
-                        model.correctPanorama(profileID: profileID, offset: offset, body: bodyType, orientation: orientation, cropToCoverage: cropToLCC)
-                    } else {
-                        model.correct(flat: traditional ? flat : nil, profileID: profileID,
-                            position: manual ? position : nil, refine:false, sensorFormat:sensorFormat, body: bodyType, orientation: orientation)
-                    }
-                    dismiss()
+                    submitCorrection()
                 }.disabled(operation != nil || missingGeometry || !sensorFormat.valid || (traditional ? flat == nil : profileID == nil)).accessibilityIdentifier("solve-lcc").tourTarget("lcc.solve").id("lcc.solve")
             } footer: {
                 Text(L10n.tr("ipad.a304e0f5b8e8"))
@@ -253,7 +239,9 @@ struct MobileLCCSheet: View {
                     try Task.checkCancellation(); original=frame; geometry=placement
                 } catch is CancellationError {} catch { if !Task.isCancelled {failure=error.localizedDescription} }
             }
+            .lccBackReview(backReview)
             .onChange(of:input) { previous, next in
+                if previous.photo != next.photo || previous.profile != next.profile { backReview.reset() }
                 pendingPreview?.cancel()
                 operation?.cancel(); operation=nil; reviewedInput=nil; failure=nil
                 if previous.photo != next.photo || previous.format != next.format { original=nil; geometry=nil }
@@ -281,6 +269,29 @@ struct MobileLCCSheet: View {
                 do { flat = try result.get() } catch { model.error = error.localizedDescription }
             }
     }
+    private func submitCorrection() {
+        if panorama == nil && !traditional { calculatePreview(); return }
+        if let plan = panorama, let profileID {
+            let confirmation = model.profiles.first(where: { $0.id == profileID }).flatMap {
+                LCCBackConfirmation(profile: $0, cameras: plan.sources.map(\.camera), sources: plan.sources.map(\.url))
+            }
+            if backReview.requiresDecision(confirmation, resume: { submitCorrection() }) { return }
+            var offset: CGPoint?
+            if manual {
+                if reference >= 0, let sensor = plan.sources[reference].sensor {
+                    let profile = model.profiles.first { $0.id == profileID }
+                    let physical = profile?.resolvedEndStops?.position(forReading: position, body: bodyType, orientation: orientation) ?? position
+                    offset = PanoramaPositionReference(sourceIndex: reference, positionMM: physical).profileOffset(in: plan, sensor: sensor)
+                } else { offset = CGPoint(x: -position.x, y: -position.y) }
+            }
+            model.correctPanorama(profileID: profileID, offset: offset, body: bodyType, orientation: orientation, cropToCoverage: cropToLCC, confirmation: confirmation)
+        } else {
+            model.correct(flat: traditional ? flat : nil, profileID: profileID,
+                position: manual ? position : nil, refine:false, sensorFormat:sensorFormat, body: bodyType, orientation: orientation)
+        }
+        dismiss()
+    }
+
     private func calculatePreview() {
         guard let photo=model.active, let profileID else { return }
         operation?.cancel()
@@ -293,9 +304,17 @@ struct MobileLCCSheet: View {
                     try token.check()
                     original=frame;geometry=placement
                 }
+                try token.check()
+                let confirmation = model.profiles.first(where: { $0.id == profileID }).flatMap {
+                    LCCBackConfirmation(profile: $0, cameras: geometry?.frames.map(\.camera) ?? [], sources: [photo.url])
+                }
+                if backReview.requiresDecision(confirmation, resume: { calculatePreview() }) {
+                    operation = nil
+                    return
+                }
                 let result=try await model.engine.correct(photo, flat:nil, profileID:profileID,
                     position:settings.position, refine:settings.refine, sensorFormat:settings.format, physicalPosition:libraryReading == nil,reading:manual ? nil:libraryReading,
-                    body:settings.body, orientation:settings.orientation, cancellation:token, progress:{ _,_ in })
+                    body:settings.body, orientation:settings.orientation, confirmation:confirmation, cancellation:token, progress:{ _,_ in })
                 try LCCCorrectionEngine.validatePreview(result.0)
                 let frame=try await model.engine.frame(result.0, hdr:hdr)
                 try token.check()

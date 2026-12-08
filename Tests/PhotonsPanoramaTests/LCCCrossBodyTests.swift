@@ -35,6 +35,30 @@ final class LCCCrossBodyTests: XCTestCase {
         }
     }
 
+    func testCrossBackPermissionIsScopedAndPreservesMeasuredMillimetres() throws {
+        var calibration = profile(shifts: [0])
+        calibration.camera = "CFV 100C/Electronic Shutter"
+        let summary = LCCProfileSummary(calibration)
+        let source = URL(fileURLWithPath: "/test/iq4.dng")
+        let target = SensorSize(width: 53.4, height: 40, source: "IQ4")
+        XCTAssertNil(LCCBackConfirmation(profile: summary, cameras: ["Hasselblad CFV 100C"], sources: [source]))
+        let decision = try XCTUnwrap(LCCBackConfirmation(profile: summary, cameras: ["IQ4 150MP"], sources: [source]))
+        XCTAssertNil(summary.match(camera: "IQ4 150MP", exifOrientation: 1, sensor: target))
+        XCTAssertNotNil(summary.match(camera: "IQ4 150MP", exifOrientation: 1, sensor: target, confirmation: decision))
+        XCTAssertNil(summary.match(camera: "IQ180", exifOrientation: 1, sensor: target, confirmation: decision))
+        XCTAssertNil(summary.match(camera: "IQ4 150MP", exifOrientation: 6, sensor: target, confirmation: decision))
+        XCTAssertNil(summary.match(camera: "IQ4 150MP", exifOrientation: 1, sensor: nil, confirmation: decision))
+        let borrowed = calibration.withBackConfirmation(decision)
+        XCTAssertEqual(try LCCProfileCodec.decode(LCCProfileCodec.encode(borrowed)), calibration)
+        let field = try LCCCorrectionField(profile: borrowed, orientation: .landscape)
+        XCTAssertFalse(field.allowsCoverageFit)
+        XCTAssertFalse(field.region.covers(CGRect(x: -26.7, y: -20, width: 53.4, height: 40)))
+        XCTAssertNotNil(field.gain(at: .zero))
+        XCTAssertNil(field.gain(at: CGPoint(x: 26, y: 19)))
+        calibration.id = UUID()
+        XCTAssertNil(LCCProfileSummary(calibration).match(camera: "IQ4 150MP", exifOrientation: 1, sensor: target, confirmation: decision))
+    }
+
     func testMultipleCalibrationsAndImportCopiesPreserveExistingReferencesAndMeasurements() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

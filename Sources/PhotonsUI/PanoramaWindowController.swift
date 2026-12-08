@@ -31,6 +31,7 @@ public final class PanoramaWindowController: NSWindowController, NSWindowDelegat
 final class PanoramaWindowModel: ObservableObject {
     let urls: [URL]
     private let sourceAccess: [FileAccess]
+    let backReview = LCCBackReview()
     weak var window: NSWindow?
     @Published var choosingMode = true
     @Published private(set) var registrationMode:PanoramaRegistrationMode = .shift
@@ -57,7 +58,7 @@ final class PanoramaWindowModel: ObservableObject {
     @Published var editingPosition:Int?
     @Published var lccCount = 0
     @Published var lensProfiles: [LCCProfileSummary] = []
-    @Published var selectedLensProfileID = UserDefaults.standard.string(forKey:"Photons.panorama.lensProfileID") ?? LCCLensProfile.builtInID.uuidString
+    @Published var selectedLensProfileID = UserDefaults.standard.string(forKey:"Photons.panorama.lensProfileID") ?? LCCLensProfile.builtInID.uuidString { didSet { if selectedLensProfileID != oldValue { backReview.reset() } } }
     @Published var profileStatus = L10n.tr("b3ef060e30d6")
     @Published var lccEnabled=false
     @Published var cropUncovered = false
@@ -69,6 +70,7 @@ final class PanoramaWindowModel: ObservableObject {
     @Published var lccTemperature=5500.0
     @Published var lccTint=0.0
     @Published var protectHighlights=true
+    private var restoredProfileID: String?
     private var lccSession:LCCEditingSession?
     private(set) var alignmentWindow:LCCAlignmentWindowController?
     private var lccWindow: LCCWindowController?
@@ -192,6 +194,16 @@ final class PanoramaWindowModel: ObservableObject {
             if current.lccState == nil { lccEnabled = false }
             return
         }
+        let summary = lensProfiles.first { $0.id == id } ?? (try? LCCProfileCodec.summary(at: profileStore.url(for: id)))
+        let confirmation = summary.flatMap { LCCBackConfirmation(profile: $0, cameras: current.sources.map(\.camera), sources: current.sources.map(\.url)) }
+        if backReview.requiresDecision(confirmation, resume: { [weak self] in self?.updateLCC(action) }, cancel: { [weak self] in
+            guard let self else { return }
+            self.lccEnabled = current.lccState != nil
+            if let applied = current.lccState?.profileID.uuidString, self.selectedLensProfileID != applied {
+                self.restoredProfileID = applied
+                self.selectedLensProfileID = applied
+            }
+        }) { return }
         let pinned = measuredReference?.profileOffset(in: current, sensor: sensor)
         let offset = hasManualLCCPosition ? lccOffset : (pinned ?? lccOffset)
         let shouldLocate = action == .reviewEstimate || (action == .locateAndApply && !hasManualLCCPosition && pinned == nil)
@@ -215,9 +227,9 @@ final class PanoramaWindowModel: ObservableObject {
             }
             do {
                 let session: LCCEditingSession
-                if let cached, cached.profile.id == id, cached.sensor == sensor { session = cached }
+                if let cached, cached.profile.id == id, cached.sensor == sensor, cached.profile.backConfirmation == confirmation { session = cached }
                 else {
-                    session = try LCCEditingSession(plan: current, profile: store.load(id), sensor: sensor,
+                    session = try LCCEditingSession(plan: current, profile: store.load(id).withBackConfirmation(confirmation), sensor: sensor,
                                                     engine: engine, token: token, progress: progress)
                 }
                 var prepared = current
@@ -300,6 +312,12 @@ final class PanoramaWindowModel: ObservableObject {
         if let window, let sheet = controller.window { window.beginSheet(sheet) }
         else { controller.showWindow(nil) }
     }
+    func lensSelectionChanged() {
+        selectLensProfile()
+        updateHintStatus()
+        if restoredProfileID != selectedLensProfileID { changeLCC(automaticallyLocate: true) }
+        restoredProfileID = nil
+    }
     func refreshLCC() {
         lccCount = LCCPairingStore().records().filter { urls.contains($0.scene) }.count
         LCCProfileLibraryModel.shared.refresh()
@@ -315,7 +333,7 @@ final class PanoramaWindowModel: ObservableObject {
             if let s=resolvedSensor, (source.size.height>source.size.width) != (s.height>s.width) {
                 resolvedSensor=SensorSize(width:s.height,height:s.width,source:s.source)
             }
-            guard let variant=profile.match(camera:source.camera,exifOrientation:source.orientation,sensor:resolvedSensor,cameraBody:cameraBody,bodyOrientation:bodyOrientation) else {return nil}
+            guard let variant=profile.match(camera:source.camera,exifOrientation:source.orientation,sensor:resolvedSensor,cameraBody:cameraBody,bodyOrientation:bodyOrientation,confirmation:backReview.approved) else {return nil}
             return LCCProfileBinding(profile:profile,variant:variant)
         }
         self.plan=plan
@@ -465,6 +483,7 @@ private struct PanoramaWorkspace: View {
         .onReceive(profileLibrary.$error) { error in
             model.profileStatus=error ?? L10n.tr("5af8232321e0")
         }
+        .lccBackReview(model.backReview)
         .alert(L10n.tr("8b92765d86d0"),isPresented:Binding(get:{ model.error != nil },set:{ if !$0 { model.error = nil } })) {
             Button(L10n.tr("f867f3417859"),role:.cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -683,7 +702,7 @@ private struct PanoramaWorkspace: View {
             Picker(L10n.tr("185ffacaf4ad"),selection:$model.selectedLensProfileID) {
                 Text(L10n.tr("d03dcdd057a2")).tag("")
                 ForEach(model.lensProfiles) { Text($0.name).tag($0.id.uuidString) }
-            }.onChange(of:model.selectedLensProfileID) { _,_ in model.selectLensProfile(); model.updateHintStatus(); model.changeLCC(automaticallyLocate:true) }
+            }.onChange(of:model.selectedLensProfileID) { _,_ in model.lensSelectionChanged() }
             Text(model.profileStatus).font(.caption).foregroundStyle(.secondary)
             if let plan=model.plan, !model.selectedLensProfileID.isEmpty {
                 ForEach(plan.sources.indices,id:\.self) { i in

@@ -123,6 +123,7 @@ struct LCCSampler {
 public final class LCCCorrectionField {
     let endStopCalibration: LCCEndStopCalibration?
     public let orientation:LCCCaptureOrientation
+    let allowsCoverageFit: Bool
     public let isCameraSpace:Bool
     public let region:LCCCoverageRegion
     public let bounds:CGRect
@@ -133,6 +134,7 @@ public final class LCCCorrectionField {
     private var reference=SIMD4<Double>(repeating:1)
     public init(profile:LCCLensProfile,orientation:LCCCaptureOrientation,cancellation:PanoramaCancellation = .init()) throws {
         endStopCalibration = profile.endStopCalibration
+        allowsCoverageFit = profile.backConfirmation == nil
         self.orientation=orientation;isCameraSpace=profile.captures(for:orientation).allSatisfy {$0.grid.space.hasPrefix("camera-cfa-")};samplers=profile.captures(for:orientation).compactMap(LCCSampler.init)
         guard !samplers.isEmpty else {throw PanoramaFailure(L10n.tr("da5dd0a43564" , String(describing: (orientation.title))))}
         let signature = profile.measuredOverlapSelections == nil ? nil : LCCOverlapSelection.signature(for: samplers)
@@ -428,7 +430,7 @@ extension PanoramaEngine {
         let offset = constraint?.constrained(offsetMM) ?? offsetMM
         let unscaled=plan.sources.map { source -> LCCOrientedField? in
             guard let match=summary.placement(camera:source.camera,exifOrientation:source.orientation,sensor:source.sensor ?? sensor,
-                cameraBody:cameraBody,bodyOrientation:bodyOrientation),let field=fields[match.variant.orientation] else {return nil}
+                cameraBody:cameraBody,bodyOrientation:bodyOrientation,confirmation:profile.backConfirmation),let field=fields[match.variant.orientation] else {return nil}
             return LCCOrientedField(field:field,bodyOrientation:match.bodyOrientation)
         }
         func fieldPoint(_ p:CGPoint)->CGPoint {
@@ -439,7 +441,7 @@ extension PanoramaEngine {
             let center = plan.registeredShiftCenter(i, sensor: sensor)
             let adjustment = constraint?.centerAdjustments[i] ?? .zero
             return LCCProfileFootprint(center: CGPoint(x: center.x + adjustment.x, y: center.y + adjustment.y),
-                size: CGSize(width: sensor.width, height: sensor.height), region: field.region)
+                size: CGSize(width: sensor.width, height: sensor.height), region: field.region, allowsFit: field.field.allowsCoverageFit)
         }
         let appliedOffsets = (weightedOffsets ?? [LCCWeightedOffset(offsetMM: offset, weight: 1)])
             .filter { $0.weight > 0 }.map { candidate in

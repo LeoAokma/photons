@@ -58,7 +58,7 @@ public enum LCCPositionSolver {
             guard let rotation=rotations.first(where:{fields[orientation.relative(to:$0)] != nil}),
                   let calibration=fields[orientation.relative(to:rotation)] else {continue}
             let field=LCCOrientedField(field:calibration,bodyOrientation:rotation)
-            footprints.append(.init(center: centers[i], size: CGSize(width: sensor.width, height: sensor.height), region: field.region))
+            footprints.append(.init(center: centers[i], size: CGSize(width: sensor.width, height: sensor.height), region: field.region, allowsFit: field.field.allowsCoverageFit))
             let image:CIImage
             if useFlats {
                 guard let pair=flatRecords[i] else {continue}

@@ -57,12 +57,12 @@ public extension PanoramaManifest {
 }
 
 public extension LCCCorrectionEngine {
-    private static func postFieldPlacement(_ frame: PanoramaManifest.Frame, summary: LCCProfileSummary,
+    private static func postFieldPlacement(_ frame: PanoramaManifest.Frame, summary: LCCProfileSummary, confirmation: LCCBackConfirmation?,
                                            body: PanoramaCameraBody, orientation: PanoramaBodyOrientation) throws -> LCCProfilePlacement {
         let generic = frame.camera.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || frame.camera == L10n.tr("1e3818fd0c54") || frame.camera.lowercased().contains("panorama")
-        let camera = frame.nativeFootprintMM != nil && generic ? summary.camera : frame.camera
+        let camera = frame.nativeFootprintMM != nil && generic && confirmation == nil ? summary.camera : frame.camera
         guard let placement = summary.placement(camera: camera, exifOrientation: frame.orientation, sensor: frame.sensor,
-                                                cameraBody: body, bodyOrientation: orientation) else {
+                                                cameraBody: body, bodyOrientation: orientation, confirmation: confirmation) else {
             throw PanoramaFailure(L10n.tr("f397a44809b0"))
         }
         return placement
@@ -70,7 +70,7 @@ public extension LCCCorrectionEngine {
     internal static func postProcessField(frame:PanoramaManifest.Frame,profile:LCCLensProfile,
                                          fields:[LCCCaptureOrientation:LCCCorrectionField],body:PanoramaCameraBody,
                                          orientation:PanoramaBodyOrientation) throws -> LCCOrientedField {
-        let placement = try postFieldPlacement(frame, summary: LCCProfileSummary(profile), body: body, orientation: orientation)
+        let placement = try postFieldPlacement(frame, summary: LCCProfileSummary(profile), confirmation: profile.backConfirmation, body: body, orientation: orientation)
         guard let field = fields[placement.variant.orientation] else { throw PanoramaFailure(L10n.tr("f397a44809b0")) }
         return LCCOrientedField(field:field,bodyOrientation:placement.bodyOrientation)
     }
@@ -81,9 +81,9 @@ public extension LCCCorrectionEngine {
             guard let size = frame.footprint, let center = manifest.relativePosition(of: i) else {
                 throw PanoramaFailure(L10n.tr("lcc.position.geometry"))
             }
-            let placement = try postFieldPlacement(frame, summary: summary, body: body, orientation: manifest.bodyOrientation)
+            let placement = try postFieldPlacement(frame, summary: summary, confirmation: profile.backConfirmation, body: body, orientation: manifest.bodyOrientation)
             let rectangles = profile.captures(for: placement.variant.orientation).map { placement.bodyOrientation.rotate($0.fieldRect) }
-            return .init(center: center, size: size, region: LCCCoverageRegion(rectangles))
+            return .init(center: center, size: size, region: LCCCoverageRegion(rectangles), allowsFit: profile.backConfirmation == nil)
         }
     }
     /// Reconcile only millimetre positions; saved canvas transforms and blend masks still describe the pixels.

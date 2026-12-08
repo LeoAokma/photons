@@ -1,4 +1,8 @@
 {
+  "lcc.back.title": "使用其他后背的 LCC 配置？",
+  "lcc.back.warning": "这份配置由 {0} 实测，当前照片使用 {1}。不同后背的色偏和亮度衰减可能有差异。继续后会按目标后背的尺寸，在配置实测范围内校正。",
+  "lcc.back.cancel": "取消",
+  "lcc.back.continue": "继续校正",
   "panorama.place.title": "低信度拼接",
   "panorama.place.instructions": "拖动照片或已拼好的图块。松手时会在附近寻找重叠；吸附后的图块可以一起移动。",
   "panorama.place.snap": "就近吸附",

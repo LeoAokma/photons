@@ -435,7 +435,7 @@ actor MobileEngine {
     }
 
     func correct(_ photo: MobilePhoto, flat: URL?, profileID: UUID?, position: CGPoint?, refine: Bool, sensorFormat: LCCSensorFormat = .init(), physicalPosition:Bool = false, reading:PanoramaShiftPosition? = nil,
-                 body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
+                 body: PanoramaCameraBody, orientation: PanoramaBodyOrientation, confirmation: LCCBackConfirmation? = nil,
                  cancellation: PanoramaCancellation,
                  progress: @Sendable @escaping (String, Double?) -> Void) throws -> (PanoramaPlan, PanoramaManifest?) {
         releaseWorkingMemory()
@@ -448,7 +448,7 @@ actor MobileEngine {
                                                        progress: { progress($0, nil) }), nil)
         }
         guard let profileID else { throw MobileError.message(L10n.tr("ipad.02a8ea1eb9fc")) }
-        let profile = try LCCProfileStore().load(profileID)
+        let profile = try LCCProfileStore().load(profileID).withBackConfirmation(confirmation)
         let embedded=try PanoramaManifest.read(from:photo.url)
         guard !sensorFormat.needsGeometry(source:original,embedded:embedded) else {throw MobileError.message(L10n.tr("lcc.native.missing"))}
         if let manifest=sensorFormat.geometry(source:original,embedded:embedded,body:body,orientation:orientation) {
@@ -469,11 +469,11 @@ actor MobileEngine {
     }
     func correctPanorama(_ plan: PanoramaPlan, profileID: UUID, offset: CGPoint?, body: PanoramaCameraBody,
                          orientation: PanoramaBodyOrientation, shiftHints: [Int: PanoramaShiftPosition] = [:], sensor override: SensorSize? = nil,
-                         cropToCoverage: Bool = false, cancellation: PanoramaCancellation,
+                         cropToCoverage: Bool = false, confirmation: LCCBackConfirmation? = nil, cancellation: PanoramaCancellation,
                          progress: @Sendable @escaping (String, Double?) -> Void) throws -> PanoramaPlan {
         guard plan.registrationMode != .perspective else { throw MobileError.message(PanoramaRegistrationMode.perspectiveLCCNotice) }
         guard let sensor = override ?? plan.sources.first?.sensor else { throw MobileError.message(L10n.tr("ipad.e9baccefa276")) }
-        let engine = PanoramaEngine(), profile = try LCCProfileStore().load(profileID)
+        let engine = PanoramaEngine(), profile = try LCCProfileStore().load(profileID).withBackConfirmation(confirmation)
         let fields = try LCCCorrectionEngine.fields(profile, cancellation: cancellation)
         let prepared = try engine.prepareLCCImages(plan, cancellation: cancellation, progress: { progress($0, nil) })
         let origin = try offset ?? LCCPositionSolver.solve(plan: prepared, fields: fields, sensor: sensor,

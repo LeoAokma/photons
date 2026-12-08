@@ -14,6 +14,37 @@ final class StandaloneLCCPreviewTests: XCTestCase {
         XCTAssertNil(model.error)
     }
 
+    func testBorrowingCFVProfileRequiresContinueBeforeIQ4Preview() async throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_IQ4_SENSOR_FIXTURES"] else {
+            throw XCTSkip("Set PHOTONS_IQ4_SENSOR_FIXTURES to the IQ4 test folder")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LCCProfileStore(directory: root)
+        try store.installBundledProfile()
+        let url = URL(fileURLWithPath: path).appendingPathComponent("P0007775-full-bayer.dng")
+        let scene = try PanoramaSource(url: url)
+        let model = LCCWindowModel(urls: [url], profileStore: store)
+        model.scenes = [scene]
+        model.positionConfirmed = true
+        model.refine = false
+        model.correct(traditional: false)
+        XCTAssertTrue(model.backReview.isPresented)
+        XCTAssertFalse(model.busy)
+        model.backReview.respond(continueCorrection: false)
+        XCTAssertNil(model.correctedManifest)
+        XCTAssertFalse(model.busy)
+        model.correct(traditional: false)
+        XCTAssertTrue(model.backReview.isPresented)
+        model.backReview.respond(continueCorrection: true)
+        try await waitUntilIdle(model)
+        let corrected = try XCTUnwrap(model.profilePreview?.lccState)
+        XCTAssertEqual(corrected.profileID, LCCLensProfile.builtInID)
+        XCTAssertEqual(corrected.sensor.width, 53.4)
+        XCTAssertEqual(corrected.coveredFraction, 1)
+        XCTAssertNil(try store.load(corrected.profileID).backConfirmation)
+    }
+
     func testRealAutomaticPreviewSurvivesTabChangesAndShowsDifferentPixels() async throws {
         guard let path = ProcessInfo.processInfo.environment["PHOTONS_STANDALONE_LCC_RAW"] else {
             throw XCTSkip("Set PHOTONS_STANDALONE_LCC_RAW to a compatible 43XL + IIIc RAW")

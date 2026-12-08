@@ -1,4 +1,8 @@
 {
+  "lcc.back.title": "Use a profile from a different digital back?",
+  "lcc.back.warning": "This profile was measured with {0}. The selected photo uses {1}. Color cast and brightness falloff can differ. Correction uses the target back’s dimensions and the measured area of the profile.",
+  "lcc.back.cancel": "Cancel",
+  "lcc.back.continue": "Continue Correction",
   "panorama.place.title": "Low-confidence stitching",
   "panorama.place.instructions": "Drag a photo or a stitched piece. Release near an overlap to snap the pieces together and move them as one.",
   "panorama.place.snap": "Snap nearby",

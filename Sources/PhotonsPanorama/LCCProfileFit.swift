@@ -4,9 +4,11 @@ import Foundation
 /// the measured calibration rectangles in that same orientation.
 struct LCCProfileFootprint {
     let rect: CGRect
+    let allowsFit: Bool
     let region: LCCCoverageRegion
 
-    init(center: CGPoint, size: CGSize, region: LCCCoverageRegion) {
+    init(center: CGPoint, size: CGSize, region: LCCCoverageRegion, allowsFit: Bool = true) {
+        self.allowsFit = allowsFit
         rect = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
                       width: size.width, height: size.height)
         self.region = region
@@ -46,6 +48,7 @@ struct LCCProfileFootprint {
             return zip(frames, required).allSatisfy { frame, rect in frame.region.covers(rect.applying(inverse), tolerance: tolerance) }
         }
         guard !covers(1, tolerance: 1e-8) else { return 1 }
+        guard frames.allSatisfy(\.allowsFit) else { return nil }
         let extent = required.reduce(0.0) { previous, rect in
             max(previous, abs(rect.minX), abs(rect.maxX), abs(rect.minY), abs(rect.maxY))
         }

@@ -470,11 +470,11 @@ final class MobileWorkspaceModel: ObservableObject {
         }
     }
     func correctPanorama(profileID: UUID, offset: CGPoint?, body: PanoramaCameraBody, orientation: PanoramaBodyOrientation,
-                         shiftHints: [Int: PanoramaShiftPosition] = [:], sensor: SensorSize? = nil, cropToCoverage: Bool = false) {
+                         shiftHints: [Int: PanoramaShiftPosition] = [:], sensor: SensorSize? = nil, cropToCoverage: Bool = false, confirmation: LCCBackConfirmation? = nil) {
         guard let plan else { return }
         run(L10n.tr("ipad.9d9a557acc3c")) {
             let updated = try await self.engine.correctPanorama(plan, profileID: profileID, offset: offset, body: body,
-                orientation: orientation, shiftHints: shiftHints, sensor: sensor, cropToCoverage: cropToCoverage, cancellation: self.cancellation, progress: self.report)
+                orientation: orientation, shiftHints: shiftHints, sensor: sensor, cropToCoverage: cropToCoverage, confirmation: confirmation, cancellation: self.cancellation, progress: self.report)
             let frame = try await self.engine.frame(updated, hdr: self.hdr)
             try Task.checkCancellation()
             self.plan = updated

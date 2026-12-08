@@ -152,7 +152,7 @@ enum LCCSinglePhotoScorer {
               sensor.width.isFinite, sensor.height.isFinite, sensor.width > 0, sensor.height > 0,
               xRange.lowerBound.isFinite, xRange.upperBound.isFinite, yRange.lowerBound.isFinite,
               yRange.upperBound.isFinite else { return nil }
-        let footprint = LCCProfileFootprint(center: .zero, size: CGSize(width: sensor.width, height: sensor.height), region: field.region)
+        let footprint = LCCProfileFootprint(center: .zero, size: CGSize(width: sensor.width, height: sensor.height), region: field.region, allowsFit: field.field.allowsCoverageFit)
         var points: [CGPoint] = [], logRGB: [Pixel] = [], valid: [Bool] = []
         for y in 0..<height {
             for x in 0..<width {

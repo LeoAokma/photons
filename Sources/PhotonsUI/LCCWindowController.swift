@@ -26,6 +26,7 @@ public final class LCCWindowController: NSWindowController, NSWindowDelegate {
 
 @MainActor
 final class LCCWindowModel: ObservableObject {
+    let backReview = LCCBackReview()
     weak var window: NSWindow?
     var closed = false
     @Published var urls: [URL]
@@ -35,12 +36,12 @@ final class LCCWindowModel: ObservableObject {
     @Published var busy = false
     @Published var status = ""
     @Published var error: String?
-    @Published var selected = 0
+    @Published var selected = 0 { didSet { if oldValue != selected { backReview.reset() } } }
     @Published var saved = false
     @Published var sensorFormat = LCCSensorFormat() { didSet { if sensorFormat != oldValue { invalidateCorrection() } } }
     @Published var cameraBody=PanoramaCameraBody.alpa12Max
     @Published var bodyOrientation=PanoramaBodyOrientation.degrees0
-    @Published var profileID = LCCLensProfile.builtInID.uuidString
+    @Published var profileID = LCCLensProfile.builtInID.uuidString { didSet { if oldValue != profileID { backReview.reset() } } }
     private var pendingRecordedProfileID: UUID?
     @Published var shiftX = 0.0
     @Published var shiftY = 0.0
@@ -145,6 +146,11 @@ final class LCCWindowModel: ObservableObject {
         return LCCInspector.incompatibility(scene:scenes[index],flat:flats[f].source)
     }
     var canSave: Bool { !busy && !scenes.isEmpty && scenes.indices.allSatisfy { issue($0) == nil } }
+    private func backRequest(id: UUID?, source: PanoramaSource, manifest: PanoramaManifest?) -> LCCBackConfirmation? {
+        guard let id, let summary = try? LCCProfileCodec.summary(at: profileStore.url(for: id)) else { return nil }
+        return LCCBackConfirmation(profile: summary, cameras: manifest?.frames.map(\.camera) ?? [source.camera], sources: [source.url])
+    }
+
     func correct(traditional:Bool) {
         guard !busy,scenes.indices.contains(selected) else {return}
         if traditional {guard canSave else {return};save()}
@@ -152,6 +158,8 @@ final class LCCWindowModel: ObservableObject {
         guard sensorFormat.valid, !needsNativeGeometry else { return }
         let flat=traditional ? flats[assignments[index]].source.url:nil
         let id=UUID(uuidString:profileID),position=CGPoint(x:shiftX,y:shiftY),refine=self.refine
+        let confirmation = traditional ? nil : backRequest(id: id, source: source, manifest: manifest)
+        if backReview.requiresDecision(confirmation, resume: { [weak self] in self?.correct(traditional: traditional) }) { return }
         let suppliedPosition=positionConfirmed,body=cameraBody,orientation=bodyOrientation,reference=referenceFrame
         let pictureCenter=usePictureCenter, store=profileStore, reading=libraryReading
         busy=true;error=nil;status=L10n.tr("c7bbd14f9634");cancellation=PanoramaCancellation()
@@ -166,7 +174,7 @@ final class LCCWindowModel: ObservableObject {
                     var data=PanoramaManifest(plan:plan);data.correctionMethod="strict-flat-field";provenance=data
                 } else {
                     guard let id else {throw PanoramaFailure(L10n.tr("18758dce1d62"))}
-                    let profile=try store.load(id)
+                    let profile=try store.load(id).withBackConfirmation(confirmation)
                     if let manifest {
                         let offset:CGPoint
                         if suppliedPosition {
@@ -213,6 +221,8 @@ final class LCCWindowModel: ObservableObject {
         let manifest=sceneGeometry
         guard manifest?.correctionApplied != true else { return }
         guard let sensor=manifest?.frames.first?.sensor ?? source.sensor else { error=L10n.tr("2b2e356aa95e"); return }
+        let confirmation = backRequest(id: id, source: source, manifest: manifest)
+        if backReview.requiresDecision(confirmation, resume: { [weak self] in self?.alignManually() }) { return }
         let body=cameraBody, orientation=bodyOrientation, store=profileStore
         let offset=manualStartingPoint(resolvedOffset ?? .zero)
         cancellation.cancel()
@@ -220,7 +230,7 @@ final class LCCWindowModel: ObservableObject {
         cancellation=token;busy=true;error=nil;status=L10n.tr("c7bbd14f9634")
         queue.async { [weak self] in
             do {
-                let profile=try store.load(id)
+                let profile=try store.load(id).withBackConfirmation(confirmation)
                 let render: (CGPoint, PanoramaCancellation) throws -> PanoramaPlan
                 if let manifest {
                     render = { point, token in
@@ -649,6 +659,7 @@ struct LCCProfileCorrectionView:View {
                     .accessibilityIdentifier("lcc.export").tourTarget("profile.result")
             }.padding(16)
         }
+        .lccBackReview(model.backReview)
         .onAppear {model.loadProfilePreview()}
         .onReceive(library.$profiles) { model.resolveRecordedProfile(in: $0) }
         .onChange(of:model.needsNativeGeometry) { _, missing in

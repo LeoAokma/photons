@@ -82,9 +82,20 @@ struct MobilePanoramaWorkspace: View {
     @State private var placing = false
     @State private var export = false
     @State private var exportSaved = false
+    @StateObject private var backReview = LCCBackReview()
     @State private var profileID: UUID?
     @State private var cropToLCC = false
     @State private var cropUncovered = false
+    private func correctWithSelectedProfile() {
+        guard let profileID, let plan = model.plan else { return }
+        let confirmation = model.profiles.first(where: { $0.id == profileID }).flatMap {
+            LCCBackConfirmation(profile: $0, cameras: plan.sources.map(\.camera), sources: plan.sources.map(\.url))
+        }
+        if backReview.requiresDecision(confirmation, resume: { correctWithSelectedProfile() }) { return }
+        let offset = selectedReference?.profileOffset(in: plan, sensor: sensor)
+        model.correctPanorama(profileID: profileID, offset: offset, body: bodyType, orientation: orientation,
+                              shiftHints: activeHints, sensor: sensor, cropToCoverage: cropToLCC, confirmation: confirmation)
+    }
     private var layout: MobilePanoramaLayout {
         .init(positions: positions, hints: hints, resolvedHints: activeHints, bindings: bindings, body: bodyType, orientation: orientation, sensorWidth: sensorWidth,
               sensorHeight: sensorHeight, manualSensor: manualSensor, guided: guided)
@@ -186,6 +197,8 @@ struct MobilePanoramaWorkspace: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("3fd47edce45b")) { export = false }.disabled(model.busy).accessibilityIdentifier("close-panorama-export") } }
             }.preferredColorScheme(.dark).firstVisitTutorial(.panoramaExport)
         }
+        .lccBackReview(backReview)
+        .onChange(of: profileID) { _, _ in backReview.reset() }
         .alert(L10n.tr("ipad.2be61912014b"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(L10n.tr("slices.ok")) { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -370,9 +383,7 @@ struct MobilePanoramaWorkspace: View {
                     }
                 Text(L10n.tr("ipad.70ddfa521391")).font(.caption).foregroundStyle(.secondary)
                 Button(L10n.tr("ipad.08b90bbe8907")) {
-                    guard let profileID, let plan = model.plan else { return }
-                    let offset = selectedReference?.profileOffset(in: plan, sensor: sensor)
-                    model.correctPanorama(profileID: profileID, offset: offset, body: bodyType, orientation: orientation, shiftHints: activeHints, sensor: sensor, cropToCoverage: cropToLCC)
+                    correctWithSelectedProfile()
                 }.disabled(model.busy || previewStatus != .current || profileID == nil).accessibilityIdentifier("panorama-lcc")
                 if let lcc = model.plan?.lccState { Label(lcc.profileName, systemImage: "checkmark.seal"); Text(String(format: L10n.tr("ipad.0858f5e8bf0a"), lcc.coveredFraction * 100)).font(.caption) }
                 if let note = model.lccPositionNote { Text(note).font(.caption).foregroundStyle(.orange) }

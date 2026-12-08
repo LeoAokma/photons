@@ -1,4 +1,8 @@
 {
+  "lcc.back.title": {"zh": "使用其他后背的 LCC 配置？", "files": ["Sources/PhotonsWorkspaceUI/LCCBackReview.swift"]},
+  "lcc.back.warning": {"zh": "这份配置由 {0} 实测，当前照片使用 {1}。不同后背的色偏和亮度衰减可能有差异。继续后会按目标后背的尺寸，在配置实测范围内校正。", "files": ["Sources/PhotonsPanorama/LCCBackConfirmation.swift"]},
+  "lcc.back.cancel": {"zh": "取消", "files": ["Sources/PhotonsWorkspaceUI/LCCBackReview.swift"]},
+  "lcc.back.continue": {"zh": "继续校正", "files": ["Sources/PhotonsWorkspaceUI/LCCBackReview.swift"]},
   "35ce8e8e8945": {
     "zh": "效果卡",
     "files": [

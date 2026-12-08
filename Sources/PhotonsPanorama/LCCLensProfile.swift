@@ -106,6 +106,12 @@ public struct LCCLensProfile: Codable, Equatable, Identifiable {
     public var cameraBody:PanoramaCameraBody? = nil
     public var endStopCalibration: LCCEndStopCalibration? = nil
     var measuredOverlapSelections: [LCCOverlapSelection]? = nil
+    // Only the in-memory correction session carries the user's decision.
+    public internal(set) var backConfirmation: LCCBackConfirmation?
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, sensorGeometryVersion, id, name, camera, aperture, notes, createdAt
+        case captures, cameraBody, endStopCalibration, measuredOverlapSelections
+    }
     public var orientations: [LCCCaptureOrientation] {
         Array(Set(captures.map(\.orientation))).sorted { $0.rawValue < $1.rawValue }
     }
@@ -165,20 +171,21 @@ public struct LCCProfileSummary: Codable, Equatable, Identifiable {
     }
     public var captureCount: Int { variants.reduce(0) { $0+$1.count } }
     public func match(camera:String,exifOrientation:Int,sensor:SensorSize?,cameraBody:PanoramaCameraBody?=nil,
-                      bodyOrientation:PanoramaBodyOrientation = .degrees0)->LCCVariantSummary? {
-        placement(camera:camera,exifOrientation:exifOrientation,sensor:sensor,cameraBody:cameraBody,bodyOrientation:bodyOrientation)?.variant
+                      bodyOrientation:PanoramaBodyOrientation = .degrees0, confirmation:LCCBackConfirmation? = nil)->LCCVariantSummary? {
+        placement(camera:camera,exifOrientation:exifOrientation,sensor:sensor,cameraBody:cameraBody,bodyOrientation:bodyOrientation,confirmation:confirmation)?.variant
     }
     public func placement(camera:String,exifOrientation:Int,sensor:SensorSize?,cameraBody:PanoramaCameraBody?=nil,
-                          bodyOrientation:PanoramaBodyOrientation = .degrees0)->LCCProfilePlacement? {
-        guard Self.cameraKey(camera) == Self.cameraKey(self.camera),
-              let orientation = LCCCaptureOrientation(rawValue:exifOrientation), let sensor else { return nil }
+                          bodyOrientation:PanoramaBodyOrientation = .degrees0, confirmation:LCCBackConfirmation? = nil)->LCCProfilePlacement? {
+        let borrowed = confirmation?.permits(self, camera: camera) == true
+        guard borrowed || Self.cameraKey(camera) == Self.cameraKey(self.camera),
+              let orientation = LCCCaptureOrientation(rawValue:exifOrientation), let sensor, sensor.width.isFinite, sensor.height.isFinite, sensor.width > 0, sensor.height > 0 else { return nil }
         // Body model is capture provenance, not an optical compatibility restriction.
         // The lens/back calibration can be reused on another body with the same geometry.
         let rotations=cameraBody?.equivalentOrientations(to:bodyOrientation) ?? [bodyOrientation]
         for rotation in rotations {
             let relative=orientation.relative(to:rotation)
             let width=rotation.swapsAxes ? sensor.height:sensor.width,height=rotation.swapsAxes ? sensor.width:sensor.height
-            if let variant=variants.first(where:{$0.orientation==relative && abs($0.sensorWidth-width)<0.3 && abs($0.sensorHeight-height)<0.3}) {
+            if let variant=variants.first(where:{$0.orientation==relative && (borrowed || (abs($0.sensorWidth-width)<0.3 && abs($0.sensorHeight-height)<0.3))}) {
                 return LCCProfilePlacement(variant:variant,bodyOrientation:rotation)
             }
         }
@@ -186,7 +193,9 @@ public struct LCCProfileSummary: Codable, Equatable, Identifiable {
     }
     static func cameraKey(_ s:String) -> String {
         if let back = DigitalBack.identify(s) { return back.model.uppercased() }
-        return s.components(separatedBy:"/")[0].trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
+        let key = s.components(separatedBy:"/")[0].trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
+        if ["HASSELBLAD CFV 100C", "HASSELBLAD X2D 100C"].contains(key) { return String(key.dropFirst("HASSELBLAD ".count)) }
+        return key
     }
 }
 public struct LCCProfilePlacement {

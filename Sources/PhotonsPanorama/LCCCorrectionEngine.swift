@@ -74,7 +74,7 @@ public enum LCCCorrectionEngine {
                                         cancellation: PanoramaCancellation) throws -> LCCSinglePhotoScorer.Result? {
         guard let linear = plan.lccLinearPreviewImages?.first,
               let placement = LCCProfileSummary(profile).placement(camera:scene.camera, exifOrientation:scene.orientation,
-                    sensor:sensor, cameraBody:body, bodyOrientation:orientation),
+                    sensor:sensor, cameraBody:body, bodyOrientation:orientation, confirmation:profile.backConfirmation),
               let measured = fields[placement.variant.orientation] else { return nil }
         let field = LCCOrientedField(field:measured, bodyOrientation:placement.bodyOrientation)
         let travel = try LCCTravelConstraint(centers:[.zero], body:body, orientation:orientation,
