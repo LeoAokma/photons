@@ -44,3 +44,9 @@ PhotonsPanorama 的资源目录、LCCProfileStore 和 LCCProfileTests 包含这�
 在 IQ4 全尺寸 Capture One TIFF 上复现了第二个故障。型号与画幅已正确匹配，单张入口随后尝试读取 Bayer 通道。两端的共用几何入口现在识别 ImageIO 解码为 RGB TIFF、画幅比例吻合且尺寸已知的单张照片。沿用现有线性 RGB 实测校正和导出记录，按传感器毫米覆盖处理等比缩小的图。已有拼接清单优先。此路径要求配置含有渲染 RGB 实测网格；外部裁切缺少坐标时无法还原原始像圈位置。
 
 涉及 PhotonsPanorama 的 PanoramaSource、PanoramaManifest、LCCSensorFormat 和 IQ4 夹具测试。依赖 SENSOR-01、SENSOR-02。LCC-IQ4-01（`8e2673ef`）提供内置配置，LCC-XBACK-01（`a03d31c4`）提供跨后背确认。Release XCTest `testIQ4UserProfileAndSceneInputs` 用全／半尺寸 TIFF 实际估算位置并生成预览，两个都取得 100% 覆盖，结果保留尺寸及 RGB 校正记录。同次测试的全／半尺寸 Bayer DNG 和原始 IIQ 也通过。iPad 模拟器构建成功。回退此项将恢复单张 TIFF 的旧路由。提交通过 `git log -1 --grep='^LCC-TIFF-01 '` 定位。
+
+## TF-036-VERSION · 发布版本号
+
+基础源码含 LCC-XBACK-01（`a03d31c4`）、LCC-IQ4-01（`8e2673ef`）和 LCC-TIFF-01（`6a3e6105`）。在 Mac 的 App-Info.plist、TestFlight 本地打包默认参数和 iPad 的 Debug／Release 配置统一设置 0.3.6（1）。Mac 的构建号读取同一 Info.plist；显式命令行和环境覆盖仍然生效。
+
+本次两份配置文件通过 plutil 检查。iPad Studio Release 的 xcodebuild -showBuildSettings 显示版本 0.3.6、构建号 1、标识符 com.leoaokma.photons。Mac plist 实际读取为 0.3.6（1），打包脚本的 10 项 Python 单元测试通过。该提交通过 `git log -1 --grep='^TF-036-VERSION '` 定位。上游资源回归最终共 12 项，11 项通过，1 项显式重新生成工厂资源的用例跳过。

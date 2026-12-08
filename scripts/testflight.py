@@ -215,7 +215,7 @@ def main():
     parser.add_argument('action', choices=('preflight', 'prepare', 'package', 'validate', 'upload'))
     parser.add_argument('--bundle-id', default=setting('BUNDLE_ID') or 'com.leoaokma.photons')
     parser.add_argument('--version', default=setting('VERSION') or read_plist(ROOT / 'scripts/App-Info.plist')['CFBundleShortVersionString'])
-    parser.add_argument('--build', default=setting('BUILD_NUMBER') or '5')
+    parser.add_argument('--build', default=setting('BUILD_NUMBER') or read_plist(ROOT / 'scripts/App-Info.plist')['CFBundleVersion'])
     parser.add_argument('--skip-build', action='store_true', help='Use already built release executables')
     args = parser.parse_args()
     try:
