@@ -163,12 +163,19 @@ final class HealDisplayStability612Tests: XCTestCase {
         let xs = polygon.map(\.x), ys = polygon.map(\.y)
         let dx = Double((xs.max() ?? 0) - (xs.min() ?? 0))
         let dy = Double((ys.max() ?? 0) - (ys.min() ?? 0))
-        let diagonal = (dx * dx + dy * dy).squareRoot()
+        let longestAxis = max(dx, dy)
         let diameter = try XCTUnwrap(loupe.healRingDiameter)
-        print(String(format: "HEAL612 T2 keystone=0.15 ringDiameter=%.4f polygonDiagonal=%.4f",
-                     diameter, diagonal))
-        XCTAssertEqual(diameter, diagonal, accuracy: 0.5,
-                       "环直径与 polygon 包围盒对角线必须是同一条真相")
+        let shortEdgePoints = try XCTUnwrap(session.healPhotoShortEdgePoints?())
+        let expected = 2 * session.healPresetRadius * shortEdgePoints
+        print(String(format: "HEAL612 T2 keystone=0.15 ringDiameter=%.4f longestAxis=%.4f expected=%.4f",
+                     diameter, longestAxis, expected))
+        // 613 — the ring's reading is the card's nominal diameter, **not** the polygon's bbox
+        // diagonal. A circle's diagonal is √2 × its diameter; reading it was the hidden 1.4510.
+        XCTAssertEqual(diameter, expected, accuracy: 0.5,
+                       "环直径必须是卡片标称直径（2 × fraction × shortEdgePoints）")
+        // The polygon is still the S0 image of that source circle: under a keystone its longest bbox
+        // axis is the ellipse's major diameter, larger than the nominal diameter.
+        XCTAssertGreaterThan(longestAxis, diameter, "keystone 下多边形最长轴必须大于标称直径（椭圆）")
     }
 
     // MARK: - 3. a row reads its own spot

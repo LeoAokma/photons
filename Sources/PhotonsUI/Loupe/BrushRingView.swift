@@ -39,6 +39,15 @@ struct HealSourceMapping {
     let transform: FrameTransform
     /// View points → device pixels, exactly the divisor the controller uses everywhere else.
     let backingScale: Double
+    /// **613 — the one short edge `HealSpot.radius` is a fraction of**, in S1 source pixels.
+    ///
+    /// It has to be the same number the card and the 610 cap read (`LoupeMapping`'s
+    /// `min(frameWidth, frameHeight)`), not a second reading of `transform.source`: the two happen to
+    /// agree today, but only one of them is the projection the card uses. Keeping the value as an
+    /// explicit input is what makes the ring and the number one base instead of two that merely look
+    /// equal. `nil` falls back to `transform.source` for the legacy callers/tests that build a mapping
+    /// without a `LoupeMapping`.
+    let sourceShortEdgePixels: Double
     /// The file's own lens profile, when the decode carried one. S0 warps only when
     /// `requiresOwnWarp`; the same predicate is applied here.
     let lensProfile: LensProfile?
@@ -46,10 +55,14 @@ struct HealSourceMapping {
     let segments: Int
 
     init(transform: FrameTransform, backingScale: Double,
+         sourceShortEdgePixels: Double? = nil,
          lensProfile: LensProfile? = nil, optics: OpticsGroup = .identity,
          segments: Int = HealSourceMapping.segmentCount) {
         self.transform = transform
         self.backingScale = max(backingScale, 1e-9)
+        let fallback = Double(min(transform.source.width, transform.source.height))
+        let shortEdge = sourceShortEdgePixels ?? fallback
+        self.sourceShortEdgePixels = shortEdge.isFinite && shortEdge > 0 ? shortEdge : fallback
         self.lensProfile = lensProfile
         self.optics = optics
         self.segments = max(segments, 3)
@@ -112,7 +125,10 @@ struct HealSourceMapping {
     /// rendered canvas' pixel centres live in.
     func ringPolygonInDevicePixels(center: NormalizedPoint, radius: Double,
                                    channel: Channel = .green) -> [SIMD2<Double>] {
-        let shortEdge = Double(min(transform.source.width, transform.source.height))
+        // 613 — the **same** short edge the card reads (passed in from `LoupeMapping`), not a second
+        // reading of `transform.source`. `radius` is the document's short-edge fraction, so
+        // `radius × sourceShortEdgePixels` is the source-space radius the card chose.
+        let shortEdge = sourceShortEdgePixels
         // The heal writes **source texels**; S0's bilinear sampler then mixes a changed texel with
         // its neighbours, so the changed canvas region extends about half a source pixel past the
         // mathematical rim. The 1.25-texel halo is the honest indicator of that footprint (and is
@@ -233,6 +249,16 @@ extension SIMD2 where Scalar == Double {
     fileprivate func sum() -> Double { x + y }
 }
 
+/// 613 — reverse gate for the ring's **diameter metric**.
+///
+/// The pre-613 `healRingDiameter` read the polygon's *bounding-box diagonal*, which for a circle is
+/// `√2 ×` its diameter (and the 1.25-source-pixel halo made the measured factor `1.4510`). With this
+/// switch on, the getter reports that old diagonal again, so the acceptance's "circle == card" cases
+/// (and the 24 pt placement case) must go red. Never true in the app; only the reverse gate sets it.
+enum HealRingScale613 {
+    nonisolated(unsafe) static var reportsBoundingBoxDiagonal = false
+}
+
 /// 247 — the brush-size circle the canvas draws for 修复.
 ///
 /// It is a **pure overlay**: two `CAShapeLayer`s over the canvas, no draw calls, no render request
@@ -290,8 +316,9 @@ public final class BrushRingView: NSView {
     /// last `show(...)` value.
     ///
     /// 612 — the **drawn** shape's own reading is `drawnDiameter` below (the value `show(...)` was
-    /// handed, which `refreshHealRing` derives from the polygon). This getter stays the nominal brush
-    /// size the old ring tests and the card describe.
+    /// handed). 613 — the getter is now the **true diameter** (`2 × fraction × shortEdgePoints`), not
+    /// the polygon's bounding-box diagonal: a circle's diagonal is `√2` larger, which is exactly the
+    /// hidden 1.4510 the report measured.
     public var ringDiameter: CGFloat {
         if let live = controller?.liveHealRingDiameterInPoints, live.isFinite, live > 0 {
             return CGFloat(live)
@@ -299,12 +326,15 @@ public final class BrushRingView: NSView {
         return storedDiameter
     }
 
-    /// 612 — the diameter `show(...)` was actually given. `refreshHealRing` passes the polygon's
-    /// bounding-box diagonal, so this is the drawn shape's one reading.
+    /// 612 — the diameter `show(...)` was actually given. 613 — `refreshHealRing` passes the nominal
+    /// `2 × fraction × shortEdgePoints`, i.e. the card's diameter, so this is the one reading the card
+    /// and the ring share. (The polygon itself is the source circle's image *plus* the 1.25-texel
+    /// containment halo; the halo is a guide margin, not part of the nominal size.)
     var drawnDiameter: CGFloat { storedDiameter }
 
-    /// 612 — the diagonal of a polygon's axis-aligned bounding box, in view points. `refreshHealRing`
-    /// hands this to `show(...)`, so the drawn shape and `drawnDiameter` come from one arithmetic.
+    /// 612 — the diagonal of a polygon's axis-aligned bounding box, in view points. Kept for the
+    /// shape checks; 613 — **not** a diameter (a circle's bbox diagonal is `√2 ×` its diameter), so
+    /// the nominal reading no longer uses it.
     static func boundingBoxDiagonal(of polygon: [CGPoint]) -> CGFloat {
         guard let first = polygon.first else { return 0 }
         var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
@@ -316,6 +346,11 @@ public final class BrushRingView: NSView {
         let diagonal = (dx * dx + dy * dy).squareRoot()
         return diagonal.isFinite ? diagonal : 0
     }
+
+    /// 613 — the polygon's **longest bounding-box axis** is the shape diagnostic the keystone
+    /// acceptance uses (a circle: the diameter; an ellipse: the major diameter). It is computed in the
+    /// test from the polygon rather than stored, because the reported `healRingDiameter` is the
+    /// nominal card diameter, not a shape reading.
 
     public var isRingVisible: Bool { !isHidden && ringDiameter > 0 }
 
