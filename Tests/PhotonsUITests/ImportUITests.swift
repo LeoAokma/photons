@@ -337,6 +337,43 @@ final class ImportUITests: XCTestCase {
                        "库里只存索引/元数据/缩略图，不存原文件")
     }
 
+    func testSingleJPEGKeepsItsFileGrantAcrossReopenAndFolderImport() throws {
+        let library = libraryURL()
+        let session = try newSession(at: library)
+        let coordinator = ImportCoordinator(session: session, defaults: freshDefaults())
+        let existingFolder = try sourceDir("Existing")
+        try makeJPEG(at: existingFolder.appendingPathComponent("old.jpg"), seed: 71)
+        let existing = try runImport(coordinator, ImportRequest(sources: [existingFolder], includeSubfolders: true))
+        let originalID = try XCTUnwrap(existing.addedAssetIDs.first)
+
+        let folder = try sourceDir("Shoot")
+        let photo = try makeJPEG(at: folder.appendingPathComponent("single.jpg"), seed: 72)
+        try makeJPEG(at: folder.appendingPathComponent("neighbor.jpg"), seed: 73)
+        let single = try runImport(coordinator, ImportRequest(sources: [photo], includeSubfolders: true))
+        let photoID = try XCTUnwrap(single.addedAssetIDs.first)
+        XCTAssertEqual(Set(session.assets.map(\.id)), [originalID, photoID])
+        let rootID = try XCTUnwrap(session.assets.first { $0.id == photoID }?.sourceRootId)
+        let root = try XCTUnwrap(session.roots.first { $0.id == rootID })
+        XCTAssertNil(root.bookmark, "selecting one photo must not require a bookmark for the folder")
+
+        let catalog = try Catalog.open(at: library)
+        let asset = try XCTUnwrap(catalog.asset(id: photoID))
+        // Move this file so an ordinary read of the old path cannot make the test pass.
+        let renamed = folder.appendingPathComponent("renamed.jpg")
+        try FileManager.default.moveItem(at: photo, to: renamed)
+        XCTAssertEqual(try catalog.refreshAvailability().missing, 0)
+        XCTAssertEqual(try catalog.verify(rehash: true).missingFiles, 0)
+        XCTAssertEqual(try Data(contentsOf: catalog.fileURL(for: asset)), try Data(contentsOf: renamed))
+        try FileManager.default.moveItem(at: renamed, to: photo)
+
+        let upgrade = try runImport(coordinator, ImportRequest(sources: [folder], includeSubfolders: true))
+        XCTAssertEqual(upgrade.added, 1)
+        XCTAssertEqual(session.assets.count, 3)
+        XCTAssertNotNil(session.roots.first { $0.id == rootID }?.bookmark)
+        XCTAssertTrue(session.assets.contains { $0.id == originalID })
+        XCTAssertTrue(session.assets.contains { $0.id == photoID })
+    }
+
     func testSecondImportAddsNothingAndKeepsTheSelection() throws {
         let library = libraryURL()
         let session = try newSession(at: library)

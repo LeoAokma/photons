@@ -110,12 +110,12 @@ extension Catalog {
         var report = AvailabilityReport()
         let fm = FileManager.default
         let allRoots = try refreshRootStatus()
-        var base: [String: (url: URL, online: Bool, fileGrants: Bool)] = [:]
+        var base: [String: (url: URL, root: SourceRoot)] = [:]
         for root in allRoots {
             let url = root.managementMode == .copy
                 ? layout.originalsURL
-                : URL(fileURLWithPath: root.pathHint, isDirectory: true)
-            base[root.id] = (url, root.status == .online, root.managementMode == .reference && root.bookmark == nil)
+                : sourceURL(for: root)
+            base[root.id] = (url, root)
             if root.status != .online { report.offlineRoots += 1 }
         }
 
@@ -128,18 +128,11 @@ extension Catalog {
         var toPresent: [String] = []
         var relinked = 0
         for row in rows {
-            guard let root = base[row.root], root.online else { continue }
+            guard let entry = base[row.root], entry.root.status == .online else { continue }
             report.checked += 1
-            let url = root.url.appendingPathComponent(row.rel)
-            let exists: Bool
-            #if os(macOS)
-            if root.fileGrants, IIQBayer.accepts(url) {
-                let access = FileAccessStore.shared.access(to: url)
-                exists = withExtendedLifetime(access) { fm.fileExists(atPath: access.url.path) }
-            } else { exists = fm.fileExists(atPath: url.path) }
-            #else
-            exists = fm.fileExists(atPath: url.path)
-            #endif
+            let url = entry.url.appendingPathComponent(row.rel)
+            let access = fileGrant(for: url, in: entry.root)
+            let exists = withExtendedLifetime(access) { fm.fileExists(atPath: (access?.url ?? url).path) }
             if !exists, !row.wasMissing {
                 toMissing.append(row.id)
             } else if exists, row.wasMissing {

@@ -259,10 +259,15 @@ extension Catalog {
         // An individually selected file grants access to that file. Its parent remains the
         // catalog's organizational root even when macOS refuses a directory bookmark.
         func bookmarkForRoot() throws -> Data? {
+            #if os(macOS)
+            if !isDir.boolValue, mode == .reference, FileAccessStore.shared.hasBookmark(for: path) {
+                return nil  // The import panel already saved the selected file's grant.
+            }
+            #endif
             do { return try FileAccessStore.bookmark(for: rootURL) }
             catch {
                 #if os(macOS)
-                if !isDir.boolValue, mode == .reference, IIQBayer.accepts(path), SandboxEnvironment.isSandboxed {
+                if !isDir.boolValue, mode == .reference, SandboxEnvironment.isSandboxed {
                     try FileAccessStore.shared.rememberSelection(path)
                     return nil
                 }
@@ -303,7 +308,7 @@ extension Catalog {
             }
         }
 
-        let volumeUUID = (try? rootURL.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString) ?? nil
+        let volumeUUID = (try? path.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString) ?? nil
         let bookmark = try bookmarkForRoot()
         let root = SourceRoot(volumeUuid: volumeUUID,
                               bookmark: bookmark,
@@ -331,9 +336,10 @@ extension Catalog {
         for var root in try roots() {
             var reachable = fm.fileExists(atPath: root.pathHint, isDirectory: nil)
             #if os(macOS)
-            if !reachable, root.managementMode == .reference, root.bookmark == nil {
+            if !reachable, root.managementMode == .reference {
                 reachable = FileAccessStore.shared.rememberedURLs().contains { url in
-                    guard IIQBayer.accepts(url), Self.path(root.pathHint, contains: url.path) else { return false }
+                    guard AssetKind.detect(url.pathExtension) != nil,
+                          Self.path(root.pathHint, contains: url.path) else { return false }
                     let access = FileAccessStore.shared.access(to: url)
                     return withExtendedLifetime(access) { fm.fileExists(atPath: access.url.path) }
                 }
@@ -543,12 +549,10 @@ extension Catalog {
         let base = root.managementMode == .copy
             ? layout.originalsURL
             : sourceURL(for: root)
-        var url = base.appendingPathComponent(asset.relPath)
+        let path = base.appendingPathComponent(asset.relPath)
+        let url = fileGrant(for: path, in: root, retain: true)?.url ?? path
         #if os(macOS)
         if IIQBayer.accepts(url) {
-            if root.managementMode == .reference, root.bookmark == nil || !FileManager.default.isReadableFile(atPath: url.path) {
-                url = retainedIIQFileURL(url)
-            }
             IIQImageCache.shared.register(url, library: layout.packageURL)
         }
         #endif
@@ -704,14 +708,17 @@ extension Catalog {
         var referenced: Set<String> = []
         for asset in allAssets {
             guard let root = onlineRoots.first(where: { $0.id == asset.sourceRootId }) else { continue }
-            let url: URL
+            let path: URL
             if root.managementMode == .copy {
-                url = layout.originalsURL.appendingPathComponent(asset.relPath)
-                referenced.insert(url.standardizedFileURL.path)
+                path = layout.originalsURL.appendingPathComponent(asset.relPath)
+                referenced.insert(path.standardizedFileURL.path)
             } else {
-                url = URL(fileURLWithPath: root.pathHint, isDirectory: true).appendingPathComponent(asset.relPath)
+                path = sourceURL(for: root).appendingPathComponent(asset.relPath)
             }
             if root.status == .offline { continue }
+            let access = fileGrant(for: path, in: root)
+            defer { withExtendedLifetime(access) {} }
+            let url = access?.url ?? path
             if !fm.fileExists(atPath: url.path) {
                 report.missingFiles += 1
                 if report.problems.count < 20 { report.problems.append("missing: \(asset.relPath)") }

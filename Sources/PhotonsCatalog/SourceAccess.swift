@@ -32,19 +32,24 @@ extension Catalog {
         if let bookmark = root.bookmark { FileAccessStore.shared.rememberBookmark(bookmark, for: access.url) }
     }
 
-    #if os(macOS)
-    /// Keep the exact file grant alive for lazy ImageIO readers and background rendering.
-    /// File and folder leases are released together when the catalog handle closes.
-    func retainedIIQFileURL(_ url: URL) -> URL {
-        let key = "iiq-file:" + url.standardizedFileURL.path
+    /// Scans hold the grant for one file. A URL returned to a lazy decoder needs the
+    /// grant to stay alive after the caller returns, until the catalog closes.
+    func fileGrant(for url: URL, in root: SourceRoot, retain: Bool = false) -> FileAccess? {
+        #if os(macOS)
+        guard root.managementMode == .reference,
+              root.bookmark == nil || !FileManager.default.isReadableFile(atPath: url.path) else { return nil }
+        guard retain else { return FileAccessStore.shared.access(to: url) }
+        let key = "file:" + url.standardizedFileURL.path
         return sourceAccessLock.withLock {
-            if let hit = sourceAccess[key] { return hit.url }
+            if let hit = sourceAccess[key], FileManager.default.isReadableFile(atPath: hit.url.path) { return hit }
             let access = FileAccessStore.shared.access(to: url)
             if FileManager.default.isReadableFile(atPath: access.url.path) { sourceAccess[key] = access }
-            return access.url
+            return access
         }
+        #else
+        return nil
+        #endif
     }
-    #endif
 
     func sourceURL(for root: SourceRoot) -> URL {
         sourceAccessLock.lock(); defer { sourceAccessLock.unlock() }

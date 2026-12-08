@@ -63,6 +63,10 @@ public final class FileAccessStore: @unchecked Sendable {
         return (defaults.dictionary(forKey:Self.key) ?? [:]).keys.map { URL(fileURLWithPath:$0) }
     }
 
+    public func hasBookmark(for url: URL) -> Bool {
+        lock.withLock { defaults.dictionary(forKey: Self.key)?[url.standardizedFileURL.path] is Data }
+    }
+
     public static func bookmark(for url: URL) throws -> Data {
         let access = FileAccess(url)
         return try withExtendedLifetime(access) {
