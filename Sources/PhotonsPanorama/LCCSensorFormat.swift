@@ -72,11 +72,17 @@ public struct LCCSensorFormat: Equatable, Sendable {
             }
             return copy
         }
-        guard nativePanorama else {return nil}
+        if !nativePanorama {
+            // A resized full-frame TIFF covers the same area of the sensor. A different
+            // aspect ratio needs crop/placement metadata to recover its optical coordinates.
+            guard source.isRenderedRGBTIFF, let back = sensor(recorded: source.sensor, pixels: source.size),
+                  abs((source.size.width / source.size.height) / (back.width / back.height) - 1) < 0.01 else { return nil }
+            return .init(rendered: source, sensor: back, orientation: orientation, body: body)
+        }
         // A portrait-shaped stitch may have been captured with a landscape back.
         let back = sensor(recorded:source.sensor,pixels:source.orientation >= 5 ? CGSize(width:1,height:2) : CGSize(width:2,height:1))
         guard let back, let footprint=nativeFootprint(pixels:source.size,sensor:back) else {return nil}
-        return .init(nativeComposite:source,sensor:back,footprint:footprint,orientation:orientation,body:body)
+        return .init(rendered:source,sensor:back,footprint:footprint,orientation:orientation,body:body)
     }
 
     public func applying(to source: PanoramaSource) -> PanoramaSource {

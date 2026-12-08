@@ -81,6 +81,7 @@ public struct PanoramaSource: Codable {
     public let temperature: Float?
     public let tint: Float?
     public let isRAW:Bool
+    let isRenderedRGBTIFF: Bool
     public private(set) var nativeSensorLongEdge: Int?
     public private(set) var panoramaTag: Bool?
     public var suggestsNativePanorama: Bool {
@@ -98,7 +99,9 @@ public struct PanoramaSource: Codable {
             throw PanoramaFailure(L10n.tr("dbf58361c2d4" , String(describing: (url.lastPathComponent))))
         }
         self.url = url
-        isRAW=CGImageSourceGetType(src).flatMap {UTType($0 as String)}?.conforms(to:.rawImage) == true
+        let type = CGImageSourceGetType(src).flatMap { UTType($0 as String) }
+        isRAW = type?.conforms(to: .rawImage) == true
+        isRenderedRGBTIFF = type == .tiff && props[kCGImagePropertyColorModel as String] as? String == kCGImagePropertyColorModelRGB as String
         orientation = (props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue ?? 1
         let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
         camera = SensorSize.cameraModel(properties: props) ?? L10n.tr("1e3818fd0c54")

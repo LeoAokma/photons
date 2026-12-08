@@ -38,3 +38,9 @@ Mac 与 iPad 的单张、全景校正入口显示标定后背和目标后背，�
 PhotonsPanorama 的资源目录、LCCProfileStore 和 LCCProfileTests 包含这项变化。对规范化解码结果计算摘要。由导入流程重编码的原始配置也能升级，用户编辑过的配置保留。Release 的 43XL 配置在原始 IIQ 和全尺寸 Bayer DNG 上均得到 100% 覆盖的有效预览。提交以 `git log -1 --grep='^LCC-IQ4-01 '` 定位。
 
 本次 Release 运行 LCCProfileTests 与 LCCBundledEdgeTests，第一轮 10 项通过、1 项按需生成夹具跳过。补充原始两份文件后，新加的旧配置导入升级／编辑保护 XCTest 通过。
+
+## LCC-TIFF-01 · 单张 RGB TIFF 的配置校正
+
+在 IQ4 全尺寸 Capture One TIFF 上复现了第二个故障。型号与画幅已正确匹配，单张入口随后尝试读取 Bayer 通道。两端的共用几何入口现在识别 ImageIO 解码为 RGB TIFF、画幅比例吻合且尺寸已知的单张照片。沿用现有线性 RGB 实测校正和导出记录，按传感器毫米覆盖处理等比缩小的图。已有拼接清单优先。此路径要求配置含有渲染 RGB 实测网格；外部裁切缺少坐标时无法还原原始像圈位置。
+
+涉及 PhotonsPanorama 的 PanoramaSource、PanoramaManifest、LCCSensorFormat 和 IQ4 夹具测试。依赖 SENSOR-01、SENSOR-02。LCC-IQ4-01（`8e2673ef`）提供内置配置，LCC-XBACK-01（`a03d31c4`）提供跨后背确认。Release XCTest `testIQ4UserProfileAndSceneInputs` 用全／半尺寸 TIFF 实际估算位置并生成预览，两个都取得 100% 覆盖，结果保留尺寸及 RGB 校正记录。同次测试的全／半尺寸 Bayer DNG 和原始 IIQ 也通过。iPad 模拟器构建成功。回退此项将恢复单张 TIFF 的旧路由。提交通过 `git log -1 --grep='^LCC-TIFF-01 '` 定位。

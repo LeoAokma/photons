@@ -154,7 +154,7 @@ final class LCCCrossBodyTests: XCTestCase {
         calibration.camera = source.camera
         for i in calibration.captures.indices { calibration.captures[i].renderGrid = calibration.captures[i].grid }
         let footprint = CGSize(width: 72.19, height: 24)
-        let native = PanoramaManifest(nativeComposite: source, sensor: sensor, footprint: footprint, orientation: .degrees0, body: .alpa12Max)
+        let native = PanoramaManifest(rendered: source, sensor: sensor, footprint: footprint, orientation: .degrees0, body: .alpa12Max)
         let result = try LCCCorrectionEngine.postProcess(scene: source, manifest: native, profile: calibration)
         let scale = try XCTUnwrap(result.manifest.profileScale)
         XCTAssertEqual(scale, 72.19 / 72, accuracy: 1e-8)

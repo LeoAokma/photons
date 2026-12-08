@@ -80,7 +80,7 @@ public struct PanoramaManifest: Codable {
     public var outputTransform: [Double]?
     public var geometryUnrecoverable: Bool?
 
-    init(nativeComposite source: PanoramaSource, sensor: SensorSize, footprint: CGSize,
+    init(rendered source: PanoramaSource, sensor: SensorSize, footprint: CGSize? = nil,
          orientation: PanoramaBodyOrientation, body: PanoramaCameraBody) {
         canvas=source.size; crop=CGRect(x:0,y:0,width:1,height:1)
         frames=[Frame(filename:source.url.lastPathComponent,camera:source.camera,orientation:source.orientation,

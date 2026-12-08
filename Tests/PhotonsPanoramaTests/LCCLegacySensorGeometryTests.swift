@@ -80,7 +80,7 @@ final class LCCLegacySensorGeometryTests: XCTestCase {
             to: url, format: .RGBA16, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
         let source = try PanoramaSource(url: url)
         let old = SensorSize(width: 40, height: 54, source: "手动：54 × 40（按实际后背尺寸）")
-        var manifest = PanoramaManifest(nativeComposite: source, sensor: old, footprint: CGSize(width: 90, height: 80),
+        var manifest = PanoramaManifest(rendered: source, sensor: old, footprint: CGSize(width: 90, height: 80),
                                        orientation: .degrees90, body: .alpa12Plus)
         manifest.frames[0].camera = "IQ4 150MP"
         let read = try XCTUnwrap(PanoramaManifest.read(from: manifest.metadata()))
@@ -110,7 +110,17 @@ final class LCCLegacySensorGeometryTests: XCTestCase {
             XCTAssertEqual(scene.sensor?.width, 53.4, name)
             XCTAssertEqual(scene.sensor?.height, 40, name)
             XCTAssertNotNil(summary.match(camera: scene.camera, exifOrientation: scene.orientation, sensor: scene.sensor), name)
-            if scene.url.pathExtension.lowercased() != "tif" {
+            if scene.url.pathExtension.lowercased() == "tif" {
+                var format = LCCSensorFormat()
+                format.configure(for: scene, embedded: nil)
+                let manifest = try XCTUnwrap(format.geometry(source: scene, embedded: nil, body: .alpa12Plus, orientation: .degrees0))
+                XCTAssertNil(manifest.frames.first?.nativeFootprintMM)
+                let result = try LCCCorrectionEngine.postProcess(scene: scene, manifest: manifest, profile: profile)
+                try LCCCorrectionEngine.validatePreview(result.plan)
+                XCTAssertEqual(result.plan.lccState?.coveredFraction, 1)
+                XCTAssertEqual(result.manifest.correctionMethod, "rendered-rgb-post-correction")
+                XCTAssertEqual(result.plan.outputSize, scene.size)
+            } else {
                 let result = try LCCCorrectionEngine.single(scene: scene, profile: profile, refine: false, body: .alpa12Plus)
                 XCTAssertEqual(result.plan.lccState?.coveredFraction, 1, name)
                 try LCCCorrectionEngine.validatePreview(result.plan)
