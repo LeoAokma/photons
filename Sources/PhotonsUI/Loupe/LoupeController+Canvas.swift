@@ -1311,11 +1311,14 @@ extension LoupeController {
     /// 611 — the one source ↔ canvas map both the heal click and the brush ring read. `nil` only
     /// when there is no projection yet (a legacy `LoupeMapping` without its `FrameTransform`).
     func healSourceMapping() -> HealSourceMapping? {
-        guard let framing = framing(),
-              let transform = framing.mapping(of: viewState).transform else { return nil }
+        guard let framing = framing() else { return nil }
+        let mapping = framing.mapping(of: viewState)
+        guard let transform = mapping.transform else { return nil }
         return HealSourceMapping(
             transform: transform,
             backingScale: backingScale,
+            // 613 — the same `min(frameWidth, frameHeight)` the card and the 610 cap read.
+            sourceShortEdgePixels: min(mapping.frameWidth, mapping.frameHeight),
             lensProfile: frameState.graph?.lensProfileForSourceMapping,
             optics: session?.edit.optics ?? .identity)
     }
@@ -1465,11 +1468,19 @@ extension LoupeController {
         healRingRadiusInPoints.map { $0 * 2 }
     }
 
-    /// 612 — the **drawn** ring's diameter: the diagonal of the polygon's bounding box, i.e. the same
-    /// value `refreshHealRing` handed to `show(...)`. `nil` while no ring is on screen.
+    /// 612 — the **drawn** ring's diameter. 613 — it is the **nominal** `2 × fraction × shortEdgePoints`
+    /// (the card's diameter), not the polygon's bounding-box diagonal. The diagonal of a circle is
+    /// `√2 ×` its diameter, and the containment halo added the rest of the old 1.4510 factor; reading
+    /// the diagonal is what made the ring look 45 % larger than the card. Reverse gate
+    /// `HealRingScale613.reportsBoundingBoxDiagonal` restores that old reading.
     public var healRingDiameter: Double? {
-        let diameter = Double(canvasView.brushRing.drawnDiameter)
-        return diameter.isFinite && diameter > 0 ? diameter : nil
+        let value: Double
+        if HealRingScale613.reportsBoundingBoxDiagonal {
+            value = Double(BrushRingView.boundingBoxDiagonal(of: canvasView.brushRing.ringPolygon))
+        } else {
+            value = Double(canvasView.brushRing.drawnDiameter)
+        }
+        return value.isFinite && value > 0 ? value : nil
     }
 
     /// §3.4 — the ring exists only while the tool is armed and the pointer is over the canvas. Reading
@@ -1537,9 +1548,10 @@ extension LoupeController {
             canvasView.brushRing.hide()
             return
         }
-        // 612 — the polygon and the diameter are **one truth**: both come from this fraction, and
-        // the diameter handed to the view is the polygon's own bounding-box diagonal, not a second
-        // `radius × 2` that could disagree with the shape the user sees under a keystone/shear.
+        // 612 — the polygon and the diameter are **one fraction**. 613 — the diameter is the card's
+        // nominal `2 × fraction × shortEdgePoints`, **not** the polygon's bounding-box diagonal: for
+        // a circle the diagonal is `√2 ×` the diameter (and the halo added the rest), which is the
+        // hidden 1.4510 the report measured. The polygon still carries the S0 shape for drawing.
         let fraction = healRingFraction(at: point, mapping: mapping,
                                         shortEdgePoints: projection.shortEdgePoints)
         let polygon = mapping.ringPolygonInViewPoints(center: center, radius: fraction)
@@ -1547,8 +1559,13 @@ extension LoupeController {
             canvasView.brushRing.hide()
             return
         }
+        let nominalDiameter = 2 * fraction * projection.shortEdgePoints
+        guard nominalDiameter.isFinite, nominalDiameter > 0 else {
+            canvasView.brushRing.hide()
+            return
+        }
         canvasView.brushRing.show(center: point,
-                                  diameter: BrushRingView.boundingBoxDiagonal(of: polygon),
+                                  diameter: CGFloat(nominalDiameter),
                                   polygon: polygon)
     }
 
