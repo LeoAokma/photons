@@ -41,7 +41,28 @@ final class LCCProfileTests:XCTestCase {
         XCTAssertEqual(second.captures.count, 6)
         let catalog = store.catalog()
         XCTAssertTrue(catalog.issues.isEmpty)
-        XCTAssertEqual(catalog.profiles.count, 7)
+        XCTAssertEqual(catalog.profiles.count, 9)
+        for (name, count, seconds) in [("APO-Digitar 43XL", 44, 0.50), ("APO-Digitar 60XL", 25, 0.47)] {
+            let summary = try XCTUnwrap(catalog.profiles.first { $0.name == name })
+            XCTAssertEqual(summary.camera, "IQ4 150MP")
+            XCTAssertEqual(summary.aperture, 11)
+            XCTAssertEqual(summary.calibrationBody, .alpa12Plus)
+            let profile = try store.load(summary.id)
+            XCTAssertEqual(profile.captures.count, count)
+            for plate in profile.captures {
+                XCTAssertEqual(plate.sensorWidth, 53.4)
+                XCTAssertEqual(plate.sensorHeight, 40)
+                XCTAssertEqual(plate.orientation, .landscape)
+                XCTAssertEqual(plate.iso, 100)
+                XCTAssertEqual(try XCTUnwrap(plate.exposureSeconds), seconds, accuracy: 1e-6)
+                XCTAssertEqual(plate.grid.space, "camera-cfa-normalized-v2")
+                XCTAssertEqual(plate.renderGrid?.space, "apple-linear-srgb-6500K-v1")
+            }
+            if count == 44 {
+                XCTAssertEqual(profile.captures.first { $0.filename == "P0007776.dng" }?.shiftX, 5)
+                XCTAssertEqual(profile.captures.first { $0.filename == "P0007781.dng" }?.shiftX, -5)
+            }
+        }
         for name in ["APO-Digitar 43XL + 2i", "APO-Digitar 60XL + 2i",
                      "APO Sironar Digital 105/5.6", "APO-Digitar 120AA", "APO-Digitar 120N"] {
             let sample = try XCTUnwrap(catalog.profiles.first { $0.name == name })
@@ -70,6 +91,25 @@ final class LCCProfileTests:XCTestCase {
         try store.installBundledProfile()
         XCTAssertEqual(try Data(contentsOf:url),before)
         XCTAssertEqual(try store.load(profile.id).name,"我的测量")
+    }
+    func testPreviouslyImportedIQ4CalibrationsUpgradeOnlyWhenUnedited() throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_IQ4_SENSOR_FIXTURES"] else {
+            throw XCTSkip("Set PHOTONS_IQ4_SENSOR_FIXTURES to the original IQ4 profiles")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LCCProfileStore(directory: root)
+        for name in ["APO-Digitar 60XL 5440", "APO-digitar 43XL 5440"] {
+            let file = URL(fileURLWithPath: path).appendingPathComponent(name + ".photonslcc")
+            var original = try LCCProfileCodec.decode(Data(contentsOf: file))
+            _ = try store.importProfile(original, keepingBoth: false)
+            try store.installBundledProfile()
+            XCTAssertEqual(try store.load(original.id).aperture, 11)
+            original.notes = "My calibration notes"
+            try store.save(original)
+            try store.installBundledProfile()
+            XCTAssertEqual(try store.load(original.id), original)
+        }
     }
     func testUpgradingPreviouslyShippedProfilesRetainsOriginalMeasurements() throws {
         guard let path = ProcessInfo.processInfo.environment["PHOTONS_PREVIOUS_LCC_BUNDLE"] else {

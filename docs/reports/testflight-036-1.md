@@ -4,6 +4,7 @@
 |---|---|---|
 | LCC-XBACK-01 | Mac 和 iPad 跨后背校正前确认 | SENSOR-01、SENSOR-02 |
 | LCC-IQ4-01 | 60XL、43XL 实测校验和两端内置资源 | SENSOR-02 |
+| LCC-TIFF-01 | 单张 RGB TIFF 读取实测 RGB 标定 | SENSOR-01，LCC-IQ4-01 提供验收配置 |
 | TF-036-VERSION | 双平台默认版本 0.3.6（1） | 本次发布约定 |
 | TF-036-MAC | Mac 分发签名的本地归档与资源校验 | 上述三项 |
 | TF-036-IPAD | iPad 分发签名的本地归档与资源校验 | 上述三项 |
@@ -15,3 +16,25 @@ Mac 与 iPad 的单张、全景校正入口显示标定后背和目标后背，�
 实现涉及 PhotonsPanorama、PhotonsWorkspaceUI、PhotonsUI、PhotonsMobile 及双语资源。依赖型号预设 `1cdf19a8` 和旧标定几何读取 `5c4a284b`。本项提交由 `git log -1 --grep='^LCC-XBACK-01 '` 定位。
 
 本次 Mac Release 使用 IQ4 实拍 DNG 跑 LCCCrossBodyTests、LCCLegacySensorGeometryTests、StandaloneLCCPreviewTests、LCCPostProcessTests、PanoramaManualLCCTests，27 项中 21 项通过、6 项外部夹具跳过。补入 CFV 原片单跑 StandaloneLCCPreviewTests，3 项全部通过，含上轮跳过的 2 项。Mac 实际窗口显示 CFV 和 IQ4 两个后背及两个操作，点继续后产生校正预览。iPad 模拟器 Debug 构建成功。此项未在实体 iPad 操作警告框。回退本项会恢复跨后背拒绝行为。
+
+## LCC-IQ4-01 · IQ4 150MP 的两份内置 LCC
+
+依赖 SENSOR-02（`5c4a284b`）。两端的工厂目录由 7 份增加到 9 份。配置沿用摄影者的 UUID 和 Alpa 12 Plus 机身记录，镜头名称依照现有大小写规范。f/11 由用户确认。材料没有说明中心滤镜型号。
+
+| 资源 | 实测横幅白板 | 文件中逐帧记录的曝光 | 修订 |
+|---|---:|---|---|
+| `60xl-iq4-150mp.photonslcc` | 25 | 0.47 s，ISO 100 | 全部为 14204 × 10652 像素。把误填的 43.8 × 32.9 mm 改为 53.4 × 40 mm，同步调整 CFA 和 RGB 网格的毫米坐标 |
+| `43xl-iq4-150mp.photonslcc` | 44 | 0.50 s，ISO 100 | 旧版 54 × 40 mm 通过现有迁移转换为实际尺寸。经用户确认，P0007776 横移改为 +5 mm，P0007781 保留 −5 mm |
+
+方向核查按右／上为正，在公共像圈位置比较白板。用 1.5 mm 网格采样，去除边缘 1.4 mm 和低于各帧亮区 5 EV 的点。每对重叠白板先减去其亮度差中位数，取绝对偏差的第 75 百分位，再对有效帧对取中位数。这一步排除整张白板的亮度差，只用于比较方向。60XL 的 275 对在原方向为 0.0104 EV，左右镜像为 0.5625、上下镜像为 0.2771、旋转 180° 为 0.6154 EV。RGB 实测网格分别为 0.0118、0.5627、0.2758、0.6158 EV。将任一张单独水平、垂直或双轴翻转都未改善其与其他帧的一致性。另测交换轴及正负 90°，误差均超过 0.45 EV。43XL 的 P0007776 与其余白板比较，改标前后从 0.3973 降到 0.0215 EV，RGB 从 0.4002 降到 0.0245 EV。
+
+另用重叠处绿色通道的中位数差估计每张整幅亮度，60XL 约相差 1.37 EV，43XL 为 0.56 EV。每组内快门和 ISO 完全一致，按用户要求保留原始曝光。独立解压两份输入与成品，69 张的 CFA、RGB 采样、标准误、缩略图、曝光和帧 ID 逐项一致。此检查使用标定文件中的实测数据，未取得 60XL 的独立场景原片评估成像效果。
+
+| 镜头 | 收到的文件 SHA-256 | 内置成品 SHA-256 |
+|---|---|---|
+| 60XL | `5ac4908e0afb95620630ee11ddeabd41614fd3040075ba822f2a19701223ba16` | `ffec5024b82f42279a8a09c44c64f34530308c61040e5e46c49506ea8af56aca` |
+| 43XL | `1362618edcd3ae4a92a55f591c4bd31304597a21c3c083c0b18baf535646b74d` | `f43457c4bc6b1e0a44c6961fe841433b31bcc550417eed63e7f08cc099e666ab` |
+
+PhotonsPanorama 的资源目录、LCCProfileStore 和 LCCProfileTests 包含这项变化。对规范化解码结果计算摘要。由导入流程重编码的原始配置也能升级，用户编辑过的配置保留。Release 的 43XL 配置在原始 IIQ 和全尺寸 Bayer DNG 上均得到 100% 覆盖的有效预览。提交以 `git log -1 --grep='^LCC-IQ4-01 '` 定位。
+
+本次 Release 运行 LCCProfileTests 与 LCCBundledEdgeTests，第一轮 10 项通过、1 项按需生成夹具跳过。补充原始两份文件后，新加的旧配置导入升级／编辑保护 XCTest 通过。

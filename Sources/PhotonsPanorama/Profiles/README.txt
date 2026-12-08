@@ -27,8 +27,8 @@ and the physical coordinates themselves. Repeated loads do not accumulate shifts
 Frozen export masks, gain maps and previously recorded optical origins are reused.
 
 43XL + iiic / Hasselblad CFV 100C / f/11 / infinity
-All profiles currently supplied with Photons are user-generated calibration files,
-created and shared by the developer acting as a user, not official/certified lens profiles.
+The profiles supplied with Photons are user-generated calibration files shared by
+the developer and testers. The lens and camera manufacturers have not certified them.
 They use the same readable, unencrypted format as other user profiles and may be
 viewed, copied, imported and exported. Installing an app update does not replace an
 existing user copy. Importing a profile with the same ID requires explicit replacement.
@@ -43,7 +43,13 @@ flats. These cover 43XL + 2i, 60XL + 2i, APO Sironar Digital 105/5.6, 120AA
 and 120N. All record f/11 except 120AA, whose aperture was left unspecified.
 The XY profiles use their own recorded shifts.
 
-The application copies the seven bundled calibrations into Application Support/Photons/LensProfiles
+The IQ4 150MP profiles for the APO-Digitar 43XL and 60XL were supplied by a
+Photons tester. Both were measured on an Alpa 12 Plus at f/11 and ISO 100.
+The 43XL has 44 landscape captures at 0.50 s and the 60XL has 25 at 0.47 s.
+Both use 53.4 × 40 mm geometry. The 43XL plate P0007776 is at +5 mm horizontal.
+All brightness and color samples retain their recorded values.
+
+The application copies the nine bundled calibrations into Application Support/Photons/LensProfiles
 on first use. User-created profiles live there too. A profile is a losslessly compressed
 binary property list with a versioned JSON catalog header and SHA-256 integrity digest.
 

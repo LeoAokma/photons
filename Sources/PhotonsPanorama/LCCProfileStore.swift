@@ -112,6 +112,25 @@ public struct LCCProfileStore {
         42_229_618: "d25fa4a33a1fc7fbd45849b29799362535b7abf80b3e1279411861dac509cd41",
         3_702_535: "b99a41830f51423cde2fff5409c83b1e42bd3a1e6c2b488c76f7593ce344de27"
     ]
+    // The import command re-encodes a profile. Match its decoded contents so a different
+    // plist/JSON key order cannot strand a tester on the original calibration.
+    private static let originalIQ4Profiles = [
+        "60xl-iq4-150mp": ("APO-Digitar 60XL 5440", "c562e4bfabd78e177aaa35389269980be15b523c571496efda797e97dc8af35c"),
+        "43xl-iq4-150mp": ("APO-digitar 43XL 5440", "3e5953c43e3c7577e782a34546486cd12e6e621dd748783f8e84e5110ec58bb4")
+    ]
+    private static func isSuperseded(_ file: URL, sample: String) throws -> Bool {
+        if let (name, digest) = originalIQ4Profiles[sample] {
+            guard let summary = try? LCCProfileCodec.summary(at: file), summary.aperture == nil,
+                  summary.name == name else { return false }
+            let profile = try LCCProfileCodec.decode(Data(contentsOf: file, options: .mappedIfSafe))
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            return SHA256.hash(data: try encoder.encode(profile)).map { String(format: "%02x", $0) }.joined() == digest
+        }
+        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              let digest = supersededSamples[size] else { return false }
+        return SHA256.hash(data: try Data(contentsOf: file, options: .mappedIfSafe)).map { String(format: "%02x", $0) }.joined() == digest
+    }
 
     private static let creationExampleName = "60xl-2i-cfv100c"
     public static var creationExampleURL: URL? {
@@ -126,6 +145,8 @@ public struct LCCProfileStore {
         (UUID(uuidString: "5AB9D0D2-4FAE-4727-9BBC-956124FDAB49")!, "105-apo-sironar-digital-cfv100c"),
         (UUID(uuidString: "1324F825-CAE8-4D19-96C8-DF0DB88DD2AF")!, "120aa-cfv100c"),
         (UUID(uuidString: "DEE978A6-D990-42A4-885A-FFA3912DD06C")!, "120n-cfv100c"),
+        (UUID(uuidString: "7CB9B641-FBFE-4E3D-8EBF-E07BEDD25B27")!, "43xl-iq4-150mp"),
+        (UUID(uuidString: "D10D0052-3853-40F7-9F7A-46310D413C20")!, "60xl-iq4-150mp"),
     ]
 
     public let directory: URL
@@ -139,12 +160,7 @@ public struct LCCProfileStore {
         for (id, name) in Self.bundledSamples {
             let target = url(for: id)
             let installed = FileManager.default.fileExists(atPath: target.path)
-            if installed {
-                guard let size = try target.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      let previous = Self.supersededSamples[size] else { continue }
-                let data = try Data(contentsOf: target, options: .mappedIfSafe)
-                guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == previous else { continue }
-            }
+            if installed, try !Self.isSuperseded(target, sample: name) { continue }
             guard let source = Bundle.module.url(forResource: name, withExtension: "photonslcc", subdirectory: "Profiles") else {
                 throw PanoramaFailure(L10n.tr("a76334bd19b7"))
             }
