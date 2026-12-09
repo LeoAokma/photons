@@ -91,3 +91,14 @@ Mac 单张沙盒导入修复（`8b2898c8`）、型号画幅预设（`1cdf19a8`�
 ### TF-036-DEV-IPAD · iPad 上传
 
 对 iPad 归档运行 `python3 local/testflight-036-1/verify.py ios local/testflight-036-1`，版本、签名、符号和 9 份 LCC 核对通过。使用 `xcodebuild -exportArchive` 和 `local/testflight-035-26/ios-upload.plist` 上传原归档。Xcode 在纽约时间 11:34:52 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。内置浏览器的 iOS Build Uploads 显示 0.3.6（1）进入 Processing。上传日志保存在 `local/testflight-036-1/ios-upload.log`。提交可用 `git log -1 --grep='^TF-036-DEV-IPAD '` 定位。
+
+### TF-036-DEV-GROUP · Developer Beta 内部测试
+
+依赖 macOS 上传 `df780c2d` 和 iPad 上传 `b3899ba7`。在内置浏览器中分别打开两份构建，各自只勾选 Developer Beta 并添加。重新加载群组的 Builds 页面，5 位内部测试者可用，以下两行均显示 Testing，有效期均显示剩余 90 天。[Developer Beta 构建列表](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9/builds)
+
+| 平台 | 构建 | 群组状态 |
+|---|---|---|
+| macOS | [0.3.6（1）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/ebd9d654-6ec5-48ab-af06-2d87743a17af) | Testing |
+| iPad（App Store Connect 列为 iOS） | [0.3.6（1）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/e23bf42a-d65c-4909-94f6-9f97136c9cfa) | Testing |
+
+本次核验止于 Apple 确认可安装，未在实体设备从 TestFlight 安装。群组记录提交可用 `git log -1 --grep='^TF-036-DEV-GROUP '` 定位。
