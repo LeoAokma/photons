@@ -75,3 +75,15 @@ LCC-TIFF-01 后续完整筛选回归共 16 项，12 项通过，4 项外部拼�
 | `git log -1 --grep='^TF-036-MAC '` | TF-036-MAC，Mac 归档和本地安装核验 |
 
 Mac 单张沙盒导入修复（`8b2898c8`）、型号画幅预设（`1cdf19a8`）及旧配置尺寸迁移（`5c4a284b`）也在本版内。见[导入复现记录](macos-single-photo-import.md)和[后背尺寸核对记录](digital-back-sizes.md)。
+
+## Developer Beta 分发（2026-12-09）
+
+| 追踪编号 | 交付 | 前序依赖 |
+|---|---|---|
+| TF-036-DEV-MAC | 上传 macOS 0.3.6（1） | TF-036-MAC（`e1ffb6e0`） |
+| TF-036-DEV-IPAD | 上传 iPad 0.3.6（1） | TF-036-IPAD（`ab02420f`） |
+| TF-036-DEV-GROUP | 在 Developer Beta 群组核实两端可测试状态 | 两个平台上传并完成 Apple 处理 |
+
+### TF-036-DEV-MAC · macOS 上传
+
+重新运行 `python3 local/testflight-036-1/verify.py macos local/testflight-036-1` 核对已归档的版本、签名、调试符号和 9 份 LCC，退出码为 0。使用 `xcodebuild -exportArchive` 和已有的 `local/testflight-035-26/macos-upload.plist` 上传该归档，保留指定构建号。Xcode 在纽约时间 11:34:41 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。内置浏览器的 macOS Build Uploads 显示 0.3.6（1）进入 Processing。上传日志保存在 `local/testflight-036-1/macos-upload.log`。提交可用 `git log -1 --grep='^TF-036-DEV-MAC '` 定位。
