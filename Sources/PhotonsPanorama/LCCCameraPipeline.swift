@@ -99,6 +99,20 @@ enum LCCCameraPipeline {
         return CIImage(bitmapData:data,bytesPerRow:w*16,size:CGSize(width:w,height:h),format:.RGBAf,colorSpace:PanoramaEngine.linearSpace)
             .oriented(forExifOrientation:Int32(raw.orientation))
     }
+    static func asShotWhiteBalance(_ raw: CameraMosaic) throws -> LCCWhiteBalanceReading? {
+        guard let neutral = raw.asShotNeutral else { return nil }
+        // A native RAW and the CFA DNG can assign different kelvin/tint coordinates to the
+        // same camera neutral. Read the pair from the decoder used for corrected pixels.
+        return try balanceReading(raw.dng().data, neutral: neutral)
+    }
+
+    private static func balanceReading(_ data: Data, neutral: SIMD3<Double>) throws -> LCCWhiteBalanceReading {
+        guard let filter = CIRAWFilter(imageData: data, identifierHint: "com.adobe.raw-image") else {
+            throw PanoramaFailure(L10n.tr("05cb7d84c9df"))
+        }
+        return .init(temperature: filter.neutralTemperature, tint: filter.neutralTint, neutral: neutral)
+    }
+
     static func whiteBalance(_ raw:CameraMosaic,gain:LCCCameraGainMap,whitePlate:Bool) throws->LCCWhiteBalanceReading {
         var r:[Double]=[],b:[Double]=[],greens:[Double]=[]
         let stridePixels=max(2,(raw.width/100)/2*2)
@@ -121,9 +135,7 @@ enum LCCCameraPipeline {
             r=selected.map {r[$0]};b=selected.map {b[$0]}
         }
         let neutral=[median(r),1,median(b)]
-        let dng=raw.dng(neutral:neutral)
-        guard let filter=CIRAWFilter(imageData:dng.data,identifierHint:"com.adobe.raw-image") else {throw PanoramaFailure(L10n.tr("05cb7d84c9df"))}
-        return LCCWhiteBalanceReading(temperature:filter.neutralTemperature,tint:filter.neutralTint,neutral:SIMD3(neutral[0],1,neutral[2]))
+        return try balanceReading(raw.dng(neutral: neutral).data, neutral: SIMD3(neutral[0], 1, neutral[2]))
     }
     /// Sensor clipping is different from post-LCC overexposure. Reconstruct only saturated
     /// channels from surviving channels and the local highlight colour. Never shift scene WB to

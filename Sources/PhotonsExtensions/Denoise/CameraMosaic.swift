@@ -13,6 +13,13 @@ public struct CameraMosaic {
     private var metadata:[UInt16:TIFFEntry]
     public var neutral:[Double] { metadata[50728]?.numbers ?? [1,1,1] }
 
+    /// Camera-space white point recorded by the back, normalized to green.
+    public var asShotNeutral: SIMD3<Double>? {
+        guard let channels = metadata[50728]?.numbers, channels.count == 3,
+              channels.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
+        return SIMD3(channels[0] / channels[1], 1, channels[2] / channels[1])
+    }
+
     // Module fixture initializer: the production reader always obtains this information from RAW.
     init(width:Int,height:Int,samples:[Float],pattern:[Int],orientation:Int=1,neutral:[Double],matrix:[Double]) {
         self.width=width;self.height=height;self.samples=samples;self.pattern=pattern;self.orientation=orientation

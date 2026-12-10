@@ -244,7 +244,7 @@ final class LCCWindowModel: ObservableObject {
                     render = { point, token in
                         let plan=try engine.applyingLCC(session.preparedPlan,profile:profile,fields:session.fields,
                             offsetMM:point,sensor:sensor,crop:false,cancellation:token,rebuildSeams:false,
-                            protectHighlights:false,whiteBalanceOverride:session.preparedPlan.whiteBalance,
+                            protectHighlights:false,
                             cameraBody:body,bodyOrientation:orientation)
                         try LCCCorrectionEngine.validatePreview(plan)
                         return plan

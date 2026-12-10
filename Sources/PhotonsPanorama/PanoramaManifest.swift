@@ -99,7 +99,7 @@ public struct PanoramaManifest: Codable {
         registrationMode=plan.registrationMode
         version=plan.warps == nil ? 1:2
         projection=plan.warps == nil ? "translation":"projective"
-        whiteBalance=plan.whiteBalance.map {[$0.0,$0.1]}
+        whiteBalance=(plan.lccState?.whiteBalance ?? plan.whiteBalance).map {[$0.0,$0.1]}
         exposureGains=plan.gains
         if !plan.photometricGains.isEmpty {
             let context=CIContext(options:[.workingColorSpace:PanoramaEngine.linearSpace,.cacheIntermediates:false])

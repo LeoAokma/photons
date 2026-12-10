@@ -375,10 +375,10 @@ public struct PanoramaLCCState {
 }
 
 extension PanoramaEngine {
-    public func prepareLCCImages(_ original:PanoramaPlan,cancellation:PanoramaCancellation = .init(),progress:Progress = {_ in}) throws -> PanoramaPlan {
+    public func prepareLCCImages(_ original:PanoramaPlan,selectedFlats:[URL:URL] = [:],cancellation:PanoramaCancellation = .init(),progress:Progress = {_ in}) throws -> PanoramaPlan {
         var plan=original
         if plan.originalPreviewImages==nil {plan.originalPreviewImages=plan.previewImages}
-        if plan.lccLinearPreviewImages==nil {
+        if plan.lccLinearPreviewImages == nil || !selectedFlats.isEmpty {
             var images:[CIImage]=[],raws:[CameraMosaic?]=[],flats:[CameraMosaic?]=[]
             let records=LCCPairingStore().records()
             for (i,source) in plan.sources.enumerated() {
@@ -386,8 +386,9 @@ extension PanoramaEngine {
                 if source.supportsCameraMosaic {
                     let raw=try LCCCameraPipeline.read(source,maxDimension:LCCCameraPipeline.previewLongEdge)
                     raws.append(raw);images.append(LCCCameraPipeline.cameraImage(raw))
-                    if let pair=records.first(where:{$0.scene==source.url.standardizedFileURL}) {
-                        let flatAccess=FileAccessStore.shared.access(to:pair.flat)
+                    let key = source.url.standardizedFileURL
+                    if let flatURL = selectedFlats[key] ?? records.first(where: { $0.scene == key })?.flat {
+                        let flatAccess=FileAccessStore.shared.access(to:flatURL)
                         defer {withExtendedLifetime(flatAccess) {}}
                         let flat=try PanoramaSource(url:flatAccess.url)
                         guard LCCInspector.incompatibility(scene:source,flat:flat)==nil else {throw PanoramaFailure(L10n.tr("ee285a263f1c"))}
@@ -524,18 +525,30 @@ extension PanoramaEngine {
             exposureEV:exposureEV,protectHighlights:protectHighlights,cameraBody:cameraBody,bodyOrientation:bodyOrientation)
         let base=plan.lccLinearPreviewImages ?? plan.previewImages
         var cameraGains=[LCCCameraGainMap?](repeating:nil,count:plan.sources.count)
-        var readings:[LCCWhiteBalanceReading]=[],flatReadings:[LCCWhiteBalanceReading]=[]
+        var flatReadings: [LCCWhiteBalanceReading] = []
         for i in plan.sources.indices {
             guard let field=matches[i],field.isCameraSpace else {continue}
-            guard let raw=plan.lccRawPreviews?[i] else {throw PanoramaFailure(L10n.tr("8c0a27d8b9db" , String(describing: (plan.sources[i].url.lastPathComponent))))}
+            guard plan.lccRawPreviews?[i] != nil else {throw PanoramaFailure(L10n.tr("8c0a27d8b9db" , String(describing: (plan.sources[i].url.lastPathComponent))))}
             let map=LCCCameraGainMap(field:field,source:plan.sources[i],origin:plan.origins[i],panoramaSize:plan.size,sensor:sensor)
             cameraGains[i]=map
             if let flat=plan.lccFlatPreviews?[i] {
                 flatReadings.append(try LCCCameraPipeline.whiteBalance(flat,gain:map,whitePlate:true))
             }
-            if flatReadings.isEmpty {readings.append(try LCCCameraPipeline.whiteBalance(raw,gain:map,whitePlate:false))}
         }
-        let wbReadings=flatReadings.isEmpty ? readings:flatReadings
+        var wbReadings = flatReadings
+        var wbSource = "4b3606bb6ea6"
+        if wbReadings.isEmpty {
+            wbSource = "f61860846778"
+            for i in cameraGains.indices {
+                guard let map = cameraGains[i], let raw = plan.lccRawPreviews?[i] else { continue }
+                if let reading = try LCCCameraPipeline.asShotWhiteBalance(raw) {
+                    wbReadings.append(reading)
+                } else {
+                    wbReadings.append(try LCCCameraPipeline.whiteBalance(raw, gain: map, whitePlate: false))
+                    wbSource = "81f4b75a4c48"
+                }
+            }
+        }
         let wb:(Float,Float)?=whiteBalanceOverride ?? (wbReadings.isEmpty ? nil:(wbReadings.reduce(0){$0+$1.temperature}/Float(wbReadings.count),wbReadings.reduce(0){$0+$1.tint}/Float(wbReadings.count)))
         let neutral:SIMD3<Double>?=wbReadings.isEmpty ? nil:wbReadings.reduce(SIMD3<Double>.zero){$0+$1.neutral}/Double(wbReadings.count)
         for i in cameraGains.indices {
@@ -543,7 +556,7 @@ extension PanoramaEngine {
         }
         plan.lccState?.cameraGains=cameraGains;plan.lccState?.whiteBalance=wb;plan.lccState?.highlightNeutral=neutral
         plan.lccState?.whiteBalanceWasManual=whiteBalanceOverride != nil
-        plan.lccState?.whiteBalanceSource=whiteBalanceOverride != nil ? L10n.tr("d23649ab6a49"):(flatReadings.isEmpty ? L10n.tr("81f4b75a4c48"):L10n.tr("4b3606bb6ea6"))
+        plan.lccState?.whiteBalanceSource=L10n.tr(whiteBalanceOverride == nil ? wbSource : "d23649ab6a49")
         plan.previewImages=try plan.sources.indices.map {i in
             guard let field=matches[i] else {return (plan.originalPreviewImages ?? plan.previewImages)[i]}
             if let map=cameraGains[i],let raw=plan.lccRawPreviews?[i] {

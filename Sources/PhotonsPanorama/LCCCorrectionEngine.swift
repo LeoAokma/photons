@@ -12,7 +12,12 @@ public enum LCCCorrectionEngine {
         var frame=try LCCCreationFrame(url:flatURL);frame.shiftX=0;frame.shiftY=0;frame.shiftConfirmed=true
         let profile=try LCCProfileBuilder.create(name:"LCC · "+flatURL.lastPathComponent,aperture:nil,notes:"Strict one-to-one flat-field correction",frames:[frame],
             sensorLongEdge:max(sensor.width,sensor.height),sensorShortEdge:min(sensor.width,sensor.height),cancellation:cancellation,progress:progress)
-        return try single(scene:scene,profile:profile,position:.zero,refine:false,cancellation:cancellation,progress:progress).plan
+        let engine = PanoramaEngine()
+        let plan = try engine.prepareLCCImages(engine.singlePhoto(scene, cancellation: cancellation),
+            selectedFlats: [scene.url.standardizedFileURL: flatURL], cancellation: cancellation, progress: progress)
+        return try engine.applyingLCC(plan, profile: profile, fields: fields(profile, cancellation: cancellation),
+            offsetMM: .zero, sensor: sensor, crop: false, cancellation: cancellation, rebuildSeams: false,
+            protectHighlights: false, cameraBody: .alpa12Max)
     }
     public static func fields(_ profile:LCCLensProfile,cancellation:PanoramaCancellation = .init()) throws->[LCCCaptureOrientation:LCCCorrectionField] {
         var fields:[LCCCaptureOrientation:LCCCorrectionField]=[:]
@@ -61,7 +66,7 @@ public enum LCCCorrectionEngine {
             }
         }
         let corrected=try engine.applyingLCC(plan,profile:profile,fields:fields,offsetMM:offset,sensor:sensor,crop:false,
-            cancellation:cancellation,rebuildSeams:false,protectHighlights:false,whiteBalanceOverride:plan.whiteBalance,
+            cancellation:cancellation,rebuildSeams:false,protectHighlights:false,
             cameraBody:body,bodyOrientation:orientation,weightedOffsets:mixture)
         let applied = corrected.lccState?.offsetMM ?? offset
         return (corrected,CGPoint(x:-applied.x,y:-applied.y))

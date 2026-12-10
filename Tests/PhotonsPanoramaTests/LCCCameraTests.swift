@@ -60,6 +60,67 @@ final class LCCCameraTests:XCTestCase {
             for c in 0..<4 {XCTAssertEqual(a[c],b[c],accuracy:0.00001)}
         }
     }
+    func testStandaloneUsesSelectedFlatNeutralAndPreservesUnpairedSceneColor() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let raw = fixture(), flat = dir.appendingPathComponent("flat.dng"), url = dir.appendingPathComponent("scene.dng")
+        try raw.dng().data.write(to: flat)
+        // The camera was deliberately set too warm. Only the selected flat measures the actual light.
+        try raw.dng(neutral: [neutral.x * 0.75, 1, neutral.z * 1.35]).data.write(to: url)
+        let scene = try PanoramaSource(url: url, sensorOverride: .init(width: 36, height: 24, source: "test"))
+        let corrected = try LCCCorrectionEngine.traditional(scene: scene, flatURL: flat)
+        let engine = PanoramaEngine()
+        func ratios(_ image: CIImage) throws -> SIMD2<Double> {
+            let rgb = try XCTUnwrap(PanoramaRaster(image: image, context: engine.context, width: 80, height: 60).rgb(40, 30))
+            return SIMD2(rgb.x / rgb.y, rgb.z / rgb.y)
+        }
+        let measured = try ratios(corrected.previewImages[0])
+        XCTAssertEqual(measured.x, 1, accuracy: 0.025)
+        XCTAssertEqual(measured.y, 1, accuracy: 0.025)
+        var p = profile()
+        p.camera = scene.camera
+        let unpaired = try LCCCorrectionEngine.single(scene: scene, profile: p, position: .zero, refine: false).plan
+        let original = try ratios(engine.singlePhoto(scene).previewImages[0])
+        let kept = try ratios(unpaired.previewImages[0])
+        XCTAssertEqual(kept.x, original.x, accuracy: 0.02)
+        XCTAssertEqual(kept.y, original.y, accuracy: 0.02)
+        let wb = try XCTUnwrap(corrected.lccState?.whiteBalance)
+        XCTAssertEqual(PanoramaManifest(plan: corrected).whiteBalance, [wb.0, wb.1])
+        let restored = try PanoramaSnapshot(plan: corrected).plan()
+        let saved = try XCTUnwrap(restored.lccState?.whiteBalance)
+        XCTAssertEqual(saved.0, wb.0)
+        XCTAssertEqual(saved.1, wb.1)
+        let tiff = dir.appendingPathComponent("corrected.tiff")
+        try engine.export(restored, to: tiff, format: .tiff)
+        let exported = try ratios(XCTUnwrap(CIImage(contentsOf: tiff)))
+        XCTAssertEqual(exported.x, measured.x, accuracy: 0.005)
+        XCTAssertEqual(exported.y, measured.y, accuracy: 0.005)
+        print("Paired flat R/G, B/G: preview \(measured), exported TIFF \(exported)")
+    }
+
+    func testNativeCFVCenterChromaSurvivesStandaloneCorrection() throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_CFV_CENTER_FLAT"] else {
+            throw XCTSkip("Set PHOTONS_CFV_CENTER_FLAT to the centered 43XL + 2i CFV 100C 3FR")
+        }
+        let scene = try PanoramaSource(url: URL(fileURLWithPath: path))
+        let profile = try LCCProfileCodec.decode(Data(contentsOf:
+            URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Sources/PhotonsPanorama/Profiles/43xl-2i-cfv100c.photonslcc")))
+        let plan = try LCCCorrectionEngine.single(scene: scene, profile: profile, position: .zero, refine: false,
+                                                   physicalPosition: true, body: .alpa12XY).plan
+        let context = PanoramaEngine().context
+        func chroma(_ image: CIImage) throws -> SIMD2<Double> {
+            let c = try XCTUnwrap(PanoramaRaster(image: image, context: context, width: 80, height: 60).rgb(40, 30))
+            return SIMD2(c.x / c.y, c.z / c.y)
+        }
+        let before = try chroma(XCTUnwrap(plan.originalPreviewImages?.first))
+        let after = try chroma(plan.previewImages[0])
+        print("CFV 100C center R/G, B/G: original \(before), corrected \(after)")
+        XCTAssertEqual(after.x, before.x, accuracy: 0.02)
+        XCTAssertEqual(after.y, before.y, accuracy: 0.02)
+    }
+
     func testNewSingleFrameProfileKeepsCameraMeasurements() throws {
         let url=FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).dng")
         defer {try? FileManager.default.removeItem(at:url)}
