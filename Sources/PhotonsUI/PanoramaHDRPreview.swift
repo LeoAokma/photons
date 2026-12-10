@@ -202,19 +202,12 @@ final class PanoramaHDRPreviewView: NSView {
     func setImage(_ image: CGImage) {
         guard source !== image else { return }
         source = image
-        let space = CanvasPresenter.Storage.linear16.colorSpace!
-        if ThumbnailMetalRenderer.shared.isAvailable,
-           image.bitsPerComponent == 16, image.bitmapInfo.contains(.floatComponents),
-           image.colorSpace == space {
+        if ThumbnailMetalRenderer.shared.isAvailable {
             surface.image = image
         } else {
-            // ThumbnailMetalSurface's fast upload assumes half-float P3. Convert, do not
-            // merely retag, if a future producer supplies another working colour space.
             let ci = CIImage(cgImage: image)
-            let metal = ThumbnailMetalRenderer.shared.isAvailable
-            surface.image = Self.context.createCGImage(ci, from: ci.extent,
-                format: metal ? .RGBAh : .RGBA8,
-                colorSpace: metal ? space : CGColorSpace(name: CGColorSpace.sRGB)!)
+            surface.image = Self.context.createCGImage(ci, from: ci.extent, format: .RGBA8,
+                colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
         }
         needsLayout = true
     }

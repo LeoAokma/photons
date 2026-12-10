@@ -1,6 +1,8 @@
 import XCTest
 import AppKit
 import Metal
+import CoreImage
+import ImageIO
 import PhotonsCore
 @testable import PhotonsUI
 
@@ -121,6 +123,38 @@ final class ThumbnailPQOrientationTests: XCTestCase {
     }
 
     // MARK: - 1. the two payload families through the same surface
+
+    @MainActor
+    func testSixteenBitIntegerTIFFDisplaysTheSamePatchesAsItsExport() throws {
+        guard ThumbnailMetalRenderer.shared.isAvailable else { throw XCTSkip("no Metal device") }
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3))
+        let context = CIContext(options: [.workingColorSpace: space])
+        let bounds = CGRect(x: 0, y: 0, width: display.width, height: display.height)
+        let frame = CIImage(color: CIColor(red: 0.25, green: 0.25, blue: 0.25, alpha: 0.999, colorSpace: space)!).cropped(to: bounds)
+        let patch = CIImage(color: CIColor(red: 0.625, green: 0.625, blue: 0.625, colorSpace: space)!)
+            .cropped(to: bounds.insetBy(dx: 60, dy: 40))
+        let source = patch.composited(over: frame)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).tiff")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try context.writeTIFFRepresentation(of: source, to: file, format: .RGBA16, colorSpace: space)
+        let tiff = try XCTUnwrap(CIImage(contentsOf: file))
+        let reader = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+        let bitmap = try XCTUnwrap(CGImageSourceCreateImageAtIndex(reader, 0, nil))
+        XCTAssertEqual(bitmap.bitsPerPixel, 64)
+        XCTAssertFalse(bitmap.bitmapInfo.contains(.floatComponents))
+        var expected = [Float](repeating: 0, count: display.width * display.height * 4)
+        context.render(tiff, toBitmap: &expected, rowBytes: display.width * 16,
+                       bounds: bounds, format: .RGBAf, colorSpace: space)
+        try withWindow { window in
+            let preview = try readback(bitmap, in: window)
+            for (x, y) in [(20, 20), (150, 100), (280, 180)] {
+                let index = y * display.width + x
+                XCTAssertGreaterThan(expected[index * 4], 0.24)
+                XCTAssertEqual(preview.px[index], expected[index * 4], accuracy: 0.003,
+                               "Preview vs exported TIFF at (\(x), \(y))")
+            }
+        }
+    }
 
     /// The reference path: a half-float `CGImage` uploaded with `replace`. Row 0 of the `CGImage` is
     /// row 0 of the texture, so the bright quarter stays on top. This is also the guard that the fix

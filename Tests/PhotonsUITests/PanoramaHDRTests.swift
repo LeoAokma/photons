@@ -74,6 +74,38 @@ final class PanoramaHDRTests: XCTestCase {
         XCTAssertGreaterThan(Float(Float16(bitPattern: pixels[(63 * 96) * 4 + 2])), 0.4)
     }
 
+    @MainActor
+    func testHDRPreviewKeepsBrightBlockFromBigEndianHalfFloatImage() throws {
+        guard ThumbnailMetalRenderer.shared.isAvailable else { throw XCTSkip("no Metal device") }
+        let w = 96, h = 64
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3))
+        let background = Float16(bitPattern: 0x3434)
+        var samples = [UInt16]()
+        for y in 0..<h {
+            for x in 0..<w {
+                let value: Float16 = (24..<72).contains(x) && (16..<48).contains(y) ? 0.625 : background
+                samples.append(contentsOf: [value, value, value, 1].map { $0.bitPattern.bigEndian })
+            }
+        }
+        let data = samples.withUnsafeBytes { Data($0) }
+        let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue)
+            .union([.floatComponents, .byteOrder16Big])
+        let image = try XCTUnwrap(CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+            bytesPerRow: w * 8, space: space, bitmapInfo: info, provider: XCTUnwrap(CGDataProvider(data: data as CFData)),
+            decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let view = PanoramaHDRPreviewView()
+        view.frame = CGRect(x: 0, y: 0, width: w, height: h)
+        view.setImage(image)
+        view.layoutSubtreeIfNeeded()
+        let texture = try XCTUnwrap(view.surface.renderForTesting(width: w, height: h))
+        var pixels = [Float16](repeating: 0, count: w * h * 4)
+        pixels.withUnsafeMutableBytes {
+            texture.getBytes($0.baseAddress!, bytesPerRow: w * 8, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        }
+        XCTAssertEqual(Float(pixels[0]), Float(background), accuracy: 0.002)
+        XCTAssertEqual(Float(pixels[(32 * w + 48) * 4]), 0.625, accuracy: 0.002)
+    }
+
     func testPanoramaPinchAnchorsFinalOutputPixelsAndBoundsPanning() throws {
         let pixels = CGSize(width: 24_000, height: 16_000)
         let view = CGSize(width: 900, height: 600)
