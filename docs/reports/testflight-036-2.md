@@ -18,3 +18,9 @@
 归档基于 TF0362-VERSION（`101bfc7e`），位于 `.build/testflight-036-2/Photons-Studio-iPad-0.3.6-2.xcarchive`。分发标识符为 `com.leoaokma.photons`，主程序 UUID 为 `2E7054F1-51BC-3809-AB75-B623CD5BCE95`。`python3 local/testflight-036-2/verify.py ios local/testflight-036-2` 核对版本、签名、调试符号和 9 份内置 LCC，检查通过。iPad 归档通过设备系列、最低系统版本和分发描述文件检查。
 
 纽约时间 2026-12-10 01:27:47，`xcodebuild -exportArchive` 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。使用既有的 `local/testflight-035-26/ios-upload.plist`，Apple 接收的构建号为 2。日志在 `local/testflight-036-2/ios-upload.log`。本次未从 TestFlight 安装，两组分发状态单独核验。回退本地记录不会撤回已经上传的归档。提交以 `git log -1 --grep='^TF0362-IPAD '` 定位。
+
+## TF0362-MAC · macOS 上传
+
+归档基于 TF0362-VERSION（`101bfc7e`），位于 `.build/testflight-036-2/Photons-Studio-Mac-0.3.6-2.xcarchive`。分发标识符为 `com.leoaokma.photons`，主程序 UUID 为 `5458D244-D245-3016-A5AD-DA00279CF87C`。`python3 local/testflight-036-2/verify.py macos local/testflight-036-2` 核对版本、签名、调试符号和 9 份内置 LCC，检查通过。Mac 沙盒诊断成功运行全景 worker，主程序与四个 helper 的 dSYM 全部匹配。另已打开本地 Mac 试用版，窗口显示 101bfc7。
+
+纽约时间 2026-12-10 01:28:53，`xcodebuild -exportArchive` 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。使用既有的 `local/testflight-035-26/macos-upload.plist`，Apple 接收的构建号为 2。日志在 `local/testflight-036-2/macos-upload.log`。本次未从 TestFlight 安装，两组分发状态单独核验。回退本地记录不会撤回已经上传的归档。提交以 `git log -1 --grep='^TF0362-MAC '` 定位。
