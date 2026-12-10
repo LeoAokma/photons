@@ -12,3 +12,9 @@
 ## TF0362-VERSION
 
 在 Mac 的 scripts/App-Info.plist 与 iPad 的 Debug / Release target 配置中把 CFBundleVersion 从 1 递增到 2。市场版本维持 0.3.6。Mac 打包器从同一 plist 取默认值。`plutil -lint` 对项目及 plist 通过，读取 Mac 构建号为 2；打包器 test_testflight.py 的 10 项测试通过，无跳过。该项提交以 `git log -1 --grep='^TF0362-VERSION '` 定位。无外部移植或 PR。已上传的构建号无法通过回退源码重新使用。
+
+## TF0362-IPAD · iPad 上传
+
+归档基于 TF0362-VERSION（`101bfc7e`），位于 `.build/testflight-036-2/Photons-Studio-iPad-0.3.6-2.xcarchive`。分发标识符为 `com.leoaokma.photons`，主程序 UUID 为 `2E7054F1-51BC-3809-AB75-B623CD5BCE95`。`python3 local/testflight-036-2/verify.py ios local/testflight-036-2` 核对版本、签名、调试符号和 9 份内置 LCC，检查通过。iPad 归档通过设备系列、最低系统版本和分发描述文件检查。
+
+纽约时间 2026-12-10 01:27:47，`xcodebuild -exportArchive` 返回 `Upload succeeded` 和 `EXPORT SUCCEEDED`。使用既有的 `local/testflight-035-26/ios-upload.plist`，Apple 接收的构建号为 2。日志在 `local/testflight-036-2/ios-upload.log`。本次未从 TestFlight 安装，两组分发状态单独核验。回退本地记录不会撤回已经上传的归档。提交以 `git log -1 --grep='^TF0362-IPAD '` 定位。
