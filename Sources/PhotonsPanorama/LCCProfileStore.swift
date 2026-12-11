@@ -149,6 +149,7 @@ public struct LCCProfileStore {
         (UUID(uuidString: "7CB9B641-FBFE-4E3D-8EBF-E07BEDD25B27")!, "43xl-iq4-150mp"),
         (UUID(uuidString: "D10D0052-3853-40F7-9F7A-46310D413C20")!, "60xl-iq4-150mp"),
         (UUID(uuidString: "DEE5AED3-96B7-4C16-BE2C-3967F2F9359C")!, "90n-iq4-150mp"),
+        (UUID(uuidString: "02BFF9EE-13F3-44A7-A50E-B35D4671FBA1")!, "120n-iq4-150mp"),
     ]
 
     public let directory: URL

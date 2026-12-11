@@ -41,9 +41,10 @@ final class LCCProfileTests:XCTestCase {
         XCTAssertEqual(second.captures.count, 6)
         let catalog = store.catalog()
         XCTAssertTrue(catalog.issues.isEmpty)
-        XCTAssertEqual(catalog.profiles.count, 10)
+        XCTAssertEqual(catalog.profiles.count, 11)
         for (name, count, seconds) in [("APO-Digitar 43XL", 44, 0.50), ("APO-Digitar 60XL", 25, 0.47),
-                                       ("APO-digitar 90N 5440", 25, 0.574348986)] {
+                                       ("APO-digitar 90N 5440", 25, 0.574348986),
+                                       ("APO-Digitar 120N 5440", 25, 0.466515988)] {
             let summary = try XCTUnwrap(catalog.profiles.first { $0.name == name })
             XCTAssertEqual(summary.camera, "IQ4 150MP")
             XCTAssertEqual(summary.aperture, 11)
