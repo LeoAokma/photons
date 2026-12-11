@@ -116,7 +116,8 @@ public struct LCCProfileStore {
     // plist/JSON key order cannot strand a tester on the original calibration.
     private static let originalIQ4Profiles = [
         "60xl-iq4-150mp": ("APO-Digitar 60XL 5440", "c562e4bfabd78e177aaa35389269980be15b523c571496efda797e97dc8af35c"),
-        "43xl-iq4-150mp": ("APO-digitar 43XL 5440", "3e5953c43e3c7577e782a34546486cd12e6e621dd748783f8e84e5110ec58bb4")
+        "43xl-iq4-150mp": ("APO-digitar 43XL 5440", "3e5953c43e3c7577e782a34546486cd12e6e621dd748783f8e84e5110ec58bb4"),
+        "90n-iq4-150mp": ("APO-digitar 90N 5440", "0f1e23e47a08c9518d42ac7193706218f3a8b5da004e1e363f643388c49980f0")
     ]
     private static func isSuperseded(_ file: URL, sample: String) throws -> Bool {
         if let (name, digest) = originalIQ4Profiles[sample] {
@@ -147,6 +148,7 @@ public struct LCCProfileStore {
         (UUID(uuidString: "DEE978A6-D990-42A4-885A-FFA3912DD06C")!, "120n-cfv100c"),
         (UUID(uuidString: "7CB9B641-FBFE-4E3D-8EBF-E07BEDD25B27")!, "43xl-iq4-150mp"),
         (UUID(uuidString: "D10D0052-3853-40F7-9F7A-46310D413C20")!, "60xl-iq4-150mp"),
+        (UUID(uuidString: "DEE5AED3-96B7-4C16-BE2C-3967F2F9359C")!, "90n-iq4-150mp"),
     ]
 
     public let directory: URL

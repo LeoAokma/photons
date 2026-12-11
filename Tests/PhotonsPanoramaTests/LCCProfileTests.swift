@@ -41,8 +41,9 @@ final class LCCProfileTests:XCTestCase {
         XCTAssertEqual(second.captures.count, 6)
         let catalog = store.catalog()
         XCTAssertTrue(catalog.issues.isEmpty)
-        XCTAssertEqual(catalog.profiles.count, 9)
-        for (name, count, seconds) in [("APO-Digitar 43XL", 44, 0.50), ("APO-Digitar 60XL", 25, 0.47)] {
+        XCTAssertEqual(catalog.profiles.count, 10)
+        for (name, count, seconds) in [("APO-Digitar 43XL", 44, 0.50), ("APO-Digitar 60XL", 25, 0.47),
+                                       ("APO-digitar 90N 5440", 25, 0.574348986)] {
             let summary = try XCTUnwrap(catalog.profiles.first { $0.name == name })
             XCTAssertEqual(summary.camera, "IQ4 150MP")
             XCTAssertEqual(summary.aperture, 11)
@@ -99,7 +100,7 @@ final class LCCProfileTests:XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = LCCProfileStore(directory: root)
-        for name in ["APO-Digitar 60XL 5440", "APO-digitar 43XL 5440"] {
+        for name in ["APO-Digitar 60XL 5440", "APO-digitar 43XL 5440", "APO-Digitar 90N 5440"] {
             let file = URL(fileURLWithPath: path).appendingPathComponent(name + ".photonslcc")
             var original = try LCCProfileCodec.decode(Data(contentsOf: file))
             _ = try store.importProfile(original, keepingBoth: false)
