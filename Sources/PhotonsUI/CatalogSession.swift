@@ -406,6 +406,11 @@ public final class CatalogSession {
         return catalog
     }
 
+    func catalogForTransfer() throws -> Catalog {
+        guard let catalog else { throw CocoaError(.fileNoSuchFile) }
+        return catalog
+    }
+
     private var catalog: Catalog?
 
     /// Where the filter bar's state is remembered (043). Injectable so a test runs against its own

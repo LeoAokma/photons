@@ -75,3 +75,11 @@
 本次验证用 `swift test --filter 'LightroomMigrationTests/testCatalogOnly|LightroomMigrationTests/testAdjustmentToggle|LibraryMergeTests'`，8 项通过。实际用临时 PNG 分别跑 ImportService 和关闭调整的 LightroomMigration，检查重复 1、冲突 0。
 
 只处理未编辑基线。对确实不同的额外历史仍保守保留。回退后中性版本可能重复。
+
+## LIB-MIGRATE-UI · 在文件菜单提供可选显影调整的 Lightroom 迁移流程
+
+依赖 LIB-LR、LIB-ADJUST、LIB-MERGE 及三项校正。AppKit 新增 Lightroom…，默认勾选“包含原先的调整”，说明近似转换范围和预览排除。后台转换与预检提供可取消的进度面板。转换完成才选择合并或新建。合并当前库不再选择文件夹。单独保存可选原目录或新文件夹，自动避免重名，再选择打开或保留当前库。附中英界面。
+
+本次验证用 `PHOTONS_LANGUAGE=zh-Hans swift test --filter 'LibraryTransferUITests|RecentLibraryUITests|ImportUITests'`，29 项通过。首次扩展测试发现改变了原菜单顺序，已改在授权入口下方另组并复测。模拟选择的测试库都在临时目录，验证开关、进度窗口结束、合并刷新、保留、打开、取消、同名保护。
+
+未使用用户当前库。未测分发沙盒和人工选盘，沙盒没有同目录写权限时需要选择该目录授权。回退移除入口和进度组件，同时需回退独立合并入口。

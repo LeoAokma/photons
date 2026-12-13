@@ -35,6 +35,11 @@ private final class PhotoEditorWindow: NSWindow {
 public final class EditorWindowController: NSWindowController {
 
     private var pendingGuideIsAutomatic: Bool?
+    var transferringLibrary = false
+    var canTransferLibrary: Bool {
+        !transferringLibrary && window?.attachedSheet == nil && !isImporting
+            && !session.isHDRMergeRunning && !session.isDenoiseRunning
+    }
 
     public func showFirstLaunchGuide() { requestWorkspaceGuide(automatic: true) }
 
@@ -640,7 +645,10 @@ public final class EditorWindowController: NSWindowController {
     // MARK: menu validation
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if transferringLibrary { return false }
         switch item.action {
+        case #selector(migrateLightroomAction(_:)):
+            return canTransferLibrary
         case #selector(socialMediaSlicesAction(_:)):
             return session.isOpen && !session.selection.isEmpty
         case #selector(undoAction(_:)):

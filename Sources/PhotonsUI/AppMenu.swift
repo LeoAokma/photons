@@ -49,6 +49,11 @@ public enum MainMenu {
         importItem.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(withTitle: L10n.tr("dfc8a33f5fb3"), action: #selector(EditorWindowController.authorizePhotoFolderAction(_:)), keyEquivalent: "")
         file.addItem(.separator())
+        let migration = NSMenu(title: L10n.tr("libraryTransfer.menu"))
+        migration.addItem(withTitle: "Lightroom…",
+                          action: #selector(EditorWindowController.migrateLightroomAction(_:)), keyEquivalent: "")
+        file.addItem(withTitle: migration.title, action: nil, keyEquivalent: "").submenu = migration
+        file.addItem(.separator())
         // ⌘⇧E, the shortcut every photo app puts on "export the selection". Grey with an empty
         // selection (`validateMenuItem`), so the menu cannot promise a batch that has no items.
         let exportItem = file.addItem(withTitle: L10n.tr("643e7408e6a7"),
