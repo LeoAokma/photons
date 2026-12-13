@@ -41,3 +41,20 @@
 本次验证用 `codesign --verify --deep --strict`、Info.plist、`git merge-base`、`git diff 37596562 4eb29f8c -- Sources scripts`、`ps`、`lsof`、`file` 及目录清单核实来源与空闲状态。FileManager.trashItem 返回的四个路径均能回读原版本，四处原路径已不存在。8 个测试包已移除，du 合计 1559 MiB，连同 SPACE 共约 2.57 GiB 可再生成文件，未把废纸篓计入。再次核实 build 2 的进程和签名、两端旧归档、系统应用与独立迁移测试库均在。
 
 本机 local/local-040-2/trash.log 和 cleanup.json 记录路径。废纸篓未清空，可从中恢复旧应用。测试包下次构建测试时重建，未运行已删除的旧测试包。含 dSYM 的旧产物、用户照片、照片库、发布归档及工作区均保留。Git 回退不会移动本机文件。
+
+## 提交索引
+
+|追踪编号|本地提交|内容|
+|---|---|---|
+|LOCAL0402-SPACE|`fe684e72`|清理旧编译缓存|
+|LOCAL0402-VERSION|`c2e4c0e1`|同步构建号，也是 Mac 包的源码版本|
+|LOCAL0402-MAC|`12b88e90`|Mac 安装和启动验证|
+|LOCAL0402-CLEAN|`9725bdc6`|旧包回收及清理，也是 iPad 归档的源码版本|
+|LOCAL0402-IPAD|本节所在提交，可用 `git log -1 --grep='^LOCAL0402-IPAD '` 定位|iPad 签名归档和最终验证|
+## LOCAL0402-IPAD · 完成 iPad 0.4.0（2）本地签名归档并验证独立性
+
+依赖 LOCAL0402-VERSION 与 LOCAL0402-CLEAN。在 9725bdc6 构建 iPad Release，与 Mac 使用相同源码和版本配置，期间仅报告有差异。产物为 `.build/local-040-2/Photons-Studio-iPad-0.4.0-2.xcarchive`。沿用 `Apps/iPad/Studio.xcconfig` 和已有签名，禁用样片，不执行分发。
+
+本次验证用 `xcodebuild archive`（Photons iPad Preview、Release、generic/platform=iOS）成功。用本机 `local/local-040-2/verify.py` 复核 Apple Distribution 签名、描述文件、版本、iPad 设备族、二进制与 dSYM 的 UUID、11 份配置的 SHA-256，确认无样片原始文件。确认本步单独生成的 DerivedData 内符号文件均与归档副本一致且没有进程占用，移除约 685 MiB 临时构建文件后再次独立验证归档通过。`git diff --check`、Mac 签名及进程路径复查通过。
+
+未安装到实体 iPad，未做真机运行验证，未上传或推送。构建日志仍有未修改的源文件及 SwiftPM README 等警告。回退记录不会移除本地归档，build 1 发布归档保持原样。
