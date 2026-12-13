@@ -165,6 +165,15 @@ final class LightroomMigrationTests: XCTestCase {
         print("LIBTEST adjusted=\(result.adjusted) imported=\(photos.count) unavailable=\(offline) skipped=\(result.skipped) stacks=\(result.stacks) members=\(photos.filter { $0.stackId != nil }.count) rated=\(photos.filter { $0.rating > 0 }.count) settings=\(edits ?? 0)")
     }
 
+    func testMalformedStackAbortsWithoutPartialLibrary() throws {
+        let (source, output, _) = try fixture()
+        let queue = try DatabaseQueue(path: source.path)
+        try queue.write { try $0.execute(sql: "UPDATE AgLibraryFolderStackImage SET stack=NULL") }
+        try queue.close()
+        XCTAssertThrowsError(try LightroomMigration.convert(source, to: output))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
     func testCancellationCleansPartialOutputAndRejectsPreviewPackage() throws {
         let (source, output, _) = try fixture()
         XCTAssertThrowsError(try LightroomMigration.convert(source, to: output) { done, _ in

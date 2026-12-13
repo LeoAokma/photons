@@ -50,7 +50,7 @@ enum MergeCollections {
         var last: String?
         var position = 0
         while let row = try members.next() {
-            guard let album = ids[row["album_id"]], let asset = assets[row["asset_id"]] else { continue }
+            guard let album = ids[try row.decode(String.self, forColumn: "album_id")], let asset = assets[try row.decode(String.self, forColumn: "asset_id")] else { continue }
             if album != last { last = album; position = 0 }
             try add.execute(arguments: [album, asset, position])
             position += db.changesCount
@@ -84,7 +84,7 @@ enum MergeCollections {
             ON CONFLICT(asset_id, keyword_id) DO NOTHING
             """)
         while let row = try links.next() {
-            if let asset = assets[row["asset_id"]], let tag = ids[row["keyword_id"]] {
+            if let asset = assets[try row.decode(String.self, forColumn: "asset_id")], let tag = ids[try row.decode(String.self, forColumn: "keyword_id")] {
                 try add.execute(arguments: [asset, tag])
             }
         }
@@ -95,21 +95,21 @@ enum MergeCollections {
         let hasDefault = try Int.fetchOne(db, sql: "SELECT 1 FROM presets WHERE is_default=1") != nil
         let rows = try Row.fetchCursor(source, sql: "SELECT * FROM presets ORDER BY name COLLATE NOCASE")
         while let row = try rows.next() {
-            let oldName: String = row["name"]
+            let oldName: String = try row.decode(String.self, forColumn: "name")
             let name = unique(oldName, in: &names)
-            var json: String = row["develop_json"]
+            var json: String = try row.decode(String.self, forColumn: "develop_json")
             // The menu reads the name from the envelope. Change only that key,
             // retaining unknown fields and keeping unreadable blobs recoverable.
             if name != oldName {
                 json = try String.fetchOne(db, sql: "SELECT json_set(?, '$.name', ?) WHERE json_valid(?)",
                                            arguments: [json, name, json]) ?? json
             }
-            let makeDefault = !hasDefault && (row["is_default"] as Bool)
+            let makeDefault = try !hasDefault && row.decode(Bool.self, forColumn: "is_default")
             try db.execute(sql: """
                 INSERT INTO presets(id, name, develop_json, is_default, created_at, updated_at)
                 VALUES (?,?,?,?,?,?)
                 """, arguments: [UUID().uuidString, name, json, makeDefault,
-                                 row["created_at"] as String, row["updated_at"] as String])
+                                 try row.decode(String.self, forColumn: "created_at") as String, try row.decode(String.self, forColumn: "updated_at") as String])
         }
     }
 

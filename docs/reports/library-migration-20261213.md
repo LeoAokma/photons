@@ -59,3 +59,11 @@
 本次验证用 `swift test --filter 'LibraryMergeTests|SourceAccessTests'`，9 项通过，含故意移除测试目录引用且另一库有托管原件的用例。
 
 未测外置卷和分发版跨授权迁移。回退后可能遗漏可读版本。
+
+## LIB-READ · 遇到损坏的目录记录时中止转换并清理临时结果
+
+依赖 LIB-LR 和 LIB-MERGE。外库行的必填字段若为空，通过 GRDB 强制下标读取可能直接退出。改用可抛错的 decode，并拒绝循环相册层级。
+
+本次验证用 `PHOTONS_LR_FIXTURE=… swift test --filter 'LightroomMigrationTests|LibraryMergeTests'`，14 项通过。新增空堆叠 ID，验证转换抛错、无残留。独立临时库再次核对 119 张实际样本。
+
+未遍历所有第三方数据库格式或损坏情形。回退会重新引入相应解析风险。

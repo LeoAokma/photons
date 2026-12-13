@@ -133,10 +133,10 @@ public enum LightroomMigration {
         var previous: (URL, Original)?
         let time = ISO8601.now()
         while let row = try rows.next() {
-            let id: Int64? = row["imageID"]
-            let dir = (row["pathFromRoot"] as String? ?? "").replacingOccurrences(of: "\\", with: "/")
-            guard let id, let absolute: String = row["absolutePath"], absolute.hasPrefix("/"),
-                  let filename: String = row["filename"], !filename.contains("/"), !filename.contains("\\"),
+            let id: Int64? = try row.decode(forColumn: "imageID")
+            let dir = (try row.decode(String?.self, forColumn: "pathFromRoot") ?? "").replacingOccurrences(of: "\\", with: "/")
+            guard let id, let absolute = try row.decode(String?.self, forColumn: "absolutePath"), absolute.hasPrefix("/"),
+                  let filename = try row.decode(String?.self, forColumn: "filename"), !filename.contains("/"), !filename.contains("\\"),
                   !dir.hasPrefix("/"), !dir.split(separator: "/").contains(".."),
                   ![absolute, dir, filename].contains(where: { $0.contains("\0") }),
                   let kind = AssetKind.detect((filename as NSString).pathExtension) else {
@@ -163,21 +163,23 @@ public enum LightroomMigration {
                 try root.insert(db)
                 roots[rootURL.path] = root
             }
-            let original = try previous?.0 == file ? previous!.1 : autoreleasepool { try Original(file) }
+            let original: Original
+            if let previous, previous.0 == file { original = previous.1 }
+            else { original = try autoreleasepool { try Original(file) } }
             previous = (file, original)
             let meta = original.meta
-            let pick = (row["pick"] as Double?) ?? 0
-            let rating = (row["rating"] as Double?) ?? 0
-            let capture: String? = row["captureTime"]
-            let label = (row["colorLabels"] as String? ?? "").lowercased()
+            let pick = (try row.decode(Double?.self, forColumn: "pick")) ?? 0
+            let rating = (try row.decode(Double?.self, forColumn: "rating")) ?? 0
+            let capture: String? = try row.decode(String?.self, forColumn: "captureTime")
+            let label = (try row.decode(String?.self, forColumn: "colorLabels") ?? "").lowercased()
             let colors = ["红":"red","黄":"yellow","绿":"green","蓝":"blue","紫":"purple","橙":"orange"]
             let color = colors[label.replacingOccurrences(of: "色", with: "")] ?? label
-            let settings: String? = row["settings"], copy: String? = row["copyName"]
+            let settings: String? = try row.decode(String?.self, forColumn: "settings"), copy: String? = try row.decode(String?.self, forColumn: "copyName")
             let edit = settings.map(LightroomAdjustments.convert) ?? .neutral
             let adjusted = edit != .neutral
             let asset = Asset(sourceRootId: root.id, relPath: relative, filename: filename,
                 ext: file.pathExtension.lowercased(), kind: kind, size: original.size, mtime: original.mtime,
-                contentHash: original.hash, width: meta?.width ?? row["fileWidth"], height: meta?.height ?? row["fileHeight"],
+                contentHash: original.hash, width: try meta?.width ?? row.decode(Int?.self, forColumn: "fileWidth"), height: try meta?.height ?? row.decode(Int?.self, forColumn: "fileHeight"),
                 captureTime: meta?.captureTime ?? capture, captureLocalDate: capture.map { String($0.prefix(10)) } ?? meta?.captureLocalDate,
                 captureTimeSource: meta?.captureTimeSource ?? "lightroom", rating: Int(max(0, min(rating, 5))),
                 flag: pick > 0 ? "pick" : (pick < 0 ? "reject" : nil), colorLabel: color.isEmpty ? nil : color,
@@ -223,9 +225,9 @@ public enum LightroomMigration {
                 stacks += 1
             }
             while let row = try cursor.next() {
-                let stack: Int64 = row["stack"]
+                let stack: Int64 = try row.decode(Int64.self, forColumn: "stack")
                 if previous != stack { try save(); previous = stack; members = [] }
-                if let asset = assets[row["image"]] { members.append(asset) }
+                if let asset = assets[try row.decode(Int64.self, forColumn: "image")] { members.append(asset) }
             }
             try save()
         }
@@ -235,8 +237,8 @@ public enum LightroomMigration {
                 JOIN AgLibraryKeyword k ON k.id_local=ki.tag WHERE k.name IS NOT NULL AND k.name!=''
                 """)
             while let row = try cursor.next() {
-                guard let asset = assets[row["image"]] else { continue }
-                let name: String = row["name"]
+                guard let asset = assets[try row.decode(Int64.self, forColumn: "image")] else { continue }
+                let name = try row.decode(String.self, forColumn: "name")
                 try db.execute(sql: "INSERT OR IGNORE INTO keywords(id,name) VALUES(?,?)", arguments: [UUID().uuidString, name])
                 try db.execute(sql: "INSERT OR IGNORE INTO photo_keywords SELECT ?,id FROM keywords WHERE name=?", arguments: [asset, name])
             }
@@ -245,23 +247,25 @@ public enum LightroomMigration {
             var albums: [Int64: String] = [:]
             let list = try Row.fetchAll(lr, sql: "SELECT id_local, name, parent, creationId FROM AgLibraryCollection WHERE coalesce(systemOnly,0)=0")
             var parents: [Int64: Int64] = [:]
-            for row in list where (row["creationId"] as String?) == "com.adobe.ag.library.collection" {
-                let id: Int64 = row["id_local"]
+            for row in list where (try row.decode(String?.self, forColumn: "creationId")) == "com.adobe.ag.library.collection" {
+                let id: Int64 = try row.decode(Int64.self, forColumn: "id_local")
                 albums[id] = UUID().uuidString
             }
             // Only keep groups with static children. Smart collection rules cannot be
             // evaluated by Photons and would otherwise look like empty user albums.
-            for row in list { parents[row["id_local"]] = row["parent"] as Int64? }
+            for row in list { parents[try row.decode(Int64.self, forColumn: "id_local")] = try row.decode(Int64?.self, forColumn: "parent") }
             for child in Array(albums.keys) {
+                var seen: Set<Int64> = [child]
                 var next = parents[child]
-                while let id = next, albums[id] == nil {
-                    albums[id] = UUID().uuidString
+                while let id = next {
+                    guard seen.insert(id).inserted else { throw invalid }
+                    if albums[id] == nil { albums[id] = UUID().uuidString }
                     next = parents[id]
                 }
             }
             for row in list {
-                let id: Int64 = row["id_local"]
-                if let uuid = albums[id], let name: String = row["name"] {
+                let id: Int64 = try row.decode(Int64.self, forColumn: "id_local")
+                if let uuid = albums[id], let name = try row.decode(String?.self, forColumn: "name") {
                     try Album(id: uuid, name: name).insert(db)
                 }
             }
@@ -273,7 +277,7 @@ public enum LightroomMigration {
             let rows = try Row.fetchCursor(lr, sql: "SELECT collection,image FROM AgLibraryCollectionImage ORDER BY collection,positionInCollection")
             var position = 0
             while let row = try rows.next() {
-                if let album = albums[row["collection"]], let asset = assets[row["image"]] {
+                if let album = albums[try row.decode(Int64.self, forColumn: "collection")], let asset = assets[try row.decode(Int64.self, forColumn: "image")] {
                     try db.execute(sql: "INSERT OR IGNORE INTO album_assets VALUES(?,?,?)", arguments: [album, asset, position])
                     position += 1
                 }

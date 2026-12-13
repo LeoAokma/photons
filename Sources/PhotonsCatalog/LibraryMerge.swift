@@ -159,7 +159,7 @@ public final class LibraryMerge {
             let lr = hasLR ? try Row.fetchOne(db, sql: "SELECT settings,copy_name FROM lightroom_edits WHERE asset_id=?", arguments: [asset.id]) : nil
             let fields = [normalized(asset.developJson), String(asset.historyEnd), String(asset.rating),
                           asset.flag ?? "", asset.colorLabel ?? "", annotation?.dropFirst().map { $0.1.description }.description ?? "",
-                          lr?["settings"] as String? ?? "", lr?["copy_name"] as String? ?? ""] + history.map(normalized)
+                          try lr?.decode(String?.self, forColumn: "settings") ?? "", try lr?.decode(String?.self, forColumn: "copy_name") ?? ""] + history.map(normalized)
             let digest = LibraryLayout.digest(fields.map { String($0.utf8.count) + ":" + $0 }.joined())
             // Pending hashes have a separate prefix and identify a known Lightroom
             // path only. They never match a verified SHA-256 by filename.
