@@ -63,3 +63,9 @@ DROP-IPAD 的提交为 `551c6ead`。原 Mac 协调器为每个源文件读取和
 Mac 解码提交为 `651fa5a8`。本项独立修改 `MobileEngine` 和新增 `MobilePreviewDiskCache`。旧实现每写一个预览都遍历目录、获取属性、排序。现在引擎串行维护大小与读写时间，覆盖先扣旧值，超过 512 MiB 才从内存记录中选取最旧文件淘汰。首次写入、目录时间戳改变、清理或 I/O 失败后重新建立记录。无磁盘索引或迁移，可独立回退。同一引擎外绕过原子替换直接修改文件内容可能要到下次重建才反映，假定图库由当前引擎管理。
 
 本次模拟器运行 PERF-CACHE-KEY 的 4 项及新增 `testDiskPreviewBudgetTracksOverwriteRecencyRestartAndExternalChanges`，5 项全通过。macOS 上 `swiftc -O` 使用旧循环和新实现，空目录连续原子写入 100 个 4 KiB 文件，扫描次数 100 → 1，预热后 5 轮中位 29.93 → 17.76 ms。只测本机文件操作，不代表实体 iPad 的读图速度。
+
+## PERF-IMPORT-IPAD · 大批量入库后的照片列表
+
+预览目录提交为 `ddd77abc`。iPad `MobileEngine.photos` 原先沿用默认 200 行查询上限，且每张照片都单独查询源根。现在读取所有可见记录，对复制管理的文件一次读根并拼接库内路径，引用文件仍通过原授权逻辑。排序及堆叠过滤不变，无迁移，独立可回退。
+
+`IPadEngineTests.testLibraryShowsEveryManagedPhotoBeyondFirstTwoHundred` 实际导入 205 个 PNG，移除临时来源，重新打开测试库。旧实现只显示 200，修改后 205 个 ID 全部匹配，原片可读、自然排序正确。模拟器同时跑 DROP-IPAD 的 3 项，共 4 项通过。查询源根从每张一次降至正常复制图库每次刷新一次，未测十万张的内存，完整列表仍按总数占用内存。

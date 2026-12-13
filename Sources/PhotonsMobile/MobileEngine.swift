@@ -142,9 +142,15 @@ actor MobileEngine {
 
     func photos() throws -> [MobilePhoto] {
         let db = try database()
-        return try db.assets().map { a in
-            MobilePhoto(id: a.id, name: a.filename, url: try db.fileURL(for: a), rating: a.rating,
-                        width: a.width ?? 0, height: a.height ?? 0)
+        // The catalog default is a 200-row page. The workspace needs the entire visible
+        // collection. Resolve managed paths from one root query, not one query per photo.
+        let copiedRoots = Set(try db.roots().filter { $0.managementMode == .copy }.map(\.id))
+        let originals = db.layout.originalsURL
+        return try db.assets(AssetFilter(limit: Int.max)).map { a in
+            let url = copiedRoots.contains(a.sourceRootId)
+                ? originals.appendingPathComponent(a.relPath) : try db.fileURL(for: a)
+            return MobilePhoto(id: a.id, name: a.filename, url: url, rating: a.rating,
+                               width: a.width ?? 0, height: a.height ?? 0)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     func importPhotos(_ urls: [URL], skipDuplicates: Bool, folder: UUID? = nil,

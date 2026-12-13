@@ -420,6 +420,31 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(MobileHistogramReading.percent(0.0001),"<0.1%")
     }
 
+    @MainActor
+    func testLibraryShowsEveryManagedPhotoBeyondFirstTwoHundred() async throws {
+        let source = folder.appendingPathComponent("large-import")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
+        for index in 0..<205 {
+            let png = renderer.pngData { context in
+                UIColor(red: CGFloat(index)/255, green: 0, blue: 0, alpha: 1).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+            }
+            try png.write(to: source.appendingPathComponent("Frame-\(index).png"))
+        }
+        let worker = engine()
+        let summary = try await worker.importPhotos([source], skipDuplicates: false, progress: { _,_ in })
+        XCTAssertEqual(summary.added, 205)
+        try FileManager.default.removeItem(at: source)
+        let reopened = self.engine()
+        let photos = try await reopened.photos()
+        XCTAssertEqual(photos.count, 205)
+        XCTAssertEqual(Set(photos.map(\.id)), Set(summary.addedAssetIDs))
+        XCTAssertTrue(photos.allSatisfy { FileManager.default.isReadableFile(atPath: $0.url.path) })
+        XCTAssertEqual(photos.first?.name, "Frame-0.png")
+        XCTAssertEqual(photos.last?.name, "Frame-204.png")
+    }
+
     func testSingleLibraryFoldersPersistWithoutChangingOriginalsOrEdits() async throws {
         let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("folder-samples"))
         let first = try await engine.createFolder("Travel"), second = try await engine.createFolder("Studio")
