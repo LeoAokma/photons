@@ -566,7 +566,7 @@ private struct LCCResultView:View {
             HStack {
                 Text(post ? L10n.tr("7b9fc5d84c0d"):L10n.tr("d098a748d520"))
                     .font(.caption).foregroundStyle(.secondary)
-                Spacer();Button(L10n.tr("1405051c6675") + " · Omni",action:export).buttonStyle(.borderedProminent)
+                Spacer();Button(L10n.tr("1405051c6675") + PhotonsBilling.omniSuffix,action:export).buttonStyle(.borderedProminent)
             }.padding()
         }
     }
@@ -654,7 +654,7 @@ struct LCCProfileCorrectionView:View {
                 Button(L10n.tr("lcc.preview.calculate")) {model.correct(traditional:false)}
                     .disabled(model.busy || model.needsNativeGeometry || !model.sensorFormat.valid || model.scenes.isEmpty || model.manifests[model.selected]?.correctionApplied == true)
                     .accessibilityIdentifier("lcc.calculate").tourTarget("lcc.solve")
-                Button(L10n.tr("1405051c6675") + " · Omni") {model.exportProfileCorrection()}
+                Button(L10n.tr("1405051c6675") + PhotonsBilling.omniSuffix) {model.exportProfileCorrection()}
                     .buttonStyle(.borderedProminent).disabled(model.busy || model.correctedManifest == nil)
                     .accessibilityIdentifier("lcc.export").tourTarget("profile.result")
             }.padding(16)

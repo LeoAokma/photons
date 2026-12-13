@@ -22,18 +22,24 @@ public final class PhotoExportAuthorization: ObservableObject {
     private var pending: (() -> Void)?
     private(set) var check: Task<Void, Never>?
     private var approved = false
+    private let subscriptionsEnabled: Bool
     private let entitlement: @MainActor () async -> PhotonsTier
 
     public convenience init() {
-        self.init { await PhotonsSubscriptions.shared.refresh() }
+        self.init(subscriptionsEnabled: PhotonsBilling.enabled) { await PhotonsSubscriptions.shared.refresh() }
     }
 
-    init(entitlement: @escaping @MainActor () async -> PhotonsTier) {
+    init(subscriptionsEnabled: Bool = true, entitlement: @escaping @MainActor () async -> PhotonsTier) {
+        self.subscriptionsEnabled = subscriptionsEnabled
         self.entitlement = entitlement
     }
 
     public func request(_ operation: PhotoExportOperation, proceed: @escaping () -> Void) {
         guard !busy else { return }
+        guard subscriptionsEnabled else {
+            proceed()
+            return
+        }
         busy = true
         requirement = operation.requirement
         pending = proceed

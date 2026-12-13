@@ -14,6 +14,17 @@ spec.loader.exec_module(distribution)
 
 
 class DistributionSigningTests(unittest.TestCase):
+    def test_open_exports_need_an_explicit_matching_beta(self):
+        self.assertFalse(distribution.open_testflight_build('0.4.4', '1'))
+        self.values['OPEN_TESTFLIGHT'] = '0.4.4-1'
+        self.assertEqual(distribution.open_testflight_build('0.4.4', '1'), '0.4.4-1')
+        for version, build in [('0.4.3', '1'), ('0.4.4', '3'), ('0.4.4', '2')]:
+            with self.assertRaises(ValueError):
+                distribution.open_testflight_build(version, build)
+        self.values['OPEN_TESTFLIGHT'] = '0.4.4-3'
+        with self.assertRaises(ValueError):
+            distribution.open_testflight_build('0.4.4', '3')
+
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)

@@ -39,9 +39,11 @@ struct MobileSettingsWorkspace: View {
                 preferredLanguages: Locale.preferredLanguages)))
     }
     @ToolbarContentBuilder private var close: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button(L10n.tr("subscription.title")) { subscriptions = true }
-                .accessibilityIdentifier("settings-subscriptions")
+        if PhotonsBilling.enabled {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(L10n.tr("subscription.title")) { subscriptions = true }
+                    .accessibilityIdentifier("settings-subscriptions")
+            }
         }
         ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("c0b3fbff51cc")) { dismiss() }.accessibilityIdentifier("close-settings") }
     }

@@ -2,6 +2,22 @@ import Combine
 import Foundation
 import StoreKit
 
+/// Opt in only when signing the specified public beta. No runtime setting, receipt
+/// filename or StoreKit failure can switch a normal build into the open beta.
+public enum PhotonsBilling {
+    public static let enabled = subscriptionsEnabled(in: Bundle.main.infoDictionary ?? [:])
+
+    static func subscriptionsEnabled(in info: [String: Any]) -> Bool {
+        guard let marker = info["PhotonsOpenTestFlight"] as? String,
+              marker == "0.4.4-1",
+              let version = info["CFBundleShortVersionString"] as? String,
+              let build = info["CFBundleVersion"] as? String else { return true }
+        return marker != "\(version)-\(build)"
+    }
+
+    public static var omniSuffix: String { enabled ? " · Omni" : "" }
+}
+
 public enum PhotonsTier: Int, Comparable, Sendable {
     case preview, basic, omni
 
@@ -48,7 +64,7 @@ public final class PhotonsSubscriptions: ObservableObject {
     private init() {}
 
     public func start() {
-        guard listener == nil else { return }
+        guard PhotonsBilling.enabled, listener == nil else { return }
         listener = Task {
             for await update in Transaction.updates {
                 await accept(update)
@@ -61,6 +77,7 @@ public final class PhotonsSubscriptions: ObservableObject {
     // and network errors when loading prices do not determine an existing subscriber's access.
     @discardableResult
     public func refresh() async -> PhotonsTier {
+        guard PhotonsBilling.enabled else { return .preview }
         if let lookup {
             needsAnotherRead = true
             return await lookup.value
@@ -96,6 +113,7 @@ public final class PhotonsSubscriptions: ObservableObject {
     }
 
     public func restore() async throws {
+        guard PhotonsBilling.enabled else { return }
         try await AppStore.sync()
         await refresh()
     }

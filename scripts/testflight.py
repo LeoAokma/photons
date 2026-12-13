@@ -109,6 +109,13 @@ def sign_bundle(identity, entitlements, *, app_store_resigning=False):
     run('codesign', '--verify', '--deep', '--strict', APP)
 
 
+def open_testflight_build(version, build):
+    marker = setting('OPEN_TESTFLIGHT')
+    if marker and (marker != '0.4.4-1' or marker != f'{version}-{build}'):
+        raise ValueError('Open exports are limited to the 0.4.4 (1) TestFlight archive')
+    return marker
+
+
 def prepare(args):
     if not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+){2,}', args.bundle_id):
         raise ValueError('Use an explicit reverse-DNS bundle identifier')
@@ -116,6 +123,7 @@ def prepare(args):
         raise ValueError('Version must contain three numeric components, for example 0.3.5')
     if not re.fullmatch(r'[1-9][0-9]{0,3}(?:\.[0-9]{1,2}){0,2}', args.build):
         raise ValueError('Build must follow CFBundleVersion limits, for example 4 or 4.1')
+    open_beta = open_testflight_build(args.version, args.build)
     OUT.mkdir(parents=True, exist_ok=True)
     # A newly prepared app must never reuse a signed package from an older build.
     PKG.unlink(missing_ok=True)
@@ -131,6 +139,9 @@ def prepare(args):
         raise ValueError('Missing denoise model; supply PHOTONS_ANSEL_MODEL before preparing')
     info_path = APP / 'Contents/Info.plist'
     info = read_plist(info_path)
+    info.pop('PhotonsOpenTestFlight', None)
+    if open_beta:
+        info['PhotonsOpenTestFlight'] = open_beta
     info.update(CFBundleIdentifier=args.bundle_id, CFBundleName='Photons Studio',
                 CFBundleDisplayName='Photons Studio', CFBundleShortVersionString=args.version,
                 CFBundleVersion=args.build, LSArchitecturePriority=['arm64'],

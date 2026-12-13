@@ -139,7 +139,7 @@ struct MobilePanoramaWorkspace: View {
                     HStack {
                         if let plan = model.plan { Text(L10n.tr("ipad.373e02dc1d14", String(describing: (Int(plan.outputSize.width))), String(describing: (Int(plan.outputSize.height))), String(describing: (photos.count)))).font(.caption) }
                         Spacer()
-                        Button(L10n.tr("ipad.157f52f85cb4") + " · Omni") { export = true }
+                        Button(L10n.tr("ipad.157f52f85cb4") + PhotonsBilling.omniSuffix) { export = true }
                             .buttonStyle(.borderedProminent).disabled(previewStatus != .current || model.busy || model.rendering || cropNeedsUpdate)
                             .accessibilityIdentifier("panorama-export")
                             .tourTarget("panorama.export",in: guide)

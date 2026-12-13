@@ -516,7 +516,7 @@ struct MobileExportSheet: View {
                     ProgressView(value: model.progress) { Text(model.status) }
                     Button(L10n.tr("ipad.a1d26b85bf20")) { model.cancel() }
                 } else {
-                    Button(L10n.tr("ipad.bf930788929a") + (operation.requirement == .omni ? " · Omni" : "")) {
+                    Button(L10n.tr("ipad.bf930788929a") + (operation.requirement == .omni ? PhotonsBilling.omniSuffix : "")) {
                         authorization.request(operation, proceed: prepareExport)
                     }.accessibilityIdentifier("confirm-export").tourTarget("output.save").id("output.save")
                 }

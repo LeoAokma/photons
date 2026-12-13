@@ -10,6 +10,30 @@ final class IPadUITests: XCTestCase {
         return session
     }
 
+    #if PHOTONS_TEST_OPEN_EXPORTS
+    @MainActor
+    func testOpenBetaExportsWithoutStoreOrSubscriptionControls() throws {
+        continueAfterFailure = false
+        let store = try subscriptionSession()
+        defer { store.clearTransactions() }
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        let first = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        first.tap()
+        app.buttons["settings-button"].tap()
+        XCTAssertTrue(app.buttons["close-settings"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["settings-subscriptions"].exists)
+        app.buttons["close-settings"].tap()
+        app.buttons["export-photo"].tap()
+        app.buttons["confirm-export"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Saved ")).firstMatch.waitForExistence(timeout: 60))
+        XCTAssertFalse(app.buttons["subscription-close"].exists)
+        XCTAssertTrue(store.allTransactions().isEmpty)
+    }
+    #else
     @MainActor
     func testBasicPurchaseResumesOneStandardExport() async throws {
         continueAfterFailure = false
@@ -69,6 +93,7 @@ final class IPadUITests: XCTestCase {
         app.buttons["Discard Panorama"].tap()
         XCTAssertTrue(app.scrollViews["photo-grid"].waitForExistence(timeout: 10))
     }
+    #endif
 
 
     @MainActor
@@ -116,7 +141,9 @@ final class IPadUITests: XCTestCase {
     func testExportedPanoramaLocksOnlyTheTwoShiftFields() async throws {
         let store = try subscriptionSession()
         defer { store.clearTransactions() }
+        #if !PHOTONS_TEST_OPEN_EXPORTS
         _ = try await store.buyProduct(identifier: "com.leoaokma.photons.omni.yearly")
+        #endif
         continueAfterFailure=false
         let app=XCUIApplication()
         app.launchArguments=["--demo","--reset-demo"]
@@ -132,13 +159,23 @@ final class IPadUITests: XCTestCase {
         first.press(forDuration:0.7);app.buttons["photo-Sample-02.tiff"].tap()
         app.buttons["panorama-tool"].tap();app.buttons["choose-panorama-shift"].tap()
         let export=app.buttons["panorama-export"]
-        XCTAssertTrue(export.wait(for:\.isEnabled,toEqual:true,timeout:90)); export.tap()
+        XCTAssertTrue(export.wait(for:\.isEnabled,toEqual:true,timeout:90))
+        #if PHOTONS_TEST_OPEN_EXPORTS
+        XCTAssertFalse(export.label.contains("Omni"))
+        #endif
+        export.tap()
+        #if PHOTONS_TEST_OPEN_EXPORTS
+        XCTAssertFalse(app.buttons["confirm-export"].label.contains("Omni"))
+        #endif
         app.buttons["confirm-export"].tap()
         let help=app.buttons["lcc.store.help"]
         XCTAssertTrue(help.waitForExistence(timeout:15));help.tap()
         app.buttons["lcc.store.skip"].tap()
         let panorama=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "photo-Sample-01_pano")).firstMatch
         XCTAssertTrue(panorama.waitForExistence(timeout:90))
+        #if PHOTONS_TEST_OPEN_EXPORTS
+        XCTAssertTrue(store.allTransactions().isEmpty)
+        #endif
         if app.buttons["finish-selection"].exists {app.buttons["finish-selection"].tap()}
         panorama.doubleTap()
         XCTAssertTrue(app.staticTexts["captureAnnotation.panorama"].waitForExistence(timeout:15))

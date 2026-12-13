@@ -1974,7 +1974,7 @@ public struct ExportSheetView: View {
     @ViewBuilder
     private func footerButton(_ item: ExportSheetModel.FooterItem) -> some View {
         if item.kind == .export {
-            Button(item.title + (model.exportOperation.requirement == .omni ? " · Omni" : "")) { perform(item.kind) }
+            Button(item.title + (model.exportOperation.requirement == .omni ? PhotonsBilling.omniSuffix : "")) { perform(item.kind) }
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!item.isEnabled || authorization.busy)

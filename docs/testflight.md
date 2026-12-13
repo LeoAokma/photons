@@ -1,5 +1,11 @@
 # Photons Studio：macOS TestFlight 分发
 
+## 0.4.4（1）临时开放导出
+
+本轮 DB 和 PB 专用包在签名前写入 `PhotonsOpenTestFlight = 0.4.4-1`。准备 Mac 包时仅给本次打包命令传入环境变量 `PHOTONS_OPEN_TESTFLIGHT=0.4.4-1`，iPad 将同名值作为 xcodebuild 构建参数。核对归档的 Info.plist 中该值与实际版本和构建号匹配。普通构建省略该变量，默认启用订阅。
+
+**这个归档只用于 TestFlight，请勿将它选作正式上架构建。** 开关属于签名包，安装后不查询 Apple 的运行环境。恢复内购时使用新构建号并省略开关，检查订阅入口和未购买时的导出提示。无需改动线上商品。
+
 当前工程使用 SwiftPM，可以通过签名的 `.pkg` 上传 App Store Connect，暂时不需要迁移到 Xcode 工程。准备脚本位于 `scripts/testflight.py`，所有构建、签名产物及描述文件副本均写入被 Git 忽略的 `.build/testflight/`。
 
 默认标识为 `com.leoaokma.photons`，显示名称为 Photons Studio，产品版本从 Mac 的 Info.plist 读取，当前为 `0.3.5`。创建 App Store Connect 记录前，应确认名称和标识属于自己的账号。之后每次上传使用新的 build number。

@@ -2,6 +2,38 @@ import XCTest
 @testable import PhotonsWorkspaceUI
 
 final class PhotonsSubscriptionTests: XCTestCase {
+    func testOnlyExplicitlyMarkedBetaAllowsOpenExports() {
+        var info: [String: Any] = ["CFBundleShortVersionString": "0.4.4", "CFBundleVersion": "1"]
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["PhotonsOpenTestFlight"] = ""
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["PhotonsOpenTestFlight"] = "0.4.4-1"
+        XCTAssertFalse(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["CFBundleVersion"] = "3"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["PhotonsOpenTestFlight"] = "0.4.4-3"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["CFBundleShortVersionString"] = "0.4.5"
+        info["CFBundleVersion"] = "1"
+        info["PhotonsOpenTestFlight"] = "0.4.4-1"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+    }
+
+    @MainActor
+    func testOpenBetaRunsEachExportWithoutReadingStoreKit() {
+        let gate = PhotoExportAuthorization(subscriptionsEnabled: false) {
+            XCTFail("The open beta must never wait on the store")
+            return .preview
+        }
+        var count = 0
+        for operation in [PhotoExportOperation.standard, .slices, .lcc, .panorama] {
+            gate.request(operation) { count += 1 }
+            XCTAssertFalse(gate.busy)
+            XCTAssertNil(gate.check)
+        }
+        XCTAssertEqual(count, 4)
+    }
+
     func testCatalogHasFourDistinctProductsAndOnlyOmniCanExportComposites() {
         let catalog = PhotonsTier.offerings(for: .basic)
         XCTAssertEqual(Set(catalog).count, 4)

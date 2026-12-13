@@ -1,0 +1,21 @@
+# Photons Studio 0.4.4（1）临时开放 TestFlight 导出
+
+在 `codex/storekit-basic-omni` 的 `df098e9a`（0.4.3 build 1）基础上继续。双端使用同一组 Apple 商品，详见[原订阅报告](subscriptions-043.md)。本次不调整商品、价格、协议和已有购买记录。各提交由下列唯一追踪编号及 Git 标题定位，均为独立改动，无外部移植、PR 或 issue。
+
+原计划使用 0.4.3（2）。确认两端 0.4.3（1）在 PB 仍为 Waiting for Review 后，依据 [Apple 的外测说明](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers)改用 0.4.4（1）以便独立送审。保留初始追踪编号 TF0432。
+
+|编号|目标|依赖|
+|---|---|---|
+|TF0432-OPEN|专用测试包免购买直接导出，常规包保留内购|df098e9a|
+|TF0432-BUILD|Mac 和 iPad 同步为 0.4.4（1）|OPEN|
+|TF0432-MAC|Mac 签名、归档核验和上传|BUILD|
+|TF0432-IPAD|iPad 签名、归档核验和上传|BUILD|
+|TF0432-VERIFY|保存本轮测试说明、分组及核对 Apple 端状态|MAC、IPAD|
+
+本次切换通过专用签名包实现。**请勿将 0.4.4（1）选作正式上架构建**。升级到这个包才会开放导出，已安装的 0.4.3（1）无法远程切换。下个构建默认恢复订阅。详见[打包说明](../testflight.md)。
+
+## TF0432-OPEN 在专用测试包免订阅开放所有照片导出
+
+依赖 df098e9a。原测试包因 Apple 内购暂不可用而拦住导出。PhotonsWorkspaceUI 仅在签名包内 PhotonsOpenTestFlight、市场版本、构建号同时匹配 0.4.4（1）时，跳过 StoreKit 监听、查询和购买提示。普通、社交切片、单张 LCC、全景均按已有逻辑导出，不写入虚构权益。PhotonsUI 与 PhotonsMobile 隐藏订阅入口和 Omni 标签。Mac 打包脚本与 iPad Info.plist 仅在打包时读取标记。
+
+本次 swift build -c release --target PhotonsUITests -Xswiftc -enable-testing 成功。xcrun xctest 运行 PhotonsSubscriptionTests 6、SocialMediaSliceWindowTests 4、PanoramaBackgroundExportTests 1、ExportSheetLayoutTests 3 项，14/14 通过。python3 -m unittest discover -s scripts/tests -p test_testflight.py 11/11 通过。iPad Pro 11 M5 模拟器用 MARKETING_VERSION=0.4.4 预验证。开启 PHOTONS_OPEN_TESTFLIGHT=0.4.4-1，测试目标启用 PHOTONS_TEST_OPEN_EXPORTS，testOpenBetaExportsWithoutStoreOrSubscriptionControls 和 testExportedPanoramaLocksOnlyTheTwoShiftFields 通过，实际生成照片和接片，交易数均为零。不带标记时 testPhotonsSubscriptions、testBasicPurchaseResumesOneStandardExport 均通过，正常购买恢复导出。两个模拟包 Info.plist 分别为指定值和空字符串。未测真实设备。该开关对专用归档始终有效，不能作为正式商品构建。回退时使用新版本省略标记，线上商品无需改动。
