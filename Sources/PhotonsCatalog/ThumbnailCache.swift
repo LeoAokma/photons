@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import CoreGraphics
 import ImageIO
 import Darwin
@@ -321,6 +320,9 @@ public struct ThumbKey: Hashable, Sendable {
         self.recipeDigest = pipeline == .preview ? ThumbRecipe.placeholderDigest : recipeDigest
         self.spec = spec
         self.editFingerprint = spec.isHDFamily ? editFingerprint : ThumbRecipe.placeholderDigest
+        // Compute once after normalizing both placeholders. A single request reads this
+        // for the queue, decoded image, shard, payload name and histogram.
+        self.digest = sha256Hex(keyString)
     }
 
     public static func preview(contentHash: String, tier: ThumbTier) -> ThumbKey {
@@ -368,7 +370,7 @@ public struct ThumbKey: Hashable, Sendable {
     }
 
     /// 64 hex chars; also the file name (minus the spec's extension).
-    public var digest: String { sha256Hex(keyString) }
+    public private(set) var digest: String = ""
 
     public var shard0: String { String(digest.prefix(2)) }
     public var shard1: String {
@@ -405,7 +407,7 @@ public struct ThumbKey: Hashable, Sendable {
 // MARK: - digest helpers
 
 func sha256Hex(_ s: String) -> String {
-    SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+    KeyBuilder.digest(of: s)
 }
 
 // MARK: - cache

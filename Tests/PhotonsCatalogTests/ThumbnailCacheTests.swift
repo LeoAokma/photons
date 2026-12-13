@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import CoreGraphics
 import PhotonsCore
 @testable import PhotonsCatalog
@@ -43,6 +44,27 @@ final class ThumbnailCacheTests: XCTestCase {
     private func hash(_ c: Character) -> String { String(repeating: String(c), count: 64) }
 
     // MARK: ① key stability
+
+    func testCachedDigestsAndHistogramNamesMatchLegacyHexEncoding() {
+        func original(_ text: String) -> String {
+            SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        for text in ["", "照片🌊", String(repeating: "0123456789", count: 128)] {
+            XCTAssertEqual(KeyBuilder(text).digest(), original(text))
+            for spec in ThumbSpec.allCases {
+                for pipeline in [ThumbPipeline.preview, .graph] {
+                    let key = ThumbKey(contentHash: text, tier: .t256, pipeline: pipeline,
+                                       recipeDigest: "custom", spec: spec, editFingerprint: "edit")
+                    let expected = original(key.keyString)
+                    XCTAssertEqual(key.digest, expected)
+                    XCTAssertEqual(key.relativePath(in: root).deletingPathExtension().lastPathComponent, expected)
+                    let histogram = HistogramCacheKey(thumbnail: key)
+                    XCTAssertEqual(histogram.recipe, "histogram-v1|" + expected)
+                    XCTAssertEqual(histogram.fileName, original(text))
+                }
+            }
+        }
+    }
 
     func testKeyIsStableForSameInput() throws {
         let a = ThumbKey.preview(contentHash: hash("a"), tier: .t256)

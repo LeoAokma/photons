@@ -517,13 +517,30 @@ public struct KeyBuilder {
     public var canonical: String { parts.joined(separator: "|") }
 
     public func digest() -> String {
-        SHA256.hash(data: Data(canonical.utf8)).map { String(format: "%02x", $0) }.joined()
+        Self.digest(of: canonical)
     }
 
     /// Digest of an already-built canonical string (the chain seeds each link with the previous
     /// link's digest, so this is the only operation the chain needs).
     public static func digest(of canonical: String) -> String {
-        SHA256.hash(data: Data(canonical.utf8)).map { String(format: "%02x", $0) }.joined()
+        digest(ofBytes: Data(canonical.utf8))
+    }
+
+    private static let hex = Array("0123456789abcdef".utf8)
+
+    /// Cache file names use lowercase SHA-256. Encode the whole digest in a single string
+    /// instead of formatting each of the 32 bytes through Foundation.
+    public static func digest(ofBytes data: Data) -> String {
+        let hash = SHA256.hash(data: data)
+        return String(unsafeUninitializedCapacity: SHA256.Digest.byteCount * 2) { buffer in
+            var index = 0
+            for byte in hash {
+                buffer[index] = hex[Int(byte >> 4)]
+                buffer[index + 1] = hex[Int(byte & 15)]
+                index += 2
+            }
+            return index
+        }
     }
 }
 

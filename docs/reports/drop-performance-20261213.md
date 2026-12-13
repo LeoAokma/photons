@@ -43,3 +43,11 @@ DROP-IPAD 的提交为 `551c6ead`。原 Mac 协调器为每个源文件读取和
 8 位编码提交为 `20b01afb`。本项独立修改 `PhotonsExport/GainMapHEIC.swift` 的 GainMapPixels。对 Float16 的每种位模式预计算原 sRGB 曲线，运行时直接读取 Float，免去每像素三次重复计算。首次创建表后常驻 256 KiB，保留负值、非有限值处理及所有量化步骤，可独立回退。
 
 同上 600 万像素样本，线性值取原数组 × 2，headroom 为 4，半尺寸增益图，计时仅含 GainMapPixels 初始化。ISO RGB 137.51 → 53.62 ms，ISO 单通道 105.62 → 34.18 ms，Apple 117.39 → 40.57 ms。每种新旧输出 SHA-256 一致。`swift test --filter 'GainMapInvalidPixelsTests|HDRGainMapTests|HDRFormatTests|HLGExactLookupTests'` 共 39 项，38 通过，1 失败。新增的 65,536 种输入逐位对照全部通过。Apple HEIC 重建测试 `testAppleGainMapCarriesHeadroomAndTMap` 为 39.19773279650591 dB，门槛 40 dB。用本轮优化前的 Release 二进制 `swift test -c release --skip-build --filter 'HDRGainMapTests/testAppleGainMapCarriesHeadroomAndTMap'` 复现完全相同的值，未修改画质或放宽断言。
+
+## PERF-CACHE-KEY · 预览、直方图和渲染键
+
+增益图提交为 `007f5c77`。本项独立修改 `PhotonsCore/Stage.swift` 的 KeyBuilder，直接输出小写十六进制，取代 32 次格式化。图库 `ThumbKey` 在初始化并归一化后仅生成一次摘要，`HistogramCache` 复用文件名，iPad `MobileEngine` 沿用原始字节生成相同路径。每个缩略图键多保存一份摘要字符串。原文件格式与版本未变，可独立回退。
+
+本次 `swift build -c release --target PhotonsCatalog` 成功。优化编译前后各构造 1 万个 `preview("test-<序号>", .t2048)`，拼接 digest、relativePath 和直方图 recipe，预热 1 轮后 5 轮中位 851.88 → 32.38 ms，合并字节 SHA-256 相同。这里没有读图。新增 `ThumbnailCacheTests` 对照所有文件族、占位状态、UTF-8 和原 CryptoKit 格式。
+
+`swift test --filter 'ThumbnailCacheTests|ThumbnailHDJPEGTests|HistogramCacheTests|ThumbFingerprintScope405Tests|CacheVersionTests|PhotonsCoreTests.WindowTests|PhotonsCoreTests.MaskTests'` 共 116 项，112 通过、1 跳过（未启用 PHOTONS_BENCH 的三蒙版帧预算）、3 失败。`ThumbFingerprintScope405Tests` 中中性、裁切旋转及去雾的三个固定哈希与现版本不符。以本次改动前的 Release 测试包 `swift test -c release --skip-build --filter ThumbFingerprintScope405Tests` 重跑，三条实际值及预期值逐字相同，未重写历史固定值。iPad 模拟器另跑 `testPairedPreviewCacheSurvivesToggleRestartAndInvalidatesEdits`、`testClearCacheKeepsLibraryOriginalsEditsFoldersAndProfiles`、`testLegacyPreviewIsRegeneratedAfterEngineUpgrade`、`testRAWControlDefaultsAndCapabilitiesSurvivePreviewCache`，4 项全通过。

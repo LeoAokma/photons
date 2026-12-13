@@ -3,7 +3,6 @@ import PhotonsLocalization
 import Foundation
 import CoreImage
 import ImageIO
-import CryptoKit
 import PhotonsCore
 import PhotonsWorkspaceUI
 import PhotonsCatalog
@@ -197,8 +196,7 @@ actor MobileEngine {
         // even when the source file and the user's edit values are unchanged.
         let generation = "\(DecodeRecipe.current):\(StageAlgorithmVersion.graphVersion)" + edit.effects.postDenoiseKeyString
         let decoderPolicy = edit.decoderCachePreference
-        return SHA256.hash(data: Data("ipad-v6-pair:\(DecodeRecipe.current):\(decoderPolicy):\(generation):\(photo.id):\(source):\(edge):".utf8) + data)
-            .map { String(format: "%02x", $0) }.joined()
+        return KeyBuilder.digest(ofBytes: Data("ipad-v6-pair:\(DecodeRecipe.current):\(decoderPolicy):\(generation):\(photo.id):\(source):\(edge):".utf8) + data)
     }
     func frame(_ photo: MobilePhoto, edit: EditModel, hdr: Bool, edge: Int = 1600) throws -> MobileFrame {
         try Task.checkCancellation()

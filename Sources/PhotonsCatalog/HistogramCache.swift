@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import PhotonsCore
 
 public struct HistogramCacheKey: Hashable, Codable, Sendable {
@@ -10,7 +9,7 @@ public struct HistogramCacheKey: Hashable, Codable, Sendable {
         recipe = "histogram-v1|\(thumbnail.digest)"
     }
     var fileName: String {
-        SHA256.hash(data: Data(content.utf8)).map { String(format: "%02x", $0) }.joined()
+        KeyBuilder.digest(of: content)
     }
 }
 
@@ -55,8 +54,9 @@ public final class HistogramCache: @unchecked Sendable {
         return memory.object(forKey: key.recipe as NSString)?.snapshot
     }
     public func url(for key: HistogramCacheKey) -> URL {
-        root.appendingPathComponent(String(key.fileName.prefix(2)), isDirectory: true)
-            .appendingPathComponent(key.fileName + ".plist")
+        let name = key.fileName
+        return root.appendingPathComponent(String(name.prefix(2)), isDirectory: true)
+            .appendingPathComponent(name + ".plist")
     }
     /// Worker queues only. A corrupt/outdated file is a miss, never a broken library.
     public func load(_ key: HistogramCacheKey) -> HistogramSnapshot? {
