@@ -1,5 +1,6 @@
 import PhotonsLocalization
 import PhotonsExport
+import PhotonsPanorama
 import AppKit
 import Observation
 
@@ -18,8 +19,9 @@ public enum WorkspaceAppearance: String, CaseIterable, Sendable {
     }
 }
 
-public enum ProcessingPolicy: String, CaseIterable, Sendable {
-    case automatic, responsive, economical
+public typealias ProcessingPolicy = DNGProcessingPolicy
+
+extension ProcessingPolicy {
     public var title: String {
         switch self {
         case .automatic: return L10n.tr("f261d33274d7")
@@ -100,7 +102,7 @@ public final class ApplicationPreferences {
 
 /// Nonisolated snapshots for render workers. UserDefaults provides its own synchronization.
 enum ProcessingPreferences {
-    private static var policy: ProcessingPolicy {
+    static var policy: ProcessingPolicy {
         ProcessingPolicy(rawValue: UserDefaults.standard.string(forKey: "photons.processingPolicy") ?? "") ?? .automatic
     }
 

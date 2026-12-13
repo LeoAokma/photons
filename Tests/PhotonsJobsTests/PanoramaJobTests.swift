@@ -104,6 +104,10 @@ final class PanoramaJobTests:XCTestCase {
         var racePreset=ExportPreset(format:.heic,colorSpace:.sRGB,hdr:HDRExport(enabled:false),nameTemplate:"{name}")
         racePreset.conflict = .rename
         let race=PanoramaJob(snapshot:snapshot,manifest:manifest,preset:racePreset,linearDNG:false,outputDirectory:folder,bookmarks:[])
+        XCTAssertNil(try JSONDecoder().decode(PanoramaJob.self, from: JSONEncoder().encode(race)).processingPolicy)
+        var requestWithPolicy = race
+        requestWithPolicy.processingPolicy = .economical
+        XCTAssertEqual(try JSONDecoder().decode(PanoramaJob.self, from: JSONEncoder().encode(requestWithPolicy)).processingPolicy, .economical)
         let claimed=folder.appendingPathComponent("B001_pano.heic"),other=Data("another export".utf8)
         var inserted=false
         let renamed=try race.run {_,fraction in

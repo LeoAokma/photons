@@ -13,7 +13,10 @@ public struct PanoramaJob: Codable {
     public var outputDirectory: URL
     public var bookmarks: [Data]
     public var stagingDirectory: URL?
-    public init(snapshot:PanoramaSnapshot,manifest:PanoramaManifest,preset:ExportPreset,linearDNG:Bool,outputDirectory:URL,bookmarks:[Data],stagingDirectory:URL?=nil) {
+    // Older requests have no policy and use automatic scheduling.
+    public var processingPolicy: DNGProcessingPolicy?
+    public init(snapshot:PanoramaSnapshot,manifest:PanoramaManifest,preset:ExportPreset,linearDNG:Bool,outputDirectory:URL,bookmarks:[Data],stagingDirectory:URL?=nil,processingPolicy:DNGProcessingPolicy?=nil) {
+        self.processingPolicy = processingPolicy
         self.snapshot=snapshot;self.manifest=manifest;self.preset=preset;self.linearDNG=linearDNG;self.outputDirectory=outputDirectory;self.bookmarks=bookmarks;self.stagingDirectory=stagingDirectory
     }
 

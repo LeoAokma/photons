@@ -74,7 +74,7 @@ final class BackgroundTasks:ObservableObject {
                 DispatchQueue.main.async {task.state = .running;task.message=L10n.tr("c3bae02b0ab3");self.changed()}
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                 let bookmarks=try leases.map {try $0.url.bookmarkData(options:[],includingResourceValuesForKeys:nil,relativeTo:nil)}
-                let job=PanoramaJob(snapshot:try PanoramaSnapshot(plan:plan),manifest:manifest,preset:preset,linearDNG:dng,outputDirectory:root,bookmarks:bookmarks,stagingDirectory:staging)
+                let job=PanoramaJob(snapshot:try PanoramaSnapshot(plan:plan),manifest:manifest,preset:preset,linearDNG:dng,outputDirectory:root,bookmarks:bookmarks,stagingDirectory:staging,processingPolicy:ProcessingPreferences.policy)
                 let request=folder.appendingPathComponent("request.json")
                 try JSONEncoder().encode(job).write(to:request,options:.atomic)
                 let process=Process(),pipe=Pipe()
