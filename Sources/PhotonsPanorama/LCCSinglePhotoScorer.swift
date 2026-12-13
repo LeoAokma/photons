@@ -146,7 +146,7 @@ enum LCCSinglePhotoScorer {
 
     static func solve(raster: PanoramaRaster, sensor: SensorSize, field: LCCOrientedField,
                       xRange: ClosedRange<Double>, yRange: ClosedRange<Double>, legacyOffset: CGPoint?,
-                      cancellation: PanoramaCancellation) throws -> Result? {
+                      hasReading: Bool = false, cancellation: PanoramaCancellation) throws -> Result? {
         try cancellation.check()
         guard raster.width == width, raster.height == height, raster.rgba.count == count*4,
               sensor.width.isFinite, sensor.height.isFinite, sensor.width > 0, sensor.height > 0,
@@ -202,12 +202,47 @@ enum LCCSinglePhotoScorer {
             }
         }
         guard !candidates.isEmpty else { return nil }
-        func normalized(_ values: [Double]) -> [Double] {
-            let s = values.sorted(), spread = max(0.0001, percentile(s, 0.8) - s[0])
-            return values.map { ($0 - s[0]) / spread }
+        let scores = sceneScores(candidates, curvature:curvature, chroma:chroma, hasReading:hasReading)
+        return select(candidates, scores:scores)
+    }
+
+    /// Compare evidence before normalizing it. In a textured scene the candidates
+    /// can differ by less than one percent of the scene residual, yet normalization
+    /// alone would give that small difference the same weight as a clear minimum.
+    static func sceneScores(_ candidates: [Candidate], curvature: [Double], chroma: [Double],
+                            hasReading: Bool) -> [Double] {
+        func normalized(_ values: [Double]) -> (cost: [Double], contrast: Double) {
+            let s = values.sorted()
+            let difference = percentile(s, 0.8) - s[0]
+            let spread = max(0.0001, difference)
+            return (values.map { ($0 - s[0]) / spread }, difference / max(0.001, s[0]))
         }
-        let scored = zip(normalized(curvature), normalized(chroma)).map { 0.85*$0 + 0.15*$1 }
-        return select(candidates, scores: scored)
+        let curve = normalized(curvature), color = normalized(chroma)
+        guard !hasReading, let center = candidates.firstIndex(where: { $0.offsetMM == .zero }) else {
+            return zip(curve.cost, color.cost).map { 0.85*$0 + 0.15*$1 }
+        }
+
+        // If curvature barely distinguishes positions, let independent chromatic
+        // gradients contribute more, provided they have measurable contrast.
+        let weakCurve = max(0, 1 - curve.contrast / 0.05)
+        let colorWeight = 0.15 + 0.40 * weakCurve * min(1, color.contrast / 0.02)
+        let scores = zip(curve.cost, color.cost).map { (1-colorWeight)*$0 + colorWeight*$1 }
+        guard let best = scores.indices.min(by:{ scores[$0] < scores[$1] }) else { return scores }
+
+        // Keep the original residual weights as an independent check against the
+        // measured central field. A 1% improvement removes the prior entirely.
+        func improvement(_ values: [Double]) -> Double {
+            (values[center] - values[best]) / max(values[center], 0.001)
+        }
+        let benefit = 0.85 * improvement(curvature) + 0.15 * improvement(chroma)
+        let penalty = 0.15 * max(0, 1 - max(0, benefit) / 0.01)
+        guard penalty > 0 else { return scores }
+        // At 20 mm the maximum penalty equals five softmax temperature units.
+        // Never invent an unmeasured position or change mechanical travel bounds.
+        return candidates.indices.map { i in
+            let p = candidates[i].offsetMM
+            return scores[i] + penalty * (p.x*p.x + p.y*p.y) / (20*20)
+        }
     }
 
     /// Weight the verified candidates by their relative evidence. A single best

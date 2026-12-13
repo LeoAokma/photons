@@ -78,4 +78,35 @@ final class LCCSinglePhotoScorerTests: XCTestCase {
         XCTAssertTrue(broad.candidates.contains { $0.offsetMM.x == 16 })
         XCTAssertEqual(broad.candidates.map(\.weight).reduce(0,+),1,accuracy:1e-10)
     }
+
+    func testWeakSceneEvidenceFavorsMeasuredCenterButHonorsReadingsAndStrongSignals() {
+        let candidates = [0, 20, -20].map {
+            LCCSinglePhotoScorer.Candidate(offsetMM: CGPoint(x:$0, y:0), profileScale:1, weight:1)
+        }
+        // A slight residual dip at +20 mm should not beat a comparable central field
+        // simply because the whole range was rescaled to unit contrast.
+        let noisy = [5.001, 5.0, 5.04]
+        let weak = LCCSinglePhotoScorer.sceneScores(candidates, curvature:noisy, chroma:noisy, hasReading:false)
+        XCTAssertLessThan(weak[0], weak[1])
+        let guided = LCCSinglePhotoScorer.sceneScores(candidates, curvature:noisy, chroma:noisy, hasReading:true)
+        XCTAssertGreaterThan(guided[0], guided[1])
+        let clear = [5.0, 1.0, 6.0]
+        let strong = LCCSinglePhotoScorer.sceneScores(candidates, curvature:clear, chroma:clear, hasReading:false)
+        XCTAssertEqual(strong, LCCSinglePhotoScorer.sceneScores(candidates, curvature:clear, chroma:clear, hasReading:true))
+        XCTAssertEqual(strong[1], 0)
+    }
+
+    func testColorGradientsCanResolveFlatCurvatureOnlyWithinMeasuredPositions() {
+        let candidates = [0, 8, -8].map {
+            LCCSinglePhotoScorer.Candidate(offsetMM: CGPoint(x:0,y:$0), profileScale:1, weight:1)
+        }
+        let curvature = [4.001, 4.002, 4.01], color = [2.0, 1.0, 2.0]
+        let scores = LCCSinglePhotoScorer.sceneScores(candidates, curvature:curvature, chroma:color, hasReading:false)
+        XCTAssertLessThan(scores[1], scores[0])
+        let offAxis = candidates.map {
+            LCCSinglePhotoScorer.Candidate(offsetMM:CGPoint(x:6,y:$0.offsetMM.y),profileScale:1,weight:1)
+        }
+        XCTAssertEqual(LCCSinglePhotoScorer.sceneScores(offAxis, curvature:curvature, chroma:color, hasReading:false),
+                       LCCSinglePhotoScorer.sceneScores(offAxis, curvature:curvature, chroma:color, hasReading:true))
+    }
 }

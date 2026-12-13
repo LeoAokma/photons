@@ -90,7 +90,8 @@ public enum LCCCorrectionEngine {
         let y = LCCPositionSolver.guidedRange(travel.vertical, origins:reading?.y.map { [-$0] } ?? [])
         let raster = PanoramaRaster(image:linear, context:engine.context, width:48, height:36)
         return try LCCSinglePhotoScorer.solve(raster:raster, sensor:sensor, field:field, xRange:x, yRange:y,
-                                              legacyOffset:legacyOffset, cancellation:cancellation)
+                                              legacyOffset:legacyOffset, hasReading:reading?.x != nil || reading?.y != nil,
+                                              cancellation:cancellation)
     }
     /// Rendered images have lost their original camera channels. Use measured rendered-RGB
     /// fields, never misinterpret a CFA map as an RGB map. Recorded blend weights handle mixed
