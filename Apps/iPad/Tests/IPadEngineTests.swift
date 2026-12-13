@@ -445,6 +445,26 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(photos.last?.name, "Frame-204.png")
     }
 
+    func testFolderImportAssignsOnlyNewIDsAndLeavesDuplicatesInPlace() async throws {
+        let worker = engine()
+        let urls = try MobileSamples.create(in: folder.appendingPathComponent("mixed-import"))
+        let a = try await worker.createFolder("First")
+        let b = try await worker.createFolder("Second")
+        let first = try await worker.importPhotos([urls[0]], skipDuplicates: true, folder: a.id, progress: { _,_ in })
+        let mixed = try await worker.importPhotos(urls, skipDuplicates: true, folder: b.id, progress: { _,_ in })
+        let copy = try await worker.importPhotos([urls[0]], skipDuplicates: false, folder: b.id, progress: { _,_ in })
+        let duplicate = try await worker.importPhotos(urls, skipDuplicates: true, folder: a.id, progress: { _,_ in })
+        XCTAssertEqual(mixed.addedAssetIDs.count, 2)
+        XCTAssertEqual(copy.addedAssetIDs.count, 1)
+        XCTAssertTrue(duplicate.addedAssetIDs.isEmpty)
+        let index = try await self.engine().folderIndex()
+        XCTAssertEqual(index.assignments.count, 4)
+        XCTAssertEqual(index.assignments[try XCTUnwrap(first.addedAssetIDs.first)], a.id)
+        for id in mixed.addedAssetIDs + copy.addedAssetIDs {
+            XCTAssertEqual(index.assignments[id], b.id)
+        }
+    }
+
     func testSingleLibraryFoldersPersistWithoutChangingOriginalsOrEdits() async throws {
         let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("folder-samples"))
         let first = try await engine.createFolder("Travel"), second = try await engine.createFolder("Studio")

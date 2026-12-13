@@ -69,3 +69,9 @@ Mac 解码提交为 `651fa5a8`。本项独立修改 `MobileEngine` 和新增 `Mo
 预览目录提交为 `ddd77abc`。iPad `MobileEngine.photos` 原先沿用默认 200 行查询上限，且每张照片都单独查询源根。现在读取所有可见记录，对复制管理的文件一次读根并拼接库内路径，引用文件仍通过原授权逻辑。排序及堆叠过滤不变，无迁移，独立可回退。
 
 `IPadEngineTests.testLibraryShowsEveryManagedPhotoBeyondFirstTwoHundred` 实际导入 205 个 PNG，移除临时来源，重新打开测试库。旧实现只显示 200，修改后 205 个 ID 全部匹配，原片可读、自然排序正确。模拟器同时跑 DROP-IPAD 的 3 项，共 4 项通过。查询源根从每张一次降至正常复制图库每次刷新一次，未测十万张的内存，完整列表仍按总数占用内存。
+
+## PERF-IMPORT-FOLDER · iPad 文件夹归档
+
+图库列表修复为 `a69512dc`。本项使用原有 `ImportSummary.addedAssetIDs`，无需依赖该列表修复。`MobileEngine` 到 `MobileLibraryFolders` 的导入归档原先比较导入前后的整库列表，随后手动移动逻辑又读取一次整库。现在直接写入本批新增 ID，空批次不写，仍检查目标文件夹，保留手动移动的有效性检查。可独立回退。
+
+本次模拟器 `testFolderImportAssignsOnlyNewIDsAndLeavesDuplicatesInPlace`、205 张列表回归和 DROP-IPAD 三项共 5 项通过。验证混合批次、允许独立副本和纯重复批次均不会改动旧照片分组。归档阶段的整库枚举排序从 3 次降至 0，完成后的正常界面刷新仍在。文件夹索引仍整份原子写入，未测大索引下的写入延迟。

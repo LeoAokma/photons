@@ -63,6 +63,17 @@ extension MobileEngine {
         index.folders.removeAll { $0.id == id }; index.assignments = index.assignments.filter { $0.value != id }
         try saveFolders(index)
     }
+    /// The import transaction already established these IDs. Unlike a user move, this
+    /// needs no full-library read to check whether the selection still exists.
+    func assignImportedPhotos(_ ids: [String], to folder: UUID) throws {
+        var index = try folderIndex()
+        guard index.folders.contains(where: { $0.id == folder }) else {
+            throw MobileError.message(L10n.tr("ipad.ccbf07f84d31"))
+        }
+        for id in ids { index.assignments[id] = folder }
+        try saveFolders(index)
+    }
+
     func movePhotos(_ ids: Set<String>,to folder: UUID?) throws {
         var index = try folderIndex()
         guard folder == nil || index.folders.contains(where: { $0.id == folder }) else { throw MobileError.message(L10n.tr("ipad.ccbf07f84d31")) }

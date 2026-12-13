@@ -161,12 +161,13 @@ actor MobileEngine {
             throw MobileError.message(L10n.tr("ipad.425098113457"))
         }
         if let folder, !(try folderIndex()).folders.contains(where: { $0.id == folder }) { throw MobileError.message(L10n.tr("ipad.ccbf07f84d31")) }
-        let previous = folder == nil ? Set<String>() : Set(try photos().map(\.id))
         let service = ImportService(catalog: try database())
         service.shouldCancel = { Task.isCancelled }
         let summary = try service.run(sources: urls, options: .init(mode: .copy, skipDuplicates: skipDuplicates),
                                onFile: { n,total in progress(L10n.tr("ipad.3b4dffa48409", String(describing: (n)), String(describing: (total))), Double(n) / Double(max(1,total))) })
-        if let folder { try movePhotos(Set(try photos().map(\.id)).subtracting(previous),to: folder) }
+        if let folder, !summary.addedAssetIDs.isEmpty {
+            try assignImportedPhotos(summary.addedAssetIDs, to: folder)
+        }
         return summary
     }
     func edit(_ id: String) throws -> EditModel { try database().develop(forAsset: id) }
