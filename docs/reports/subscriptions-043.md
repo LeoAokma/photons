@@ -4,15 +4,17 @@
 
 |编号|验收目标|依赖|
 |---|---|---|
-|SUB-01|双端统一 Apple 权益和商品目录|起点|
-|SUB-02|0.4.1 双端订阅界面与购买恢复|SUB-01|
-|SUB-03|Mac 照片导出按功能检查权益|SUB-02|
-|SUB-04|iPad 照片导出按功能检查权益|SUB-02、03|
-|SUB-05|0.4.2 关闭前提醒未导出接片|SUB-03、04|
-|TF043-TEST|Xcode StoreKit 模拟交易回归|SUB-01 至 05|
-|TF043-BUILD|0.4.3（1）双端版本与发布前验证|TF043-TEST|
-|TF043-MAC / IPAD|归档、签名、上传|TF043-BUILD|
-|TF043-VERIFY|Apple 处理、商品与测试组核对|MAC、IPAD|
+|SUB-01 `d3a7861c`|双端统一 Apple 权益和商品目录|起点|
+|SUB-02 `fa39a91e`|0.4.1 双端订阅界面与购买恢复|SUB-01|
+|SUB-03 `2008c5d6`|Mac 照片导出按功能检查权益|SUB-02|
+|SUB-04 `b1777c07`|iPad 照片导出按功能检查权益|SUB-02、03|
+|SUB-05 `1bf9767d`|0.4.2 关闭前提醒未导出接片|SUB-03、04|
+|TF043-TEST `40b402a3`|Xcode StoreKit 模拟交易回归|SUB-01 至 05|
+|TF043-BUILD `ebf5e184`|0.4.3（1）双端版本与发布前验证|TF043-TEST|
+|TF043-IPAD `f36e4273`|iPad 归档、签名、上传|TF043-BUILD|
+|TF043-MAC `b364703f`|Mac 归档、签名、上传|TF043-BUILD|
+|TF043-STORE `caf3fa1c`|Apple 订阅组与分区定价|SUB-01、TF043-TEST|
+|TF043-VERIFY|Apple 处理、商品与测试组核对|MAC、IPAD、STORE|
 
 ## SUB-01 共享权益
 
@@ -82,3 +84,16 @@
 |Omni 年|6846817220|289.99|1998|
 |Basic 月|6846814681|19.99|148|
 |Basic 年|6846817961|167.99|1198|
+
+## TF043-VERIFY 确认两端 TestFlight 分发并记录沙盒协议阻塞
+
+依赖上传 TF043-IPAD（f36e4273）、TF043-MAC（b364703f）和订阅配置 TF043-STORE（caf3fa1c）。2026-12-13 在内置浏览器确认双端上传处理为 Complete。分别保存中英双语 What to Test 并重载核对，勾选 Developer Beta 和 Private Beta，保留自动通知，仅提交 Beta App Review。构建详情均为 Groups (2)。按平台和构建链接回读两组列表，内测 Testing、外测 Waiting for Review。未验证个人设备安装和实际接收通知。没有提交正式上架。
+
+核查 Business 发现 Paid Apps Agreement 为 New，提示先更新法律实体资料。Apple 要求 Active 才能在沙盒测试内购。当前不能验证远程购买、恢复和跨设备同步，免费体验和取消可先测，未取得有效订阅不能导出照片。未代签或变更法律、税务和银行信息。回退本记录不会改变分组、审核或协议状态。
+
+|构建|[Developer Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9/builds)|[Private Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624/builds)|
+|---|---|---|
+|[Mac 0.4.3（1）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/ea8155e6-3d31-4008-b55c-e72940ee3f1f)|Testing|Waiting for Review|
+|[iPad 0.4.3（1）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/be7f3c6f-0d82-4e66-8233-4b38eb2436b4)|Testing|Waiting for Review|
+
+[Apple 的内购配置说明](https://developer.apple.com/help/app-store-connect/configure-in-app-purchase-settings/overview-for-configuring-in-app-purchases/)列出了付费协议生效要求及商品元数据同步时间。协议在 [App Store Connect 商务页](https://appstoreconnect.apple.com/business) 由账户持有人处理。生效后应在两端分别验证加载本地价格、Basic 普通导出、升级 Omni 导出接片、跨设备恢复、离线重开和到期收回。TF043-VERIFY 自身提交用 `git log -1 --grep='^TF043-VERIFY '` 查询。
