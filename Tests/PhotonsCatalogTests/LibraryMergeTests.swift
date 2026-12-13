@@ -141,6 +141,19 @@ final class LibraryMergeTests: XCTestCase {
         XCTAssertNotNil(try a.asset(id: id)?.stackId)
     }
 
+    func testMissingReferenceCannotDiscardAUsableManagedOriginal() throws {
+        let a = try library("A"), b = try library("B", copy: true)
+        let first = try add(a, "photo.dng")
+        try add(b, "same.dng")
+        try FileManager.default.removeItem(at: a.fileURL(for: XCTUnwrap(a.asset(id: first))))
+        let plan = try LibraryMerge.prepare(sources: [package("A"), package("B")])
+        XCTAssertEqual(plan.conflictCount, 0)
+        try plan.commit(to: package("New"))
+        let merged = try Catalog.open(at: package("New"))
+        let urls = try merged.assets().map { try merged.fileURL(for: $0) }
+        XCTAssertTrue(urls.contains { FileManager.default.isReadableFile(atPath: $0.path) })
+    }
+
     func testCancellationAndWriteFailureCannotPartiallyMergeLiveCatalog() throws {
         let a = try library("A"), b = try library("B", copy: true)
         let old = try add(a, "original.dng")

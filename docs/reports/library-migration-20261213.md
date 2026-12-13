@@ -51,3 +51,11 @@
 本次验证用 `swift test --filter 'LibraryMergeTests|StackModel378Tests|AlbumCRUDTests|IndependentImportTests|FilterDimensionTests'`，51 项通过。输入均为测试生成的临时库，包含三库同源不同编辑、ID 冲突、撤销历史、跨库去重、重开、原片同名、堆叠、关键词与标注、正在使用的目标、过期预检、备份、取消和触发器中断回滚。
 
 历史或原始调整记录不同会保守地留下额外版本。每张照片最多归入一个堆叠，现有堆叠优先。未验证断电或远程盘。回退本提交无法撤销用户已执行的文件操作，原地合并前的数据库保存在目标的 backups 下。
+
+## LIB-AVAILABLE · 合并时保留失联记录之外可读取的原片
+
+依赖 LIB-MERGE。先前首个库若是失联引用，仍会把后续可用原件判为重复。现按书签解析引用根与访问状态，分开保留可用和失联版本。仅可用性差异不报编辑冲突。相同来源根缺少授权时采用可用书签。
+
+本次验证用 `swift test --filter 'LibraryMergeTests|SourceAccessTests'`，9 项通过，含故意移除测试目录引用且另一库有托管原件的用例。
+
+未测外置卷和分发版跨授权迁移。回退后可能遗漏可读版本。

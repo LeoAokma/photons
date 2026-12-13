@@ -15,6 +15,7 @@ public final class LibraryMerge {
     private struct Version: Hashable {
         var hash: String
         var edit: String
+        var unavailable: Bool
     }
     private struct Input {
         let access: FileAccess
@@ -95,7 +96,7 @@ public final class LibraryMerge {
             plan.inputs[index] = input
         }
         let groups = Dictionary(grouping: plan.versions.keys.filter { conflicts.contains($0.hash) }, by: \.hash)
-        for keys in groups.values where keys.count > 1 {
+        for keys in groups.values where Set(keys.map(\.edit)).count > 1 {
             plan.conflictCount += 1
             for key in keys { plan.conflicts += plan.versions[key] ?? [] }
         }
@@ -144,6 +145,10 @@ public final class LibraryMerge {
     }
 
     private static func scan(_ db: Database, visit: (Asset, Version) throws -> Void) throws {
+        let roots = try SourceRoot.fetchAll(db)
+        let grants = Dictionary(uniqueKeysWithValues: roots.filter { $0.managementMode == .reference }.map {
+            ($0.id, Self.access($0))
+        })
         let hasLR = try db.tableExists("lightroom_edits")
         let cursor = try Asset.fetchCursor(db, sql: "SELECT * FROM assets ORDER BY id")
         // Timestamps, generated IDs and localized import labels do not distinguish edits.
@@ -159,7 +164,10 @@ public final class LibraryMerge {
             // Pending hashes have a separate prefix and identify a known Lightroom
             // path only. They never match a verified SHA-256 by filename.
             let identity = asset.deleted ? "deleted-" + asset.contentHash : asset.contentHash
-            try visit(asset, Version(hash: identity, edit: digest))
+            let unavailable = grants[asset.sourceRootId].map {
+                !FileManager.default.isReadableFile(atPath: $0.url.appendingPathComponent(asset.relPath).path)
+            } ?? asset.missing
+            try visit(asset, Version(hash: identity, edit: digest, unavailable: unavailable))
         }
     }
 
@@ -205,6 +213,11 @@ public final class LibraryMerge {
     }
 
 
+    private static func access(_ root: SourceRoot) -> FileAccess {
+        if let bookmark = root.bookmark, let resolved = try? FileAccessStore.resolve(bookmark) { return resolved.access }
+        return FileAccessStore.shared.access(to: URL(fileURLWithPath: root.pathHint, isDirectory: true))
+    }
+
     private func apply(to target: Catalog, progress: Progress) throws {
         let fm = FileManager.default
         var processed = 0
@@ -231,8 +244,19 @@ public final class LibraryMerge {
                     for var root in try SourceRoot.fetchAll(source) {
                         let old = root.id
                         if root.managementMode == .copy { managed.insert(old) }
+                        else {
+                            let grant = Self.access(root)
+                            root.pathHint = grant.url.standardizedFileURL.path
+                            root.bookmark = (try? FileAccessStore.bookmark(for: grant.url)) ?? root.bookmark
+                        }
                         if let hit = roots.first(where: { $0.managementMode == root.managementMode && $0.pathHint == root.pathHint }) {
                             rootMap[old] = hit.id
+                            if hit.managementMode == .reference, hit.bookmark == nil, let token = root.bookmark {
+                                var upgraded = hit
+                                upgraded.bookmark = token
+                                try upgraded.update(db)
+                                newRoots.append(upgraded)
+                            }
                         } else {
                             root.id = UUID().uuidString
                             try root.insert(db)
