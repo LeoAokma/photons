@@ -61,3 +61,9 @@
 依赖 TF043-BUILD（ebf5e184）。xcodebuild archive 使用 Studio.xcconfig，禁用样片，确认只支持 iPad。归档为 .build/testflight-043-1/Photons-Studio-iPad-0.4.3-1.xcarchive，主程序 UUID 为 E22F43FA-2C51-32C2-A8DA-DF734BB7A24F。
 
 本次 python3 local/testflight-043-1/verify.py ios local/testflight-043-1 校验通过。核对 com.leoaokma.photons、版本、Apple Distribution 签名、描述文件、dSYM 与 11 份镜头标定 SHA-256，确认无测试 RAW、.storekit 或 .xctest。沿用 local/testflight-035-26/ios-upload.plist 禁止自动改号，xcodebuild -exportArchive 于纽约时间 2026-12-13 12:53:46 返回 Upload succeeded 和 EXPORT SUCCEEDED。日志与校验结果在 local/testflight-043-1/ios-upload.log 和 ios-verified.json。Apple 端处理及测试组另记。回退本记录不会取消上传。
+
+## TF043-MAC 核验并上传 Mac 0.4.3（1）
+
+依赖 TF043-BUILD（ebf5e184）。swift build -c release 成功，archive-mac.py 经 scripts/testflight.py 打包。沙盒全景 worker 检查通过，四个辅助程序均有匹配的 dSYM。归档为 .build/testflight-043-1/Photons-Studio-Mac-0.4.3-1.xcarchive，主程序 UUID 为 854AACE5-4669-37A2-B3A0-D5BE49FF8AB3。
+
+本次 python3 local/testflight-043-1/verify.py macos local/testflight-043-1 校验通过。核对 com.leoaokma.photons、版本、Apple Distribution 签名、描述文件、dSYM 与 11 份镜头标定 SHA-256，确认无测试 RAW、.storekit 或 .xctest。沿用 local/testflight-035-26/macos-upload.plist 禁止自动改号，xcodebuild -exportArchive 于纽约时间 2026-12-13 12:54:01 返回 Upload succeeded 和 EXPORT SUCCEEDED。日志与校验结果在 local/testflight-043-1/macos-upload.log 和 macos-verified.json。Apple 端处理及测试组另记。回退本记录不会取消上传。
