@@ -46,7 +46,7 @@ final class LCCOcclusionGeometryTests: XCTestCase {
         XCTAssertThrowsError(try LCCOcclusionGeometry.measuredCircle(field:field,cancellation:token))
     }
 
-    func testAutomaticArcPreservesBlackCoreInPreviewAndCFA() throws {
+    func testCutoffOnlyLocatesAxisAndNeverChangesCalibration() throws {
         let field = try field(), truth = CGPoint(x:25, y:-35)
         var pixels = [Float]()
         for y in 0..<36 { for x in 0..<48 {
@@ -65,21 +65,27 @@ final class LCCOcclusionGeometryTests: XCTestCase {
             xRange:-25...25, yRange:-45...25, legacyOffset:truth, cancellation:.init()))
         XCTAssertTrue(plate.usesLegacy)
         XCTAssertEqual(plate.offsetMM,truth)
-        XCTAssertTrue(plate.protectsCutoff)
+        XCTAssertTrue(plate.usesCutoffGeometry)
         let solution = try XCTUnwrap(LCCSinglePhotoScorer.solve(raster:raster, sensor:sensor, field:field,
             xRange:-25...25, yRange:-45...25, legacyOffset:.zero, cancellation:.init()))
         XCTAssertEqual(solution.offsetMM.x,truth.x,accuracy:2)
         XCTAssertEqual(solution.offsetMM.y,truth.y,accuracy:2)
         let offsets = try XCTUnwrap(solution.weightedOffsets)
         XCTAssertTrue(LCCWeightedOffset.valid(offsets))
-        XCTAssertEqual(offsets.first?.protectsCutoff,true)
+        XCTAssertEqual(offsets.first?.usesCutoffGeometry,true)
         let decoded = try JSONDecoder().decode([LCCWeightedOffset].self, from:JSONEncoder().encode(offsets))
         let automatic = LCCFrameGainField(field:field,offsets:decoded)
         let manual = LCCFrameGainField(field:field,offsets:[.init(offsetMM:solution.offsetMM,weight:1)])
         let corner = CGPoint(x:-21,y:16)
         XCTAssertGreaterThan(try XCTUnwrap(manual.gain(at:corner)).y,64)
-        XCTAssertEqual(automatic.gain(at:corner),SIMD3(repeating:1))
-        XCTAssertEqual(automatic.cameraGain(at:corner),SIMD4(repeating:1))
+        XCTAssertEqual(offsets.count,1)
+        XCTAssertEqual(offsets[0].weight,1)
+        for y in 0..<36 { for x in 0..<48 {
+            let p = CGPoint(x:((Double(x)+0.5)/48-0.5)*sensor.width,
+                            y:(0.5-(Double(y)+0.5)/36)*sensor.height)
+            XCTAssertEqual(automatic.gain(at:p),manual.gain(at:p))
+            XCTAssertEqual(automatic.cameraGain(at:p),manual.cameraGain(at:p))
+        }}
         let near = CGPoint(x:18,y:-12)
         XCTAssertEqual(automatic.cameraGain(at:near),manual.cameraGain(at:near))
         XCTAssertEqual(automatic.gain(at:near),manual.gain(at:near))

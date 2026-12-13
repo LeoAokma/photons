@@ -277,15 +277,16 @@ public struct LCCWeightedOffset: Codable, Equatable {
     public let weight: Double
     public let profileScale: Double
     /// Optional for compatibility with older jobs and manifests.
-    public let protectsCutoff: Bool?
+    public let usesCutoffGeometry: Bool?
 
-    public init(offsetMM: CGPoint, weight: Double, profileScale: Double = 1, protectsCutoff: Bool? = nil) {
+    public init(offsetMM: CGPoint, weight: Double, profileScale: Double = 1, usesCutoffGeometry: Bool? = nil) {
         self.offsetMM = offsetMM; self.weight = weight; self.profileScale = profileScale
-        self.protectsCutoff = protectsCutoff
+        self.usesCutoffGeometry = usesCutoffGeometry
     }
 
     public static func explanation(for candidates: [Self], applied: Bool = false) -> String {
-        if candidates.first?.protectsCutoff == true { return L10n.tr("lcc.position.occlusion") }
+        if candidates.first?.usesCutoffGeometry == true { return L10n.tr("lcc.position.occlusion") }
+        if candidates.count == 1 { return L10n.tr("lcc.position.uncertain") }
         return L10n.tr(applied ? "lcc.position.blendedApplied" : "lcc.position.blended")
     }
 
@@ -305,24 +306,11 @@ struct LCCFrameGainField {
         let oriented: LCCOrientedField
         let offset: CGPoint
         let weight: Double
-        let protectsCutoff: Bool
 
         func gain(at point: CGPoint, rgb: Bool) -> SIMD4<Double>? {
             let delta = CGPoint(x: point.x-offset.x, y: point.y-offset.y)
             let p = LCCProfileFootprint.sample(oriented.bodyOrientation.inverse.rotate(delta), atScale: oriented.profileScale)
             guard var g = oriented.field.cameraGain(at: p) else { return nil }
-            if protectsCutoff {
-                // Fade all four channels together before reaching the 6 EV
-                // contour. Leave the opaque area at unit gain even if the
-                // estimated arc is displaced by a few proxy pixels.
-                let ev = log2(0.5 * (g.y + g.w))
-                if ev >= 3.5 { return SIMD4(repeating:1) }
-                if ev > 1 {
-                    let t = (ev-1) / 2.5
-                    let scale = 1 - t*t*(3-2*t)
-                    g = SIMD4(pow(g.x,scale),pow(g.y,scale),pow(g.z,scale),pow(g.w,scale))
-                }
-            }
             if rgb { g.y = (g.y + g.w) / 2 }
             return g
         }
@@ -336,7 +324,7 @@ struct LCCFrameGainField {
         components = offsets.map { candidate in
             Component(oriented: field.scaled(by: candidate.profileScale),
                       offset: CGPoint(x: candidate.offsetMM.x-adjustment.x, y: candidate.offsetMM.y-adjustment.y),
-                      weight: candidate.weight, protectsCutoff: candidate.protectsCutoff == true)
+                      weight: candidate.weight)
         }
         let regions = components.map { c in
             LCCCoverageRegion(c.oriented.region.rectangles.map { $0.offsetBy(dx: c.offset.x, dy: c.offset.y) })
@@ -470,7 +458,7 @@ extension PanoramaEngine {
                 let origin = constraint?.constrained(candidate.offsetMM) ?? candidate.offsetMM
                 let scale = sensorFootprints.count == plan.sources.count ? LCCProfileFootprint.scale(for: sensorFootprints, offset: origin) : 1
                 return LCCWeightedOffset(offsetMM: origin, weight: candidate.weight, profileScale: scale,
-                                         protectsCutoff: candidate.protectsCutoff)
+                                         usesCutoffGeometry: candidate.usesCutoffGeometry)
             }
         let matches = unscaled.enumerated().map { i, field in
             field.map { LCCFrameGainField(field: $0, offsets: appliedOffsets, adjustment: constraint?.centerAdjustments[i] ?? .zero) }

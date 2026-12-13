@@ -33,7 +33,7 @@ final class LCCSinglePhotoScorerTests: XCTestCase {
         let result = try XCTUnwrap(LCCSinglePhotoScorer.solve(raster: raster, sensor: sensor, field: field,
             xRange: -12...12, yRange: -12...12, legacyOffset: origin, cancellation: .init()))
         XCTAssertTrue(result.usesLegacy); XCTAssertEqual(result.offsetMM, origin)
-        XCTAssertEqual(result.candidates.count, 1); XCTAssertEqual(result.strength, 1)
+        XCTAssertNil(result.weightedOffsets)
     }
 
     func testDirectionalLightRecoversOpticalOriginAtMechanicalStop() throws {
@@ -42,7 +42,7 @@ final class LCCSinglePhotoScorerTests: XCTestCase {
         let result = try XCTUnwrap(LCCSinglePhotoScorer.solve(raster: raster, sensor: sensor, field: field,
             xRange: -8.3...8, yRange: -8...8, legacyOffset: nil, cancellation: .init()))
         XCTAssertFalse(result.usesLegacy); XCTAssertEqual(result.bestOffsetMM, origin)
-        XCTAssertTrue(result.candidates.allSatisfy { (-8.3...8).contains($0.offsetMM.x) && (-8...8).contains($0.offsetMM.y) })
+        XCTAssertTrue((-8.3...8).contains(result.offsetMM.x) && (-8...8).contains(result.offsetMM.y))
         let cancelled = PanoramaCancellation(); cancelled.cancel()
         XCTAssertThrowsError(try LCCSinglePhotoScorer.solve(raster: raster, sensor: sensor, field: field,
             xRange: -8...8, yRange: -8...8, legacyOffset: nil, cancellation: cancelled)) {
@@ -61,27 +61,26 @@ final class LCCSinglePhotoScorerTests: XCTestCase {
             xRange: -8...8, yRange: -8...8, legacyOffset: origin, cancellation: .init()))
     }
 
-    func testSeparatedPeersRetainBothSidesButConcentratedNeighborsUseFullStrength() throws {
-        let xs = [-16, -12, -8, -4, 0, 4, 8, 12, 16]
-        let candidates = xs.map { LCCSinglePhotoScorer.Candidate(offsetMM: CGPoint(x: $0, y: 0), profileScale: 1, weight: 1) }
-        let concentrated = try XCTUnwrap(LCCSinglePhotoScorer.select(candidates,scores: [2, 1, 0.05, 0, 0.03, 1, 2, 3, 4]))
-        XCTAssertEqual(concentrated.strength,1); XCTAssertEqual(concentrated.candidates.count,1)
+    func testAmbiguityAveragesPositionsButNeverGainMapsOrUnmeasuredHoles() throws {
+        let candidates = [-16, -12, -8, -4, 0, 4, 8, 12, 16].map { CGPoint(x:$0,y:0) }
+        let concentrated = try XCTUnwrap(LCCSinglePhotoScorer.select(candidates,scores:[2,1,0.05,0,0.03,1,2,3,4]))
+        XCTAssertNil(concentrated.weightedOffsets)
         XCTAssertEqual(concentrated.offsetMM.x,-4)
-        let tied = try XCTUnwrap(LCCSinglePhotoScorer.select(candidates,scores: [2, 0, 1, 2, 3, 2, 1, 0, 2]))
-        XCTAssertEqual(tied.strength,0.85); XCTAssertEqual(tied.candidates.count,2)
+        let scores = [2.0,0,1,2,3,2,1,0,2]
+        let tied = try XCTUnwrap(LCCSinglePhotoScorer.select(candidates,scores:scores))
         XCTAssertEqual(tied.offsetMM.x,0,accuracy:1e-8)
         XCTAssertEqual(tied.spreadMM,12,accuracy:1e-6)
-        XCTAssertEqual(Set(tied.candidates.map { $0.offsetMM.x }),Set([-12,12]))
-        let broad = try XCTUnwrap(LCCSinglePhotoScorer.select(candidates,scores: Array(repeating: 0, count: xs.count)))
-        XCTAssertLessThanOrEqual(broad.candidates.count,8)
-        XCTAssertTrue(broad.candidates.contains { $0.offsetMM.x == -16 })
-        XCTAssertTrue(broad.candidates.contains { $0.offsetMM.x == 16 })
-        XCTAssertEqual(broad.candidates.map(\.weight).reduce(0,+),1,accuracy:1e-10)
+        XCTAssertEqual(tied.weightedOffsets,[.init(offsetMM:tied.offsetMM,weight:1)])
+        let region = LCCCoverageRegion([CGRect(x:-20,y:-5,width:12,height:10),CGRect(x:8,y:-5,width:12,height:10)])
+        let footprint = LCCProfileFootprint(center:.zero,size:CGSize(width:2,height:2),region:region)
+        let hole = try XCTUnwrap(LCCSinglePhotoScorer.select(candidates,scores:scores,footprint:footprint))
+        XCTAssertEqual(abs(hole.offsetMM.x),12)
+        XCTAssertEqual(hole.weightedOffsets,[.init(offsetMM:hole.offsetMM,weight:1)])
     }
 
     func testWeakSceneEvidenceFavorsMeasuredCenterButHonorsReadingsAndStrongSignals() {
         let candidates = [0, 20, -20].map {
-            LCCSinglePhotoScorer.Candidate(offsetMM: CGPoint(x:$0, y:0), profileScale:1, weight:1)
+            CGPoint(x:$0, y:0)
         }
         // A slight residual dip at +20 mm should not beat a comparable central field
         // simply because the whole range was rescaled to unit contrast.
@@ -98,13 +97,13 @@ final class LCCSinglePhotoScorerTests: XCTestCase {
 
     func testColorGradientsCanResolveFlatCurvatureOnlyWithinMeasuredPositions() {
         let candidates = [0, 8, -8].map {
-            LCCSinglePhotoScorer.Candidate(offsetMM: CGPoint(x:0,y:$0), profileScale:1, weight:1)
+            CGPoint(x:0,y:$0)
         }
         let curvature = [4.001, 4.002, 4.01], color = [2.0, 1.0, 2.0]
         let scores = LCCSinglePhotoScorer.sceneScores(candidates, curvature:curvature, chroma:color, hasReading:false)
         XCTAssertLessThan(scores[1], scores[0])
         let offAxis = candidates.map {
-            LCCSinglePhotoScorer.Candidate(offsetMM:CGPoint(x:6,y:$0.offsetMM.y),profileScale:1,weight:1)
+            CGPoint(x:6,y:$0.y)
         }
         XCTAssertEqual(LCCSinglePhotoScorer.sceneScores(offAxis, curvature:curvature, chroma:color, hasReading:false),
                        LCCSinglePhotoScorer.sceneScores(offAxis, curvature:curvature, chroma:color, hasReading:true))

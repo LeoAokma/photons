@@ -4,31 +4,20 @@ import Foundation
 /// is the negative of an offset. All candidates share one mask of useful RAW
 /// samples, and must cover the sensor with measurements from the selected field.
 enum LCCSinglePhotoScorer {
-    struct Candidate {
-        let offsetMM: CGPoint
-        let profileScale: Double
-        var weight: Double
-    }
-
     struct Result {
-        /// A representative point for the diagram. A mixture must render its component fields.
         let offsetMM: CGPoint
         let bestOffsetMM: CGPoint
-        let candidates: [Candidate]
-        let strength: Double
         let usesLegacy: Bool
-        /// Posterior RMS separation about the representative point, in mm.
         let spreadMM: Double
-        var protectsCutoff = false
+        var uncertain = false
+        var usesCutoffGeometry = false
 
-        /// Single guarded hypotheses also need a map and must not be saved
-        /// as confirmed physical readings.
+        /// Mark inferred positions as provisional in the existing manifest.
+        /// Render one translated calibration, even for a broad posterior.
         var weightedOffsets: [LCCWeightedOffset]? {
-            guard candidates.count > 1 || protectsCutoff || strength < 1 else { return nil }
-            return candidates.map {
-                LCCWeightedOffset(offsetMM:$0.offsetMM, weight:$0.weight * strength,
-                                  profileScale:$0.profileScale, protectsCutoff:protectsCutoff ? true : nil)
-            }
+            guard uncertain || usesCutoffGeometry else { return nil }
+            return [LCCWeightedOffset(offsetMM:offsetMM, weight:1,
+                                      usesCutoffGeometry:usesCutoffGeometry ? true : nil)]
         }
     }
 
@@ -186,20 +175,18 @@ enum LCCSinglePhotoScorer {
                                                    xRange:xRange, yRange:yRange, cancellation:cancellation)
         // The illuminated part of a flat can locate the axis more precisely
         // than a short arc. Require agreement within two proxy samples, and
-        // still protect the cutoff. A smooth sky alone cannot veto an arc.
+        // retain the arc provenance. A smooth sky alone cannot veto an arc.
         let tolerance = 2 * max(sensor.width/Double(width), sensor.height/Double(height))
         if let p = legacyOffset, xRange.contains(p.x), yRange.contains(p.y),
            arcOrigin.map({ hypot($0.x-p.x, $0.y-p.y) <= tolerance }) ?? true {
             let scale = field.profileScale * LCCProfileFootprint.scale(for: [footprint], offset: p)
             if uniformAfterCorrection(raster: raster, points: points, field: field.scaled(by: scale), offset: p) {
-                return Result(offsetMM: p, bestOffsetMM: p, candidates: [.init(offsetMM: p, profileScale: scale, weight: 1)],
-                              strength: 1, usesLegacy: true, spreadMM: 0, protectsCutoff:arcOrigin != nil)
+                return Result(offsetMM:p, bestOffsetMM:p, usesLegacy:true, spreadMM:0,
+                              usesCutoffGeometry:arcOrigin != nil)
             }
         }
         if let p = arcOrigin {
-            return Result(offsetMM:p, bestOffsetMM:p,
-                          candidates:[.init(offsetMM:p, profileScale:field.profileScale, weight:1)],
-                          strength:1, usesLegacy:false, spreadMM:0, protectsCutoff:true)
+            return Result(offsetMM:p, bestOffsetMM:p, usesLegacy:false, spreadMM:0, usesCutoffGeometry:true)
         }
         guard let limits = LCCProfileFootprint.possibleOrigins(for: [footprint], x: xRange, y: yRange) else { return nil }
         let mass = smooth(valid.map { Pixel(repeating: $0 ? 1 : 0) }).map(\.x)
@@ -208,7 +195,7 @@ enum LCCSinglePhotoScorer {
         // Keep the search bounded for custom bodies and extremely large image circles.
         let grid = max(4.0, (limits.x.upperBound-limits.x.lowerBound)/24, (limits.y.upperBound-limits.y.lowerBound)/24)
         let xs = axis(limits.x, step: grid), ys = axis(limits.y, step: grid)
-        var candidates: [Candidate] = [], curvature: [Double] = [], chroma: [Double] = []
+        var candidates: [CGPoint] = [], curvature: [Double] = [], chroma: [Double] = []
         for y in ys {
             for x in xs {
                 try cancellation.check()
@@ -227,18 +214,18 @@ enum LCCSinglePhotoScorer {
                 let (curve, color) = residual(corrected, groups: groups)
                 guard curve.isFinite, color.isFinite else { continue }
                 curvature.append(curve); chroma.append(color)
-                candidates.append(.init(offsetMM: offset, profileScale: scale, weight: 1))
+                candidates.append(offset)
             }
         }
         guard !candidates.isEmpty else { return nil }
         let scores = sceneScores(candidates, curvature:curvature, chroma:chroma, hasReading:hasReading)
-        return select(candidates, scores:scores)
+        return select(candidates, scores:scores, footprint:footprint)
     }
 
     /// Compare evidence before normalizing it. In a textured scene the candidates
     /// can differ by less than one percent of the scene residual, yet normalization
     /// alone would give that small difference the same weight as a clear minimum.
-    static func sceneScores(_ candidates: [Candidate], curvature: [Double], chroma: [Double],
+    static func sceneScores(_ candidates: [CGPoint], curvature: [Double], chroma: [Double],
                             hasReading: Bool) -> [Double] {
         func normalized(_ values: [Double]) -> (cost: [Double], contrast: Double) {
             let s = values.sorted()
@@ -247,7 +234,7 @@ enum LCCSinglePhotoScorer {
             return (values.map { ($0 - s[0]) / spread }, difference / max(0.001, s[0]))
         }
         let curve = normalized(curvature), color = normalized(chroma)
-        guard !hasReading, let center = candidates.firstIndex(where: { $0.offsetMM == .zero }) else {
+        guard !hasReading, let center = candidates.firstIndex(of:.zero) else {
             return zip(curve.cost, color.cost).map { 0.85*$0 + 0.15*$1 }
         }
 
@@ -269,51 +256,31 @@ enum LCCSinglePhotoScorer {
         // At 20 mm the maximum penalty equals five softmax temperature units.
         // Never invent an unmeasured position or change mechanical travel bounds.
         return candidates.indices.map { i in
-            let p = candidates[i].offsetMM
+            let p = candidates[i]
             return scores[i] + penalty * (p.x*p.x + p.y*p.y) / (20*20)
         }
     }
 
-    /// Weight the verified candidates by their relative evidence. A single best
-    /// region retains full gain. A spatially ambiguous solution keeps up to eight
-    /// measured locations and applies 85% of their weighted log gain.
-    static func select(_ candidates: [Candidate], scores: [Double]) -> Result? {
-        guard candidates.count == scores.count, let best = scores.indices.min(by: { scores[$0] < scores[$1] }) else { return nil }
-        let peak = candidates[best].offsetMM
+    /// Average coordinates, never response curves. In a non-convex atlas
+    /// the mean may land in a hole. Keep the verified peak in that case.
+    static func select(_ candidates: [CGPoint], scores: [Double], footprint: LCCProfileFootprint? = nil) -> Result? {
+        guard candidates.count == scores.count,
+              let best = scores.indices.min(by: { scores[$0] < scores[$1] }) else { return nil }
+        let peak = candidates[best]
         let raw = scores.map { exp(-($0-scores[best])/0.03) }, total = raw.reduce(0,+)
-        let weights = raw.map { $0/total }
-        func distance(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x-b.x, a.y-b.y) }
-        let nearMass = candidates.indices.reduce(0.0) { $0 + (distance(candidates[$1].offsetMM, peak) <= 4.01 ? weights[$1] : 0) }
-        func mean(_ points: [Candidate]) -> CGPoint {
-            CGPoint(x: points.reduce(0) { $0+$1.weight*$1.offsetMM.x }, y: points.reduce(0) { $0+$1.weight*$1.offsetMM.y })
+        var mean = CGPoint.zero, nearMass = 0.0
+        for (p,w) in zip(candidates,raw) {
+            mean.x += p.x * (w/total)
+            mean.y += p.y * (w/total)
+            if hypot(p.x-peak.x,p.y-peak.y) <= 4.01 { nearMass += w/total }
         }
-        let all = candidates.indices.map { Candidate(offsetMM: candidates[$0].offsetMM, profileScale: candidates[$0].profileScale, weight: weights[$0]) }
-        let center = mean(all)
-        let spread = sqrt(all.reduce(0) { $0 + $1.weight * pow(distance(center, $1.offsetMM),2) })
-        if nearMass >= 0.9 {
-            return Result(offsetMM: peak, bestOffsetMM: peak,
-                          candidates: [.init(offsetMM: peak, profileScale: candidates[best].profileScale, weight: 1)],
-                          strength: 1, usesLegacy: false, spreadMM: spread)
+        var variance = 0.0
+        for (p,w) in zip(candidates,raw) {
+            variance += (w/total) * ((p.x-mean.x)*(p.x-mean.x) + (p.y-mean.y)*(p.y-mean.y))
         }
-        // Weighted farthest-first representatives preserve disjoint optical modes.
-        // Assign each measured location's mass to the closest retained location.
-        let retained = all.indices.filter { weights[$0] >= weights[best]*0.0001 }
-        var representatives = [best], nearest = [Double](repeating: .infinity, count: all.count)
-        var owner = [Int](repeating: 0, count: all.count)
-        while let latest = representatives.last {
-            for i in retained {
-                let d = distance(all[i].offsetMM, all[latest].offsetMM)
-                if d < nearest[i] { nearest[i] = d; owner[i] = representatives.count-1 }
-            }
-            guard representatives.count < 8, let next = retained.max(by: {
-                weights[$0]*nearest[$0]*nearest[$0] < weights[$1]*nearest[$1]*nearest[$1]
-            }), nearest[next] > 0 else { break }
-            representatives.append(next)
-        }
-        var compressed = representatives.map { Candidate(offsetMM: all[$0].offsetMM, profileScale: all[$0].profileScale, weight: 0) }
-        let mass = retained.reduce(0) { $0+weights[$1] }
-        for i in retained { compressed[owner[i]].weight += weights[i]/mass }
-        return Result(offsetMM: mean(compressed), bestOffsetMM: peak, candidates: compressed,
-                      strength: 0.85, usesLegacy: false, spreadMM: spread)
+        let uncertain = nearMass < 0.9
+        let covered = footprint.map { LCCProfileFootprint.coveringScale(for:[$0],offset:mean) != nil } ?? true
+        return Result(offsetMM:uncertain && covered ? mean : peak, bestOffsetMM:peak, usesLegacy:false,
+                      spreadMM:sqrt(variance), uncertain:uncertain)
     }
 }
