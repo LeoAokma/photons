@@ -1,4 +1,6 @@
 {
+  "libraryTransfer.invalid": "请选择已关闭的 Lightroom Classic 目录文件（.lrcat）。不能选择预览、辅助数据或正在写入的目录。",
+  "libraryTransfer.empty": "目录中没有可迁移的照片。请检查文件格式和原片路径。",
   "lcc.back.title": "使用其他后背的 LCC 配置？",
   "lcc.back.warning": "这份配置由 {0} 实测，当前照片使用 {1}。不同后背的色偏和亮度衰减可能有差异。继续后会按目标后背的尺寸，在配置实测范围内校正。",
   "lcc.back.cancel": "取消",

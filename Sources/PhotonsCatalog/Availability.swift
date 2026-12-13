@@ -154,13 +154,15 @@ extension Catalog {
             if root.status != .online { report.offlineRoots += 1 }
         }
 
-        let rows: [(id: String, root: String, rel: String, wasMissing: Bool)] = try dbQueue.read { db in
-            try Row.fetchAll(db, sql: "SELECT id, source_root_id, rel_path, missing FROM assets WHERE deleted = 0")
-                .map { ($0["id"], $0["source_root_id"], $0["rel_path"], ($0["missing"] as Int) != 0) }
+        let rows: [(id: String, root: String, rel: String, wasMissing: Bool, pending: Bool)] = try dbQueue.read { db in
+            try Row.fetchAll(db, sql: "SELECT id, source_root_id, rel_path, missing, content_hash FROM assets WHERE deleted = 0")
+                .map { ($0["id"], $0["source_root_id"], $0["rel_path"], ($0["missing"] as Int) != 0, ($0["content_hash"] as String).hasPrefix(LightroomMigration.pendingHash)) }
         }
 
         var toMissing: [String] = []
         var toPresent: [String] = []
+        var recovered: [URL: (hash: String, size: Int, mtime: Double)] = [:]
+        var recoveredIDs: [String: URL] = [:]
         var relinked = 0
         for row in rows {
             guard let entry = base[row.root], entry.root.status == .online else { continue }
@@ -168,6 +170,17 @@ extension Catalog {
             let url = entry.url.appendingPathComponent(row.rel)
             let access = fileGrant(for: url, in: entry.root)
             let exists = withExtendedLifetime(access) { fm.fileExists(atPath: (access?.url ?? url).path) }
+            if exists && row.pending {
+                // A Lightroom entry can be created while its volume is absent. Only
+                // establish byte identity at the original path, never by filename.
+                let actual = access?.url ?? url
+                if recovered[actual] == nil {
+                    guard let values = try? actual.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]),
+                          values.isRegularFile == true, let hash = try? FileHasher.sha256(of: actual) else { continue }
+                    recovered[actual] = (hash, values.fileSize ?? 0, values.contentModificationDate?.timeIntervalSince1970 ?? 0)
+                }
+                recoveredIDs[row.id] = actual
+            }
             if !exists, !row.wasMissing {
                 toMissing.append(row.id)
             } else if exists, row.wasMissing {
@@ -177,11 +190,16 @@ extension Catalog {
         }
         report.relinked = relinked
 
-        guard !toMissing.isEmpty || !toPresent.isEmpty else {
+        guard !toMissing.isEmpty || !toPresent.isEmpty || !recoveredIDs.isEmpty else {
             report.missing = rows.filter { $0.wasMissing }.count
             return report
         }
         try dbQueue.write { db in
+            for (id, url) in recoveredIDs {
+                guard let info = recovered[url] else { continue }
+                try db.execute(sql: "UPDATE assets SET content_hash=?,size=?,mtime=? WHERE id=? AND content_hash LIKE ?",
+                               arguments: [info.hash, info.size, info.mtime, id, LightroomMigration.pendingHash + "%"])
+            }
             try Self.setMissing(true, ids: toMissing, in: db)
             try Self.setMissing(false, ids: toPresent, in: db)
         }

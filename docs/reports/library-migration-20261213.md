@@ -27,3 +27,11 @@
 本次验证用 `swift test --filter 'LibraryRemovalUITests|MissingFilesTests'`，16 项通过，用注入的回收动作验证。
 
 范围是当前库，无法检查另一份独立库是否仍引用同一路径。未操作系统废纸篓。回退会使共享原片重新面临误删除风险。
+
+## LIB-LR · 将关闭的 Lightroom Classic 目录转换为独立 Photons 临时库
+
+基于现有 v10。LightroomMigration 在临时目录中仅读取 .lrcat 主文件的私有副本，拒绝预览、辅助包和可检测到的活跃日志。原片用引用路径和完整 SHA-256，失联条目在原路径恢复后建立真实哈希。保留虚拟副本、星级、旗标、色标、静态相册、关键词、堆叠及当下的调整文本。未改原目录，取消或失败只丢弃新建的临时结果。
+
+本次验证用 `PHOTONS_LR_FIXTURE=… swift test --filter 'LightroomMigrationTests|MissingFilesTests'`，15 项通过。首次实际目录暴露 WAL 无共享内存时只读打开报错，已改为在临时副本上初始化，再用 query_only 约束查询。修正了测试误用只含堆叠封面的投影。重新打开样本转换结果，119 条、0 缺失、0 跳过、19 堆叠共 77 张、1 张有评分、119 条调整文本，完整性及原库 SHA 检查通过。
+
+本步尚无入口。仅支持已验证的 SQLite 表结构和本机绝对路径，可读原片按 Photons 元数据解析。未转移动态智能集合、预览和调整历史。原始调整保存在按资产关联的 lightroom_edits 表。后续 LIB-ADJUST 另加可选的显影转换。回退需同时移除依赖入口。
