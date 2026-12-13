@@ -1,0 +1,19 @@
+# Photons Studio 0.4.0（2）本地替换
+
+源自 [Lightroom 迁移与合并](library-migration-20261213.md) 交付的 `4eb29f8c`。仅本机，不上传或推送。
+
+|编号|验收|依赖|
+|---|---|---|
+|LOCAL0402-SPACE|先腾出构建必需空间|起点|
+|LOCAL0402-VERSION|Mac、iPad 的构建号递增到 2|起点|
+|LOCAL0402-MAC|生成并切换 Mac 本地 Release|SPACE、VERSION|
+|LOCAL0402-CLEAN|回收旧本地版本并清理冗余产物|MAC|
+|LOCAL0402-IPAD|iPad 本地构建检查及索引|VERSION、CLEAN|
+
+## LOCAL0402-SPACE · 清理旧编译缓存，为本地构建预留空间
+
+基于 4eb29f8c。构建前可用空间降至约 530 MiB。检查 9 个工作区，自当前分支看无独有提交，Deghost 的 Package.resolved 本地修改未动。只清理 .build/ipad、.build/ipad-release 的普通 Build/Intermediates.noindex 和前者的索引、模块与编译缓存。
+
+本次验证用 `git worktree list`、`git rev-list`、`git status`、`git ls-files`、`ps`、`lsof` 及目录逐个核查。未发现受跟踪文件、在用进程、近一小时写入、发布包或原片。删除后检查 7 个目标均已不存在，du 合计 1072 MiB，df 当时显示可用 1.6 GiB。清单在本机 local/local-040-2/space.json。
+
+没有改动代码，未在此步编译。回退报告不能恢复生成缓存，后续构建会按需生成。保留全部工作区、源文件、依赖、ArchiveIntermediates、归档、符号和发布记录。
