@@ -67,3 +67,18 @@
 依赖 TF043-BUILD（ebf5e184）。swift build -c release 成功，archive-mac.py 经 scripts/testflight.py 打包。沙盒全景 worker 检查通过，四个辅助程序均有匹配的 dSYM。归档为 .build/testflight-043-1/Photons-Studio-Mac-0.4.3-1.xcarchive，主程序 UUID 为 854AACE5-4669-37A2-B3A0-D5BE49FF8AB3。
 
 本次 python3 local/testflight-043-1/verify.py macos local/testflight-043-1 校验通过。核对 com.leoaokma.photons、版本、Apple Distribution 签名、描述文件、dSYM 与 11 份镜头标定 SHA-256，确认无测试 RAW、.storekit 或 .xctest。沿用 local/testflight-035-26/macos-upload.plist 禁止自动改号，xcodebuild -exportArchive 于纽约时间 2026-12-13 12:54:01 返回 Upload succeeded 和 EXPORT SUCCEEDED。日志与校验结果在 local/testflight-043-1/macos-upload.log 和 macos-verified.json。Apple 端处理及测试组另记。回退本记录不会取消上传。
+
+## TF043-STORE 配置 Apple 订阅组并按最终定价校准测试样本
+
+依赖 SUB-01、TF043-TEST（40b402a3）。原后台没有订阅组。在 App Store Connect 创建 Photons Studio 组 22701440 及四个自动续期订阅，设置英语（美国）和简体中文名称及描述。仅锚定美元，现有 175 个商店按 Apple 建议价，未自动加入未来新增商店。年付一次扣清，未启用 12 个月分期。Apple 没有 293.99 美元档，按用户选择使用 289.99。同步 Tests/StoreKit/Photons.storekit，不改变已上传的二进制。
+
+本次重新加载后台确认两个 Omni 都为第 1 级，两个 Basic 都为第 2 级。商品均为 Prepare for Submission，未提交正式审核。核对四个本地商品及价格，xcodebuild test 复跑 IPadEngineTests/testPhotonsSubscriptions 通过。未在真实 TestFlight 账号验证远程商品或同步延迟。回退测试文件不会改动后台商品和价格。
+
+[订阅组](https://appstoreconnect.apple.com/apps/6835570029/distribution/subscription-groups/22701440) 的定价记录如下，中国大陆仅展示 Apple 当时生成的价格。
+
+|套餐|Apple 商品编号|美元|人民币|
+|---|---|---:|---:|
+|Omni 月|6846804343|34.99|228|
+|Omni 年|6846817220|289.99|1998|
+|Basic 月|6846814681|19.99|148|
+|Basic 年|6846817961|167.99|1198|
