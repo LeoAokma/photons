@@ -31,3 +31,9 @@ DROP-IPAD 的提交为 `551c6ead`。原 Mac 协调器为每个源文件读取和
 授权提交为 `84555377`。本项不依赖该修改。`CatalogAPI` 和 `ImportService` 按已确定的源根和相对路径使用现有索引，再检查 quick hash、大小、mtime 与实际 URL。旧查询对每次新文件未命中都扫全表。快速路径未命中仍用 SHA-256 判断重复、移动或新增。其他根或旧书签解析出的同文件可能从“未变”计为“重复”。复制模式维持原查询。图库无迁移，可独立回退。
 
 `PHOTONS_LANGUAGE=zh-Hans swift test --filter 'PhotonsCatalogTests.CatalogTests|ImportRootSelectionTests|IndependentImportTests|SourceAccessTests|ImportUITests|MissingFilesTests'` 62 项全通过。新增测试验证实际 GRDB 查询计划和跨目录重复、原路径重导、内容变化。Python SQLite 3.37.2 内存库，按项目 assets 表构造 1 万行并设置 root、content_hash 索引，连续 500 次未命中，预热 1 轮后 5 轮中位 126.83 → 0.74 ms。仅测 SQL，计划从 SCAN assets 变为 SEARCH USING INDEX idx_assets_root。
+
+## PERF-EXPORT-8 · 8 位抖动与编码
+
+查重提交为 `c017fde4`。本项在共享 `PhotonsExport/Export.swift` 独立改动。原循环按每个通道反算坐标并重新混合两个噪声种子。新循环复用行和像素的哈希，按完整行最多分为四段，同步写入不同的 Data 区间，省去中间数组。小于 200 万像素用一段。没有改变噪声常量、舍入、编码器、画质和高位深路径。回退只恢复原量化循环。
+
+本次 `swift test --filter 'ExportDitherTests|BatchExportTests|ExportSizeSampleTests|ExportFileSizeEstimateTests'` 实际执行三个测试类共 38 项，全通过。新增标量对照检查小图每个字节及大图奇数行分界。以下导出对比均在本机 arm64、Swift 6.4.2，以 `swiftc -O -whole-module-optimization` 编译新旧 PhotonsExport，预热一次取 5 次中位。合成 3000×2000 Display P3，RGB 通道取 `Float16(Float((i*73)%4096)/4095)`，i 为 RGBA 下标，alpha 为 1。抖动 8 位 CGImage 含读取 provider 数据 49.51 → 12.05 ms，内存 JPEG 编码（含量化，质量 0.9）85.54 → 47.06 ms，两项全量结果 SHA-256 分别相同。计时不含 RAW 解码、显影、文件写入和哈希，未测多批并行负载或真机功耗。

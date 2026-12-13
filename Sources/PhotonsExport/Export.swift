@@ -252,11 +252,8 @@ public enum Exporter {
     /// 206 — one deterministic uniform in `[-0.5, 0.5]` per `(x, y, channel, salt)`. Murmur3's
     /// finaliser spreads the multiply-xor hash so neighbouring pixels are uncorrelated; `salt`
     /// selects the second independent stream TPDF needs.
-    static func ditherUniform(x: Int, y: Int, channel: Int, salt: UInt32) -> Double {
-        var h = UInt32(truncatingIfNeeded: x) &* 0x9E37_79B1
-        h ^= UInt32(truncatingIfNeeded: y) &* 0x85EB_CA77
-        h ^= UInt32(truncatingIfNeeded: channel) &* 0xC2B2_AE3D
-        h ^= salt
+    private static func ditherUniform(_ seed: UInt32, salt: UInt32) -> Double {
+        var h = seed ^ salt
         h ^= h >> 16
         h &*= 0x7FEB_352D
         h ^= h >> 15
@@ -275,30 +272,38 @@ public enum Exporter {
         let count = w * h * 4
 
         if bitDepth == 8 {
-            var bytes = [UInt8](repeating: 0, count: count)
-            if dither {
-                // 206 — TPDF (two independent uniforms, averaged) over `(x, y, channel)`. A hash,
-                // not a RNG: the same picture must export to the same bytes on every run. The
-                // amplitude is ±0.5 LSB, so the rounding boundary is crossed on purpose but the
-                // picture is never pushed more than one code.
-                for i in 0..<count {
-                    let pixel = i >> 2
-                    let x = pixel % w
-                    let y = pixel / w
-                    let channel = i & 3
-                    let u1 = ditherUniform(x: x, y: y, channel: channel, salt: 0xA511_E9B3)
-                    let u2 = ditherUniform(x: x, y: y, channel: channel, salt: 0x63D8_3595)
-                    let n = (u1 + u2) / 2
-                    let v = Double(min(max(Float(image.rgba[i]), 0), 1)) * 255 + n
-                    bytes[i] = UInt8(min(max(v, 0), 255).rounded())
+            var bytes = Data(count: count)
+            bytes.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
+                guard dither else {
+                    for i in 0..<count {
+                        buffer[i] = UInt8(min(max(Float(image.rgba[i]), 0), 1) * 255 + 0.5)
+                    }
+                    return
                 }
-            } else {
-                // The pre-206 expression, kept verbatim so `dither8Bit = false` is byte-identical.
-                for i in 0..<count {
-                    bytes[i] = UInt8(min(max(Float(image.rgba[i]), 0), 1) * 255 + 0.5)
+
+                // Split large exports into disjoint whole rows. concurrentPerform joins before
+                // the mutable Data access ends. Cap parallelism since batches also run in parallel.
+                nonisolated(unsafe) let output = buffer
+                let bands = max(1, min(h, 4, w * h / 1_000_000))
+                DispatchQueue.concurrentPerform(iterations: bands) { band in
+                    for y in (band * h / bands)..<((band + 1) * h / bands) {
+                        let row = UInt32(truncatingIfNeeded: y) &* 0x85EB_CA77
+                        for x in 0..<w {
+                            let pixel = row ^ (UInt32(truncatingIfNeeded: x) &* 0x9E37_79B1)
+                            for channel in 0..<4 {
+                                let i = (y * w + x) * 4 + channel
+                                let seed = pixel ^ (UInt32(channel) &* 0xC2B2_AE3D)
+                                // TPDF, ±0.5 LSB. Keep both salts and Double rounding unchanged.
+                                let noise = (ditherUniform(seed, salt: 0xA511_E9B3)
+                                           + ditherUniform(seed, salt: 0x63D8_3595)) / 2
+                                let v = Double(min(max(Float(image.rgba[i]), 0), 1)) * 255 + noise
+                                output[i] = UInt8(min(max(v, 0), 255).rounded())
+                            }
+                        }
+                    }
                 }
             }
-            guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+            guard let provider = CGDataProvider(data: bytes as CFData),
                   let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
                                    bytesPerRow: w * 4, space: space,
                                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),

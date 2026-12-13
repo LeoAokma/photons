@@ -65,6 +65,40 @@ final class ExportDitherTests: XCTestCase {
         return maximum
     }
 
+    func testDitherMatchesScalarReferenceAcrossUnevenRowBands() throws {
+        func uniform(_ x: Int, _ y: Int, _ channel: Int, _ salt: UInt32) -> Double {
+            var h = UInt32(x) &* 0x9E37_79B1
+            h ^= UInt32(y) &* 0x85EB_CA77
+            h ^= UInt32(channel) &* 0xC2B2_AE3D
+            h ^= salt
+            h ^= h >> 16
+            h &*= 0x7FEB_352D
+            h ^= h >> 15
+            h &*= 0x846C_A68B
+            h ^= h >> 16
+            return Double(h) / Double(UInt32.max) - 0.5
+        }
+        for (w, h) in [(37, 21), (2001, 1001)] {
+            let values: [Float16] = [-1, 0, 0.001, 0.24, 0.5, 0.501, 0.83, 1, 2]
+            var rgba = [Float16](repeating: 0, count: w*h*4)
+            for i in rgba.indices { rgba[i] = values[i % values.count] }
+            let image = DisplayImage(width: w, height: h, rgba: rgba, primaries: .sRGB, bitDepth: 8)
+            let cg = try Exporter.cgImage(image, bitDepth: 8, dither: true)
+            let bytes = try XCTUnwrap(cg.dataProvider?.data) as Data
+            // All samples for the small frame, first/last and middle of every parallel row.
+            for y in 0..<h {
+                for x in (w == 37 ? Array(0..<w) : [0, w/2, w-1]) {
+                    for c in 0..<4 {
+                        let i = (y*w + x)*4 + c
+                        let n = (uniform(x,y,c,0xA511_E9B3) + uniform(x,y,c,0x63D8_3595)) / 2
+                        let v = Double(min(max(Float(rgba[i]), 0), 1))*255 + n
+                        XCTAssertEqual(bytes[i], UInt8(min(max(v, 0), 255).rounded()))
+                    }
+                }
+            }
+        }
+    }
+
     /// Same picture twice → exactly the same bytes. A hashed TPDF, never `arc4random`.
     func testTwoExportsOfTheSamePictureAreByteIdentical() throws {
         let image = ramp()
