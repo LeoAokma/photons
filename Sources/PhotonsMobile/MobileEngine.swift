@@ -81,6 +81,7 @@ actor MobileEngine {
     private(set) var panoramaPreviewCount = 0
     private let detailAvailableMemory: @Sendable () -> Double
     private let exportMemoryBudget: @Sendable () -> Double
+    private var diskCache = MobilePreviewDiskCache()
     private var previewDirectory: URL { libraryURL.appendingPathComponent("MobilePreviews",isDirectory: true) }
 
     struct CacheUsage: Sendable {
@@ -99,6 +100,7 @@ actor MobileEngine {
     }
     func clearPreviewCache() throws {
         releaseWorkingMemory()
+        diskCache.reset()
         if FileManager.default.fileExists(atPath: previewDirectory.path) {
             try FileManager.default.removeItem(at: previewDirectory)
         }
@@ -229,21 +231,14 @@ actor MobileEngine {
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 80*1024*1024,
               let data = try? Data(contentsOf: url), let record = try? PropertyListDecoder().decode(MobileCachedPair.self,from: data),
               let pair = try? record.pair() else { return nil }
-        try? FileManager.default.setAttributes([.modificationDate: Date()],ofItemAtPath: url.path)
+        diskCache.touch(url)
         return pair
     }
     private func writePreview(_ pair: MobilePreviewPair,key: String) {
         do {
-            try FileManager.default.createDirectory(at: previewDirectory,withIntermediateDirectories: true)
             let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
-            try encoder.encode(MobileCachedPair(pair)).write(to: previewDirectory.appendingPathComponent(key + ".pair"),options: .atomic)
-            let files = try FileManager.default.contentsOfDirectory(at: previewDirectory,includingPropertiesForKeys: [.fileSizeKey,.contentModificationDateKey])
-            let records = files.compactMap { url -> (URL,Int,Date)? in
-                guard let values = try? url.resourceValues(forKeys: [.fileSizeKey,.contentModificationDateKey]) else { return nil }
-                return (url,values.fileSize ?? 0,values.contentModificationDate ?? .distantPast)
-            }.sorted { $0.2 < $1.2 }
-            var bytes = records.reduce(0) { $0+$1.1 }
-            for (url,size,_) in records where bytes > 512*1024*1024 { try FileManager.default.removeItem(at: url); bytes -= size }
+            let data = try encoder.encode(MobileCachedPair(pair))
+            try diskCache.write(data, to: previewDirectory.appendingPathComponent(key + ".pair"))
         } catch { /* A disposable cache must not make photograph rendering fail. */ }
     }
     private func preparedGraph(_ url: URL, edit: EditModel, edge: Int) throws -> RenderGraph {

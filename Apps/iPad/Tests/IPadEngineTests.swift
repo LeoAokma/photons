@@ -259,6 +259,34 @@ final class IPadEngineTests: XCTestCase {
         }
     }
 
+    func testDiskPreviewBudgetTracksOverwriteRecencyRestartAndExternalChanges() throws {
+        let directory = folder.appendingPathComponent("MobilePreviews")
+        let a = directory.appendingPathComponent("a.pair")
+        let b = directory.appendingPathComponent("b.pair")
+        let c = directory.appendingPathComponent("c.pair")
+        var cache = MobilePreviewDiskCache(budget: 10)
+        try cache.write(Data(count: 3), to: a)
+        try cache.write(Data(count: 4), to: b)
+        try cache.write(Data(count: 5), to: a)
+        XCTAssertEqual(cache.bytes, 9)
+        cache.touch(a, at: Date(timeIntervalSinceNow: 60))
+        try cache.write(Data(count: 4), to: c)
+        XCTAssertEqual(cache.scans, 1)
+        XCTAssertEqual(cache.bytes, 9)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: b.path))
+        var restarted = MobilePreviewDiskCache(budget: 10)
+        try restarted.write(Data(count: 4), to: b)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: c.path))
+        XCTAssertEqual(restarted.bytes, 9)
+        try FileManager.default.removeItem(at: directory)
+        try restarted.write(Data(count: 6), to: c)
+        XCTAssertEqual(restarted.bytes, 6)
+        XCTAssertEqual(restarted.scans, 2)
+        try restarted.write(Data(count: 11), to: a)
+        XCTAssertEqual(restarted.bytes, 0)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+    }
+
     func testClearCacheKeepsLibraryOriginalsEditsFoldersAndProfiles() async throws {
         let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("clear-cache"))
         let group = try await engine.createFolder("Keep")

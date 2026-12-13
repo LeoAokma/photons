@@ -57,3 +57,9 @@ DROP-IPAD 的提交为 `551c6ead`。原 Mac 协调器为每个源文件读取和
 缓存键提交为 `49eea482`。本项独立修改 Mac `ThumbnailProvider.deliver`。同一任务的订阅者本已共享磁盘读取，但仍分别解码。现在在解码前按完整键和确切显示尺寸再次查询内存，复用同一位图，回主线程仍校验缓存代次。只在有数据时复用，取消和失败不变。可独立回退。
 
 新 `ThumbnailPQJPEGTests/testJoinedCellsShareOneDecodePerDisplaySize` 先在旧代码上确认 68、180、68 三个请求解码 3 次，改后同一张磁盘 PQ JPEG 读取 1 次、解码 2 次、交付 3 次，两个 68 像素请求得到相同对象。`swift test --filter 'ThumbnailPQJPEGTests/testJoinedCells|ThumbnailPQJPEGTests/testDecodeDownsamples|ThumbnailRefreshTests|PreviewCacheManagementTests|GridHistogramCacheTests|ThumbnailDisplaySize223Tests|ThumbnailServiceTests'` 42 项全通过。内存被淘汰或完全独立且同时开始的任务仍可能重解码。
+
+## PERF-CACHE-IPAD · 预览目录管理
+
+Mac 解码提交为 `651fa5a8`。本项独立修改 `MobileEngine` 和新增 `MobilePreviewDiskCache`。旧实现每写一个预览都遍历目录、获取属性、排序。现在引擎串行维护大小与读写时间，覆盖先扣旧值，超过 512 MiB 才从内存记录中选取最旧文件淘汰。首次写入、目录时间戳改变、清理或 I/O 失败后重新建立记录。无磁盘索引或迁移，可独立回退。同一引擎外绕过原子替换直接修改文件内容可能要到下次重建才反映，假定图库由当前引擎管理。
+
+本次模拟器运行 PERF-CACHE-KEY 的 4 项及新增 `testDiskPreviewBudgetTracksOverwriteRecencyRestartAndExternalChanges`，5 项全通过。macOS 上 `swiftc -O` 使用旧循环和新实现，空目录连续原子写入 100 个 4 KiB 文件，扫描次数 100 → 1，预热后 5 轮中位 29.93 → 17.76 ms。只测本机文件操作，不代表实体 iPad 的读图速度。
