@@ -83,3 +83,11 @@
 本次验证用 `PHOTONS_LANGUAGE=zh-Hans swift test --filter 'LibraryTransferUITests|RecentLibraryUITests|ImportUITests'`，29 项通过。首次扩展测试发现改变了原菜单顺序，已改在授权入口下方另组并复测。模拟选择的测试库都在临时目录，验证开关、进度窗口结束、合并刷新、保留、打开、取消、同名保护。
 
 未使用用户当前库。未测分发沙盒和人工选盘，沙盒没有同目录写权限时需要选择该目录授权。回退移除入口和进度组件，同时需回退独立合并入口。
+
+## LIB-MERGE-UI · 在文件菜单提供多库选择、原库写回和另存流程
+
+依赖 LIB-MERGE 与 LIB-MIGRATE-UI。通过 AppKit 原生多选面板收集 Photons 照片库，允许跨文件夹继续添加和移除，按路径区分同名库。默认另存新库，可输入名称或明确选择写回某原库。确认页列出目标、去重、冲突和备份提示，成功后给出冲突相册和备份位置。
+
+本次验证用 `PHOTONS_LANGUAGE=zh-Hans swift test --filter 'LibraryTransferUITests|RecentLibraryUITests|ImportUITests|LibraryMergeTests'`，31 项 UI、6 项合并测试通过。覆盖菜单、同名库各自的精确路径、禁止嵌套另存、预检取消无落盘。
+
+测试使用隔离的新库与程序驱动的选择，没有实际覆盖用户文件。未人工验证跨外置卷多选。回退只移除多库入口，原先已写的库不变。

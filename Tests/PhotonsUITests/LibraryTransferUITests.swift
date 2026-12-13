@@ -77,6 +77,43 @@ final class LibraryTransferUITests: XCTestCase {
     }
 
     @MainActor
+    func testMergeOffersNewOrExactSameNamedSources() throws {
+        _ = NSApplication.shared
+        let menu = MainMenu.build()
+        let item = try XCTUnwrap(menu.items.compactMap(\.submenu).flatMap(\.items).first {
+            $0.action == #selector(EditorWindowController.mergeLibrariesAction(_:))
+        })
+        let editor = EditorWindowController()
+        XCTAssertTrue(editor.validateMenuItem(item))
+        let panel = LibraryTransfer.inputPanel(adding: false)
+        XCTAssertTrue(panel.canChooseDirectories && panel.allowsMultipleSelection)
+        let sources = ["/photos/A/Travel.photonslibrary", "/photos/B/Travel.photonslibrary"].map { URL(fileURLWithPath: $0) }
+        let options = LibraryTransfer.destinations(sources)
+        XCTAssertNil(options.selectedItem?.representedObject)
+        for (i, url) in sources.enumerated() {
+            options.selectItem(withTag: i + 1)
+            XCTAssertEqual(options.selectedItem?.representedObject as? URL, url)
+        }
+        XCTAssertThrowsError(try LibraryTransfer.mergedOutput(in: sources[0], named: "New"))
+        XCTAssertThrowsError(try LibraryTransfer.mergedOutput(in: FileManager.default.temporaryDirectory, named: "../Other"))
+        XCTAssertEqual(try LibraryTransfer.mergedOutput(in: FileManager.default.temporaryDirectory, named: "New.photonslibrary").pathExtension, "photonslibrary")
+    }
+
+    @MainActor
+    func testAbortAtPreflightDoesNotPublish() async throws {
+        let (flow, folder, active, stage) = try fixture()
+        let output = folder.appendingPathComponent("Combined.photonslibrary")
+        flow.ask = { _, detail, _ in
+            XCTAssertTrue(detail.contains(output.path))
+            return 1
+        }
+        try await flow.merge([active, stage], to: output, replacing: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+        XCTAssertTrue(flow.session.albums.isEmpty)
+        XCTAssertNil(flow.window.attachedSheet)
+    }
+
+    @MainActor
     private func fixture() throws -> (LibraryTransfer, URL, URL, URL) {
         _ = NSApplication.shared
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

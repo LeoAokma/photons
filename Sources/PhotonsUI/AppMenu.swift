@@ -53,6 +53,8 @@ public enum MainMenu {
         migration.addItem(withTitle: "Lightroom…",
                           action: #selector(EditorWindowController.migrateLightroomAction(_:)), keyEquivalent: "")
         file.addItem(withTitle: migration.title, action: nil, keyEquivalent: "").submenu = migration
+        file.addItem(withTitle: L10n.tr("libraryTransfer.merge") + "…",
+                     action: #selector(EditorWindowController.mergeLibrariesAction(_:)), keyEquivalent: "")
         file.addItem(.separator())
         // ⌘⇧E, the shortcut every photo app puts on "export the selection". Grey with an empty
         // selection (`validateMenuItem`), so the menu cannot promise a batch that has no items.

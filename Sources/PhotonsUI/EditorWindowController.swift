@@ -647,7 +647,7 @@ public final class EditorWindowController: NSWindowController {
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if transferringLibrary { return false }
         switch item.action {
-        case #selector(migrateLightroomAction(_:)):
+        case #selector(migrateLightroomAction(_:)), #selector(mergeLibrariesAction(_:)):
             return canTransferLibrary
         case #selector(socialMediaSlicesAction(_:)):
             return session.isOpen && !session.selection.isEmpty
