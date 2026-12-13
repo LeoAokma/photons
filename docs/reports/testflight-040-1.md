@@ -27,3 +27,11 @@ Mac 的 `scripts/App-Info.plist` 和 iPad app 的 Debug、Release target 从 0.3
 `python3 local/testflight-040-1/verify.py ios local/testflight-040-1` 验证通过。分发标识符为 `com.leoaokma.photons`，版本为 0.4.0（1）。Apple Distribution 签名、描述文件、主程序 dSYM 和 11 份白板标定的 SHA-256 均符合预期，未发现测试原片。
 
 纽约时间 2026-12-13 01:54:21，`xcodebuild -exportArchive` 返回 `Upload succeeded` 与 `EXPORT SUCCEEDED`。沿用 `local/testflight-035-26/ios-upload.plist`，关闭自动改号。回执见 `local/testflight-040-1/ios-upload.log`。Apple 已接收，后续处理另行核对。没有从 TestFlight 安装或调整测试组。回退本记录不会撤回上传。
+
+## TF0401-MAC · Mac 上传
+
+依赖 TF0401-VERSION（`57b571b8`）和 TF0401-LOCAL（`ac6deedd`）。使用 `scripts/testflight.py` 和本地 archive-mac.py 生成分发包。分发版标记 `ac6deed`，已核对与 `57b571b8` 之间仅有报告变化。沙盒中的全景 worker 运行成功，四个辅助可执行文件均有匹配的 dSYM。 归档保留在 `.build/testflight-040-1/Photons-Studio-Mac-0.4.0-1.xcarchive`。主程序 UUID 为 `B624C7DB-09DA-3253-A98C-B81574161CEF`。
+
+`python3 local/testflight-040-1/verify.py macos local/testflight-040-1` 验证通过。分发标识符为 `com.leoaokma.photons`，版本为 0.4.0（1）。Apple Distribution 签名、描述文件、主程序 dSYM 和 11 份白板标定的 SHA-256 均符合预期，未发现测试原片。
+
+纽约时间 2026-12-13 01:54:25，`xcodebuild -exportArchive` 返回 `Upload succeeded` 与 `EXPORT SUCCEEDED`。沿用 `local/testflight-035-26/macos-upload.plist`，关闭自动改号。回执见 `local/testflight-040-1/macos-upload.log`。Apple 已接收，后续处理另行核对。没有从 TestFlight 安装或调整测试组。回退本记录不会撤回上传。
