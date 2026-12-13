@@ -42,7 +42,7 @@
   "macGuide.library.title": "Open an existing library",
   "macGuide.library.body": "Open (⌘O) selects a .photonslibrary file containing your photo index and edits. If your pictures are in a folder on disk, first create or open a library from File, then click Import.",
   "macGuide.importing.title": "Import photos",
-  "macGuide.importing.body": "Click Import (⇧⌘I) and choose photos or a folder containing them. Thumbnails appear in the current library. The originals stay where they are on disk. Double-click a thumbnail to open a photo.",
+  "macGuide.importing.body": "Drag photos from Finder into this window or click Import (⇧⌘I) to choose photos or folders. Originals stay on disk. Double-click a thumbnail to open a photo.",
   "macGuide.browse.title": "Browse and inspect",
   "macGuide.browse.body": "Select a photo in the grid and double-click to open it in the loupe. Use this view switch to return to the grid.",
   "macGuide.edit.title": "Edit a photo",

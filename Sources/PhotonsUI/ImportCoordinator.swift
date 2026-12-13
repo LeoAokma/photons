@@ -24,7 +24,7 @@ public final class ImportCoordinator {
     public private(set) var lastError: String?
     /// Imports actually started — a test asserts "one run" without inspecting threads.
     public private(set) var runCount = 0
-    /// How many times the panel was put up. Every import asks (the box only *remembers*), which is
+    /// How many times the panel was put up. Every menu import asks (the box only *remembers*), which is
     /// what this counter exists to prove.
     public private(set) var panelPresentationCount = 0
 
@@ -47,7 +47,7 @@ public final class ImportCoordinator {
 
     // MARK: panel → import
 
-    /// 导入照片… in full: folders only, multi-select, 包含子文件夹 pre-ticked from the last run.
+    /// 导入照片… in full: photos and folders, multi-select, 包含子文件夹 pre-ticked from the last run.
     ///
     /// Called on every invocation — there is no "don't ask again": the panel is the one place the
     /// decision lives, and the memory only sets its initial state.

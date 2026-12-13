@@ -337,6 +337,38 @@ final class ImportUITests: XCTestCase {
                        "库里只存索引/元数据/缩略图，不存原文件")
     }
 
+    func testFinderDropImportsOnlyNamedPhotosAndRejectsConcurrentDrop() throws {
+        let library = libraryURL()
+        let session = try newSession(at: library)
+        let root = WorkspaceRootView(session: session)
+        XCTAssertTrue(root.registeredDraggedTypes.contains(.fileURL))
+        let dir = try sourceDir()
+        let a = try makeJPEG(at: dir.appendingPathComponent("a.JPG"), seed: 1)
+        let b = try makeJPEG(at: dir.appendingPathComponent("b.jpg"), seed: 2)
+        try makeJPEG(at: dir.appendingPathComponent("unselected.jpg"), seed: 3)
+        let fake = try sourceDir("folder.jpg")
+        try makeJPEG(at: fake.appendingPathComponent("nested.jpg"), seed: 4)
+        let note = dir.appendingPathComponent("note.txt")
+        try Data().write(to: note)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        XCTAssertTrue(board.writeObjects([fake, note, dir] as [NSURL]))
+        XCTAssertFalse(root.importDroppedPhotos(from: board))
+        board.clearContents()
+        XCTAssertTrue(board.writeObjects([a, note, b, fake, a] as [NSURL]))
+        XCTAssertTrue(root.importDroppedPhotos(from: board))
+        XCTAssertFalse(root.importDroppedPhotos(from: board))
+        pump { !root.isImporting }
+        XCTAssertEqual(root.importCoordinator.panelPresentationCount, 0)
+        XCTAssertEqual(root.importCoordinator.runCount, 1)
+        XCTAssertEqual(root.importCoordinator.lastSummary?.total, 2)
+        XCTAssertEqual(root.importCoordinator.lastSummary?.added, 2)
+        XCTAssertEqual(Set(session.assets.map(\.filename)), ["a.JPG", "b.jpg"])
+        XCTAssertEqual(session.anchorID, root.importCoordinator.lastSummary?.addedAssetIDs.first)
+        XCTAssertTrue(root.importProgressBar.isHidden)
+        XCTAssertTrue(originalsInsidePackage(library).isEmpty)
+    }
+
     func testSingleJPEGKeepsItsFileGrantAcrossReopenAndFolderImport() throws {
         let library = libraryURL()
         let session = try newSession(at: library)

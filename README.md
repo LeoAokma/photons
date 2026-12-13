@@ -87,7 +87,7 @@ open .build/Photons.app
 
 `make app` 跑 release 构建、打包、ad-hoc 签名，产物落在 `.build/Photons.app`。
 
-首次启动走 文件 ▸ 打开库… 新建一个 `.photonslibrary`，再用 ⇧⌘I 导入文件夹。缓存（解码后的线性缓冲、缩略图）按库分开，放在 `~/Library/Caches/Photons/<library-hash>/`。设置 ▸ 缓存可查看预览占用、打开目录，并按图库或全部删除缩略图与直方图缓存；原片与调整保留。预览会跨启动复用，照片调整后按新版本更新。工具 ▸ LCC矫正… 的快捷键为 Control+L。
+首次启动走 文件 ▸ 打开库… 新建一个 `.photonslibrary`，再从访达把一张或多张照片拖到主窗口。拖放沿用上次的去重设置，原片留在原位置。也可用 ⇧⌘I 选择照片、导入文件夹或更改去重设置。缓存（解码后的线性缓冲、缩略图）按库分开，放在 `~/Library/Caches/Photons/<library-hash>/`。设置 ▸ 缓存可查看预览占用、打开目录，并按图库或全部删除缩略图与直方图缓存；原片与调整保留。预览会跨启动复用，照片调整后按新版本更新。工具 ▸ LCC矫正… 的快捷键为 Control+L。
 
 ## 验收门
 

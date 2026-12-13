@@ -454,8 +454,7 @@ public final class WorkspaceRootView: NSView {
     public private(set) var browserMode: BrowserMode = .list
     public private(set) var geometry: WorkspaceGeometry
 
-    /// 导入照片… — created on first use, because a session with no library has nothing to import
-    /// into and the coordinator is only reachable through `beginImport()`.
+    /// The menu and Finder drops share one in-flight job per window.
     public private(set) lazy var importCoordinator = ImportCoordinator(session: session)
 
     public var isImporting: Bool { importCoordinator.isImporting }
@@ -505,7 +504,7 @@ public final class WorkspaceRootView: NSView {
 
         wantsLayer = true
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-
+        registerForDraggedTypes([.fileURL])
 
         // 402 — same material as the inspector's plate, for the same reasons (light/dark and inactive
         // windows follow the system, nothing is hard-coded, and `.behindWindow` samples the window
@@ -954,15 +953,57 @@ public final class WorkspaceRootView: NSView {
 
     // MARK: commands
 
-    /// 文件 ▸ 导入照片… — panel, background import, then reload + select the first new photo.
-    ///
-    /// Everything the window shows about an import is wired here and nowhere else: one progress
-    /// line (which doubles as the cancel affordance), and — on a run that had failures — that same
-    /// line saying 「N 个失败」 for a few seconds. No sheet, no summary alert (用户: 摘要文案暂时不需要).
     public func beginImport() {
-        guard session.isOpen else { return }
-        let coordinator = importCoordinator
+        guard session.isOpen, !isImporting else { return }
+        prepareImport().presentAndStart()
+    }
 
+    private var canDropPhotos: Bool {
+        !isImporting && window?.attachedSheet == nil && workspaceGuide == nil
+    }
+
+    // Inspect only the advertised paths while hovering. Access the files once the user drops.
+    private func photoURLs(on pasteboard: NSPasteboard) -> [URL] {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        var seen = Set<URL>()
+        return urls.filter {
+            $0.isFileURL && !$0.hasDirectoryPath && AssetKind.detect($0.pathExtension) != nil && seen.insert($0).inserted
+        }
+    }
+
+    public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard canDropPhotos, sender.draggingSourceOperationMask.contains(.copy) else { return [] }
+        let count = photoURLs(on: sender.draggingPasteboard).count
+        guard count > 0 else { return [] }
+        sender.numberOfValidItemsForDrop = count
+        return .copy
+    }
+
+    public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard sender.draggingSourceOperationMask.contains(.copy) else { return false }
+        return importDroppedPhotos(from: sender.draggingPasteboard)
+    }
+
+    func importDroppedPhotos(from pasteboard: NSPasteboard) -> Bool {
+        guard canDropPhotos else { return false }
+        let photos = photoURLs(on: pasteboard).filter { url in
+            // A directory named e.g. trip.jpg must never trigger an implicit recursive import.
+            withExtendedLifetime(FileAccess(url)) {
+                (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            }
+        }
+        guard !photos.isEmpty else { return false }
+        if !session.isOpen { openLibraryPanel() }
+        guard session.isOpen, !isImporting else { return false }
+        let options = ImportPanelConfiguration.load(from: defaults)
+        let coordinator = prepareImport()
+        coordinator.start(ImportRequest(sources: photos, includeSubfolders: false, skipDuplicates: options.skipDuplicates))
+        return coordinator.isImporting
+    }
+
+    /// Both entry points use the same progress, cancel and error feedback.
+    private func prepareImport() -> ImportCoordinator {
+        let coordinator = importCoordinator
         coordinator.onProgress = { [weak self] progress in
             self?.importProgressBar.show(progress.text)
         }
@@ -983,7 +1024,7 @@ public final class WorkspaceRootView: NSView {
 
         // A previous run's failure line must not sit under a new run.
         importProgressBar.hide()
-        coordinator.presentAndStart()
+        return coordinator
     }
 
     public func openLibraryPanel() {

@@ -42,7 +42,7 @@
   "macGuide.library.title": "打开已有图库",
   "macGuide.library.body": "「打开」（⌘O）选择的是 .photonslibrary 图片库。图库保存照片索引和编辑记录。如果照片还在磁盘文件夹里，先从「文件」新建或打开一个图库，再点「导入」。",
   "macGuide.importing.title": "导入照片",
-  "macGuide.importing.body": "点击「导入」（⇧⌘I），选择原始照片或包含照片的文件夹。缩略图会出现在当前图库中，原文件保存在原来的磁盘位置。双击缩略图即可打开单张照片。",
+  "macGuide.importing.body": "从访达把照片拖入窗口，或点击「导入」（⇧⌘I）选择照片或文件夹。原文件保留在原来的磁盘位置。双击缩略图即可打开照片。",
   "macGuide.browse.title": "浏览与放大",
   "macGuide.browse.body": "在网格中选择照片，双击打开单张视图。点击这里的视图切换按钮，就能回到网格继续浏览。",
   "macGuide.edit.title": "调整一张照片",

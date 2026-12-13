@@ -11,7 +11,7 @@ import PhotonsCatalog
 /// 缩略图), not a preference, so it is not a checkbox and has no key: `options()` always asks the
 /// engine for `.reference`.
 ///
-/// The panel is shown on **every** import (用户要求: 每次导入都要确认这一步). The memory only decides
+/// The panel is shown on **every** menu import (用户要求: 每次导入都要确认这一步). The memory only decides
 /// which state the box opens in, never whether the box appears.
 public struct ImportPanelConfiguration: Equatable, Sendable {
 
