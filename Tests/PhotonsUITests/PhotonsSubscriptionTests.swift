@@ -20,3 +20,46 @@ final class PhotonsSubscriptionTests: XCTestCase {
         XCTAssertEqual(SubscriptionEntitlement(productID: "other.omni", revoked: false, upgraded: false).tier, .preview)
     }
 }
+
+extension PhotonsSubscriptionTests {
+    @MainActor
+    func testAllExportRoutesRequireTheirTierAndResumeOnlyAfterDismissal() async {
+        for tier in [PhotonsTier.preview, .basic, .omni] {
+            for operation in [PhotoExportOperation.standard, .slices, .lcc, .panorama] {
+                let expected: PhotonsTier = operation == .standard || operation == .slices ? .basic : .omni
+                XCTAssertEqual(operation.requirement, expected)
+                let gate = PhotoExportAuthorization { tier }
+                var count = 0
+                gate.request(operation) { count += 1 }
+                gate.request(operation) { XCTFail("A double click must not replace the request") }
+                await gate.check?.value
+                XCTAssertEqual(count, tier >= expected ? 1 : 0)
+                if tier < expected {
+                    gate.closePlans(true)
+                    XCTAssertEqual(count, 0)
+                    gate.didDismiss()
+                    gate.didDismiss()
+                }
+                XCTAssertEqual(count, 1)
+                XCTAssertFalse(gate.busy)
+            }
+        }
+    }
+
+    @MainActor
+    func testCancellationAndLateApprovalDoNotWritePhotos() async {
+        let gate = PhotoExportAuthorization { .preview }
+        gate.request(.panorama) { XCTFail("Unexpected export after cancellation") }
+        await gate.check?.value
+        gate.closePlans(false)
+        gate.closePlans(true)
+        gate.didDismiss()
+        XCTAssertFalse(gate.busy)
+        let immediate = PhotoExportAuthorization { .omni }
+        immediate.request(.lcc) { XCTFail("The export form has closed") }
+        let check = immediate.check
+        immediate.finish(false)
+        await check?.value
+        XCTAssertFalse(immediate.busy)
+    }
+}

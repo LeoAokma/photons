@@ -313,6 +313,7 @@ public final class ExportSheetModel {
     public var allowsLinearDNG = false {
         didSet { if allowsLinearDNG && hdrEnabled {usesLinearDNG=hdrTabDNG} }
     }
+    var exportOperation: PhotoExportOperation = .standard
     public var usesLinearDNG = false
     private var hdrTabPreset: ExportPreset?
     private var sdrTabPreset: ExportPreset?
@@ -1171,6 +1172,7 @@ public struct ExportSectionCollapseStore {
 /// 302 —— 结构回到「表单」：单列 560，7 个常驻决定 + 3 个折叠段，底部一条摘要/按钮带。
 public struct ExportSheetView: View {
     @Bindable public var model: ExportSheetModel
+    @StateObject private var authorization = PhotoExportAuthorization()
 
     @State private var sampledSize: (ExportSizeRequest, ExportFileSizeEstimate)?
     @State private var selectedPreset = ""
@@ -1211,6 +1213,7 @@ public struct ExportSheetView: View {
         .frame(width: ExportRowGrid.panelWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(.regularMaterial)
+        .exportSubscriptions(authorization)
         .onAppear {if !model.hdrEnabled {model.preset.sdrToneMapping = .standard}}
         .alert(L10n.tr("99ae75bfd658"), isPresented: $showingSavePreset) {
             TextField(L10n.tr("5fe110aa6d1d"), text: $newPresetName)
@@ -1971,10 +1974,10 @@ public struct ExportSheetView: View {
     @ViewBuilder
     private func footerButton(_ item: ExportSheetModel.FooterItem) -> some View {
         if item.kind == .export {
-            Button(item.title) { perform(item.kind) }
+            Button(item.title + (model.exportOperation.requirement == .omni ? " · Omni" : "")) { perform(item.kind) }
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!item.isEnabled)
+                .disabled(!item.isEnabled || authorization.busy)
         } else {
             Button(item.title) { perform(item.kind) }
                 .controlSize(.large)
@@ -1990,7 +1993,8 @@ public struct ExportSheetView: View {
         case .close: model.onClose?()
         case .cancel: model.cancel()
         // The controller owns item assembly (it is the one with the session); this is the UI door.
-        case .export: model.onExportRequest?()
+        case .export:
+            authorization.request(model.exportOperation) { [model] in model.onExportRequest?() }
         }
     }
 

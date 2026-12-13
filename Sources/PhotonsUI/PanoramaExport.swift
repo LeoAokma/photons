@@ -43,6 +43,7 @@ final class PanoramaExportController {
         self.plan = plan
         self.manifest = manifest ?? PanoramaManifest(plan:plan)
         model.allowsLinearDNG = true
+        model.exportOperation = plan.sources.count > 1 ? .panorama : .lcc
         model.preset.nameTemplate = "{name}"
         let size = ImageSize(width: Int(plan.outputSize.width), height: Int(plan.outputSize.height))
         model.estimatePreview = plan.preview

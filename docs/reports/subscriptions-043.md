@@ -25,3 +25,9 @@
 依赖 SUB-01（d3a7861c）。原先没有用户购买入口。PhotonsSubscriptionView 使用 Apple 原生订阅控件和当前商店价格，显示双端方案、当前权益、管理订阅和主动恢复。处理商品缺失、重试、待批准及取消。AppMenu、SubscriptionWindow 和 MobileSettingsWorkspace 接入中英文界面。双端版本为 0.4.1（1）。
 
 本次 swift build -c release --product Photons -Xswiftc -enable-testing 和 xcodebuild build（iPad Pro 11 M5 模拟器）成功。plutil 校验通过，test_testflight.py 10/10 通过。未验证真实购买或商店商品可用性。回退时先撤销后续导出入口。
+
+## SUB-03 在 Mac 确认导出时检查 Basic 或 Omni 并保留会话
+
+依赖 SUB-02（fa39a91e）。此前确认即执行。PhotoExportAuthorization 由单个表单持有，在 ExportSheet、SocialMediaSliceWindow 检查普通或切片导出的 Basic 要求。PanoramaExport 为单张 LCC 和多张接片指定 Omni，在工作区和导出按钮标注。取消、关闭或重复点击不启动任务，获准后等订阅界面退出再做原有写回及后台导出。不限制标定文件管理、预览和已导出照片的常规编辑。
+
+本次初次构建与测试改写重叠，测试无法读取 private check。改为模块内只读并重建，swift build -c release --target PhotonsUITests -Xswiftc -enable-testing 通过。xcrun xctest 运行 PhotonsSubscriptionTests 4、ExportSheetLayoutTests 3、SocialMediaSliceWindowTests 4、PanoramaBackgroundExportTests 1 项均通过。ExportSheetSizingTests 默认英文环境下 7 处中文断言失败，以 PHOTONS_LANGUAGE=zh-Hans 重跑 16/16 通过。未验证真实账号付款。回退前先撤销调用共享授权的 SUB-04。

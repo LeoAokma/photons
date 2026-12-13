@@ -5,6 +5,7 @@ import PhotonsCore
 import PhotonsExport
 import PhotonsFileAccess
 import PhotonsLocalization
+import PhotonsWorkspaceUI
 
 @MainActor
 public final class SocialMediaSliceWindowController: NSWindowController, NSWindowDelegate {
@@ -299,6 +300,7 @@ private struct SliceJob {
 
 struct SocialMediaSliceWorkspace: View {
     @ObservedObject var model: SocialMediaSliceModel
+    @StateObject private var authorization = PhotoExportAuthorization()
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -317,12 +319,16 @@ struct SocialMediaSliceWorkspace: View {
                     Button(L10n.tr("slices.cancel")) { model.cancel() }
                 } else {
                     if model.items.count > 1 {
-                        Button(L10n.tr("slices.exportCurrent")) { model.requestExport(currentOnly: true) }
+                        Button(L10n.tr("slices.exportCurrent")) {
+                            authorization.request(.slices) { [model] in model.requestExport(currentOnly: true) }
+                        }
                             .help(ExportFileSizeText.summary(model.estimatedFileSize(currentOnly: true)))
                             .disabled(model.preparing || model.layout == nil)
                     }
                     Button(L10n.tr("3fd47edce45b")) { model.window?.performClose(nil) }
-                    Button(L10n.tr("slices.exportSelection", "\(model.items.count)")) { model.requestExport() }
+                    Button(L10n.tr("slices.exportSelection", "\(model.items.count)")) {
+                        authorization.request(.slices) { [model] in model.requestExport() }
+                    }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.preparing || model.totalSlices == 0)
                 }
@@ -330,6 +336,8 @@ struct SocialMediaSliceWorkspace: View {
 
         }
         .background(.regularMaterial)
+        .disabled(authorization.busy)
+        .exportSubscriptions(authorization)
         .alert(L10n.tr("slices.exportError"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(L10n.tr("slices.ok")) { model.error = nil }
         } message: { Text(model.error ?? "") }

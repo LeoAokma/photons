@@ -561,7 +561,7 @@ private struct PanoramaWorkspace: View {
                 Spacer()
                 ToolTutorialButton()
                 if model.busy { Button(L10n.tr("2cd0f3be8738")) { model.cancel() } }
-                Button(L10n.tr("630ca11bfbde")) { model.stitch() }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!model.canStitch).tourTarget("panorama.export")
+                Button(L10n.tr("630ca11bfbde") + " · Omni") { model.stitch() }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!model.canStitch).tourTarget("panorama.export")
             }.padding(16)
         }
     }
