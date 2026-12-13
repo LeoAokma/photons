@@ -427,11 +427,7 @@ public enum MissingFilesActions {
         -> CatalogSession.RemovalOutcome? {
         guard !ids.isEmpty else { return nil }
         let chosen = session.assets.filter { ids.contains($0.id) }
-        let files = chosen.reduce(into: 0) { count, asset in
-            guard let url = session.fileURL(for: asset),
-                  FileManager.default.fileExists(atPath: url.path) else { return }
-            count += 1
-        }
+        let files = session.recyclableFileCount(chosen)
         let ask = confirm ?? { count, files in
             MissingFilesPanels.confirmRemoveAndDelete(count: count, files: files, in: window)
         }

@@ -78,6 +78,21 @@ final class LibraryRemovalUITests: XCTestCase {
         try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(url.lastPathComponent))
     }
 
+    @MainActor
+    func testSharedOriginalOnlyRecycledWithLastVersion() throws {
+        let (session, files) = try makeLibrary()
+        let catalog = try Catalog.open(at: XCTUnwrap(session.libraryURL))
+        _ = try ImportService(catalog: catalog).run(sources: [files[0]], options: ImportOptions(skipDuplicates: false))
+        session.reload()
+        let copies = session.assets.filter { $0.filename == files[0].lastPathComponent }
+        XCTAssertEqual(copies.count, 2)
+        XCTAssertEqual(session.recyclableFileCount(copies), 1)
+        let outcome = MissingFilesActions.removeAndDelete([try XCTUnwrap(copies.first).id], session: session, window: nil,
+            confirm: { _, n in XCTAssertEqual(n, 0); return true }, recycle: { _ in XCTFail("shared file") })
+        XCTAssertEqual(outcome?.removed?.assets, 1)
+        XCTAssertEqual(session.recyclableFileCount(session.assets), 2)
+    }
+
     // MARK: - 1. remove keeps the files
 
     @MainActor

@@ -99,6 +99,41 @@ public enum AvailabilityError: LocalizedError, Equatable {
 
 extension Catalog {
 
+    /// Only recycle an original when all references to it are being removed, including
+    /// copies hidden by a stack, album, filter, or a different source root.
+    public func recyclableFiles(for selected: [Asset]) throws -> [URL: [String]] {
+        let ids = Set(selected.map(\.id))
+        var groups: [String: [String]] = [:], urls: [String: URL] = [:]
+        func key(_ url: URL) -> String { url.resolvingSymlinksInPath().standardizedFileURL.path.lowercased() }
+        for asset in selected {
+            let url = try fileURL(for: asset)
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            let path = key(url)
+            groups[path, default: []].append(asset.id)
+            urls[path] = url
+        }
+        guard !groups.isEmpty else { return [:] }
+        let names = Set(selected.map { $0.filename.lowercased() })
+        let hashes = Set(selected.map(\.contentHash))
+        let roots = try Dictionary(uniqueKeysWithValues: self.roots().map {
+            ($0.id, $0.managementMode == .copy ? layout.originalsURL : sourceURL(for: $0))
+        })
+        try dbQueue.read { db in
+            let rows = try Row.fetchCursor(db, sql: "SELECT id, filename, content_hash, source_root_id, rel_path FROM assets")
+            while let row = try rows.next() {
+                guard !ids.contains(row["id"]),
+                      names.contains((row["filename"] as String).lowercased()) || hashes.contains(row["content_hash"]),
+                      let root = roots[row["source_root_id"] as String] else { continue }
+                groups.removeValue(forKey: key(root.appendingPathComponent(row["rel_path"])))
+            }
+        }
+        var result: [URL: [String]] = [:]
+        for (path, members) in groups {
+            if let url = urls[path] { result[url] = members }
+        }
+        return result
+    }
+
     /// Recompute `assets.missing` for every asset under an **online** root. Nothing is deleted.
     ///
     /// Called when a library opens and when the user asks for a rescan; it is one `stat` per row,

@@ -3047,6 +3047,10 @@ public final class CatalogSession {
         try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
 
+    func recyclableFileCount(_ selected: [Asset]) -> Int {
+        (try? catalog?.recyclableFiles(for: selected).count) ?? 0
+    }
+
     /// Remove rows **and** recycle their originals. Per entry: recycle first, then delete the row, so
     /// a row is never gone while its file is still where the library said it was. A recycle failure
     /// keeps that row and does not stop the others.
@@ -3056,24 +3060,26 @@ public final class CatalogSession {
     public func removeAssetsDeletingFiles(_ ids: [String],
                                           recycle: (URL) throws -> Void = CatalogSession.trashItem)
         -> RemovalOutcome {
-        guard catalog != nil, !ids.isEmpty else { return RemovalOutcome() }
-        var toDelete: [String] = []
+        guard let catalog, !ids.isEmpty else { return RemovalOutcome() }
+        let requested = Set(ids)
+        let chosen = assets.filter { requested.contains($0.id) }
+        let files: [URL: [String]]
+        do { files = try catalog.recyclableFiles(for: chosen) }
+        catch { return RemovalOutcome(keptIDs: ids, failures: [error.localizedDescription]) }
         var filesTrashed = 0
         var keptIDs: [String] = []
         var failures: [String] = []
-        for asset in assets where ids.contains(asset.id) {
-            if let url = fileURL(for: asset), FileManager.default.fileExists(atPath: url.path) {
-                do {
-                    try recycle(url)
-                    filesTrashed += 1
-                } catch {
-                    keptIDs.append(asset.id)
-                    failures.append("\(asset.filename)：\(error.localizedDescription)")
-                    continue
-                }
+        for (url, members) in files {
+            do {
+                try recycle(url)
+                filesTrashed += 1
+            } catch {
+                keptIDs.append(contentsOf: members)
+                failures.append("\(url.lastPathComponent)：\(error.localizedDescription)")
             }
-            toDelete.append(asset.id)
         }
+        let kept = Set(keptIDs)
+        let toDelete = chosen.map(\.id).filter { !kept.contains($0) }
         let report = deleteAssets(toDelete)
         if !toDelete.isEmpty, report == nil {
             failures.append(L10n.tr("132cba10c735" , String(describing: (lastAvailabilityError ?? L10n.tr("13a46616e16f")))))
