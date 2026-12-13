@@ -1,8 +1,40 @@
 import XCTest
+import StoreKitTest
 
 final class IPadUITests: XCTestCase {
+    private func subscriptionSession() throws -> SKTestSession {
+        let url = try XCTUnwrap(Bundle(for: IPadUITests.self).url(forResource: "Photons", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: url)
+        session.disableDialogs = true
+        session.clearTransactions()
+        return session
+    }
+
+    @MainActor
+    func testBasicPurchaseResumesOneStandardExport() async throws {
+        continueAfterFailure = false
+        let store = try subscriptionSession()
+        defer { store.clearTransactions() }
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        let first = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        first.tap()
+        app.buttons["export-photo"].tap()
+        app.buttons["confirm-export"].tap()
+        XCTAssertTrue(app.buttons["subscription-restore"].waitForExistence(timeout: 15))
+        _ = try await store.buyProduct(identifier: "com.leoaokma.photons.basic.monthly")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Saved ")).firstMatch.waitForExistence(timeout: 60))
+        XCTAssertFalse(app.buttons["subscription-close"].exists)
+    }
+
+
     @MainActor
     func testPreviewCanCancelOmniAndKeepTheStitchedSession() throws {
+        let store = try subscriptionSession()
+        defer { store.clearTransactions() }
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--demo", "--reset-demo"]
@@ -81,7 +113,10 @@ final class IPadUITests: XCTestCase {
     }
 
     @MainActor
-    func testExportedPanoramaLocksOnlyTheTwoShiftFields() throws {
+    func testExportedPanoramaLocksOnlyTheTwoShiftFields() async throws {
+        let store = try subscriptionSession()
+        defer { store.clearTransactions() }
+        _ = try await store.buyProduct(identifier: "com.leoaokma.photons.omni.yearly")
         continueAfterFailure=false
         let app=XCUIApplication()
         app.launchArguments=["--demo","--reset-demo"]
@@ -1048,7 +1083,10 @@ final class IPadUITests: XCTestCase {
     }
 
     @MainActor
-    func testGridInspectorSelectionAndPanoramaWorkflow() throws {
+    func testGridInspectorSelectionAndPanoramaWorkflow() async throws {
+        let store = try subscriptionSession()
+        defer { store.clearTransactions() }
+        _ = try await store.buyProduct(identifier: "com.leoaokma.photons.omni.yearly")
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchArguments = ["--demo", "--reset-demo"]; app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"; app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft

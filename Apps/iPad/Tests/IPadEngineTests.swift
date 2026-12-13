@@ -1,4 +1,6 @@
 import XCTest
+import StoreKit
+import StoreKitTest
 import CoreImage
 import ImageIO
 import CryptoKit
@@ -14,6 +16,50 @@ import PhotonsPanorama
 @testable import PhotonsExtensions
 
 final class IPadEngineTests: XCTestCase {
+    @MainActor
+    func testPhotonsSubscriptions() async throws {
+        continueAfterFailure = false
+        let url = try XCTUnwrap(Bundle(for: IPadEngineTests.self).url(forResource: "Photons", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: url)
+        session.disableDialogs = true
+        session.clearTransactions()
+        defer { session.clearTransactions(); session.resetToDefaultState() }
+        let service = PhotonsSubscriptions.shared
+        service.start()
+        let ids = PhotonsTier.offerings(for: .basic)
+        let products = try await Product.products(for: ids)
+        XCTAssertEqual(Set(products.map(\.id)), Set(ids))
+        XCTAssertEqual(Set(products.compactMap { $0.subscription?.subscriptionGroupID }).count, 1)
+        func expect(_ tier: PhotonsTier, line: UInt = #line) async throws {
+            for _ in 0..<100 {
+                if await service.refresh() == tier { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(service.tier, tier, line: line)
+        }
+        let basic = PhotonsTier.basic.productIDs[0], omni = PhotonsTier.omni.productIDs[0]
+        try await expect(.preview)
+        _ = try await session.buyProduct(identifier: basic)
+        try await expect(.basic)
+        try session.forceRenewalOfSubscription(productIdentifier: basic)
+        try await expect(.basic)
+        let upgraded = try await session.buyProduct(identifier: omni)
+        try await expect(.omni)
+        guard upgraded.environment == .xcode else { XCTFail("Missing Xcode session"); return }
+        try await service.restore()
+        try await expect(.omni)
+        try session.refundTransaction(identifier: UInt(upgraded.id))
+        try await expect(.preview)
+        session.clearTransactions()
+        // Run through a real simulated period boundary, including the interval between
+        // cancelling auto-renewal and the end of the already purchased year.
+        session.timeRate = .oneRenewalEveryTwoSeconds
+        let annual = try await session.buyProduct(identifier: PhotonsTier.basic.productIDs[1])
+        try session.disableAutoRenewForTransaction(identifier: UInt(annual.id))
+        try await expect(.basic)
+        try await expect(.preview)
+    }
+
     @MainActor
     func testGuideSwipesRespectDirectionThresholdAndPageBounds() {
         let guide = GuidedTour(); guide.start([.init("one"),.init("two"),.init("three")])

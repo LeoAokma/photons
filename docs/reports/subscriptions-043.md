@@ -43,3 +43,9 @@
 依赖 SUB-03（2008c5d6）、SUB-04（b1777c07）。此前关窗直接销毁临时接片。Mac PanoramaWindowController 和 iPad MobilePanoramaWorkspace 在存在多帧结果时说明关闭需重拼，可继续编辑或明确放弃。Mac 后台任务成功入队和 iPad 保存完成后的自动退出不再询问。无新增检查点或高分辨率预览。中英文文案、双端 0.4.2（1）版本及对应 UI 测试同步。
 
 本次 plutil 校验及 swift build -c release --product Photons -Xswiftc -enable-testing 成功。模拟器 xcodebuild test 的取消订阅后继续编辑和放弃接片 UI 流程、关闭后恢复视图及小图缩放测试 3/3 通过。Mac 仅编译，未手动点击。强制退出和进程终止不保留临时接片。回退需避免覆盖 TF043 的版本。
+
+## TF043-TEST 用 Xcode 验证订阅交易和导出续接
+
+依赖 SUB-01 至 SUB-05（1bf9767d）。将 Photons.storekit 只打入两个 iPad 测试包。使用美区目标测试价 Basic 月 19.99 / 年 167.99，Omni 月 34.99 / 年 293.99，其他地区拟按 Apple 建议价。Debug 单元测试宿主在 SKTestSession 启动前不先访问 StoreKit。UI 测试运行完整应用。无 Release 旁路。
+
+本次 xcodebuild test（iPad Pro 11 M5，关闭并行测试）首次查询因宿主提前启动而无商品，终止了模拟器中挂起的测试应用。隔离宿主后验证了 4 个商品属于同一组、购买、强制续期、升级、恢复及退款。强制到期接口仍返回未来一年的有效交易，改为加速周期并关闭续费，验明已付期间仍可用、到期退回体验。storekit-3.log 中 testBasicPurchaseResumesOneStandardExport、testExportedPanoramaLocksOnlyTheTwoShiftFields 均通过，该次到期探针失败。修正后的 storekit-4.log 中 testPhotonsSubscriptions 和 testPreviewCanCancelOmniAndKeepTheStitchedSession 2/2 通过。未运行完整套件、真实商店跨设备、账单宽限和断网实机。回退本项需同步处理测试商品和测试宿主。
