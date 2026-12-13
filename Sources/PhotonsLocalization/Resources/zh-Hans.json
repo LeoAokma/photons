@@ -1856,7 +1856,7 @@
   "guide.workspace.help.title": "随时重看教程",
   "guide.workspace.help.body": "需要帮助时随时点击灯泡。网格与单张模式会显示相应提示；拼接窗口在 HDR 旁还有独立教程。右下角可随时关闭。",
   "guide.workspace.import.title": "导入照片",
-  "guide.workspace.import.body": "从“文件”选择照片或文件夹。导入内容会复制到这个 iPad 图片库中，并可按文件夹管理。等待缩略图出现后即可浏览。",
+  "guide.workspace.import.body": "从“文件”或“照片”把照片拖入工作区，也可点「+」选择照片或文件夹。导入的照片会复制到这个 iPad 图片库中，并可按文件夹管理。",
   "guide.workspace.hdr.title": "HDR / SDR 预览",
   "guide.workspace.hdr.body": "切换 HDR 与 SDR 预览以比较高光表现，实际亮度取决于屏幕能力。导出窗口还有独立的格式与 HDR 设置。",
   "guide.workspace.panorama.title": "开始拼接",

@@ -16,6 +16,7 @@ public struct MobileWorkspaceView: View {
     @State private var preferredLanguages = Locale.preferredLanguages
     @Environment(\.scenePhase) private var scenePhase
     @State private var importer = false
+    @State private var dropTargeted = false
     @State private var panoramaWorkspace = false
     @State private var settingsWorkspace = false
     @State private var touringSettings = false
@@ -93,6 +94,15 @@ public struct MobileWorkspaceView: View {
         }
         .onChange(of: model.folderScope) { _,_ in selectMode = false; gridTapSequence = .init() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in model.memoryWarning() }
+        .onDrop(of: [.image, .rawImage, .fileURL], isTargeted: $dropTargeted) { providers in
+            model.importDroppedPhotos(providers)
+        }
+        .overlay {
+            if dropTargeted && !model.busy {
+                RoundedRectangle(cornerRadius: 14).strokeBorder(.orange, lineWidth: 3)
+                    .padding(6).allowsHitTesting(false)
+            }
+        }
         .fileImporter(isPresented: $importer, allowedContentTypes: [.image, .rawImage, .folder], allowsMultipleSelection: true) { result in
             do { model.importPhotos(try result.get()) } catch { model.error = error.localizedDescription }
         }

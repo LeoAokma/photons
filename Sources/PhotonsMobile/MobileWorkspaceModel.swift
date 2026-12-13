@@ -380,13 +380,35 @@ final class MobileWorkspaceModel: ObservableObject {
         }
     }
     func cancel() { cancellation.cancel(); job?.cancel(); status = L10n.tr("e8e08b0f61dd") }
-    func importPhotos(_ urls: [URL]) {
+    func importDroppedPhotos(_ providers: [NSItemProvider]) -> Bool {
+        guard !busy else { return false }
+        let drops = providers.compactMap(MobilePhotoDrop.init)
+        guard !drops.isEmpty else { return false }
+        importPhotos([], drops: drops)
+        return true
+    }
+
+    func importPhotos(_ urls: [URL], drops: [MobilePhotoDrop] = []) {
         let destination: UUID?
         if case .folder(let id) = folderScope { destination = id } else { destination = nil }
         run(L10n.tr("ipad.d252fffacbf0")) {
-            let summary = try await self.engine.importPhotos(urls, skipDuplicates: UserDefaults.standard.object(forKey: "photons.mobile.skipDuplicates") as? Bool ?? true, folder: destination,progress: self.report)
-            try await self.reload()
-            if summary.failed > 0 { self.error = L10n.tr("ipad.c4d002431eed", String(describing: (summary.failed))) }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PhotoDrop-\(UUID())")
+            defer { if !drops.isEmpty { try? FileManager.default.removeItem(at: directory) } }
+            var sources = urls, failed = 0
+            for (index, drop) in drops.enumerated() {
+                try Task.checkCancellation()
+                do { sources.append(try await drop.stage(in: directory.appendingPathComponent(String(index)))) }
+                catch { failed += 1 }
+            }
+            try Task.checkCancellation()
+            if !sources.isEmpty {
+                let summary = try await self.engine.importPhotos(sources,
+                    skipDuplicates: UserDefaults.standard.object(forKey: "photons.mobile.skipDuplicates") as? Bool ?? true,
+                    folder: destination, progress: self.report)
+                failed += summary.failed
+                try await self.reload()
+            }
+            if failed > 0 { self.error = L10n.tr("ipad.c4d002431eed", String(failed)) }
             self.warmThumbnails()
         }
     }

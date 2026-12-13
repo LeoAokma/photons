@@ -13,3 +13,9 @@
 主窗口的 `WorkspaceRootView` 接收本地文件 URL，按图库支持的扩展名和普通文件类型筛选，去掉重复路径。不扫描拖入的目录，导入文件夹仍走 ⇧⌘I。未打开图库时先选库，已在导入或有工作区引导、模态面板时不接收新批次。沿用最近的去重选择、文件授权、后台导入、取消、首张选中与预览准备。菜单仍显示原面板。同步更新中英文引导、README、导入注释和 `ImportUITests`。可独立回退。
 
 本次以 `PHOTONS_LANGUAGE=zh-Hans swift test --filter 'ImportUITests|ImportRootSelectionTests|IndependentImportTests|SourceAccessTests|FileAccessTests'` 运行 32 项，全部通过。初次 Release 编译过程中增加了同一路径重复拖入用例，较早编译的窗口代码仍处理三次并触发失败提示。加入路径去重后重新构建的 Debug 通过。覆盖实际 AppKit 拖板、临时图库和 JPEG。尚未手动跨窗口拖动、签名沙盒或外置卷验证。
+
+## DROP-IPAD · 工作区拖放导入
+
+Mac 入口提交为 `4c6857b3`。本项独立实现 iPad 的 `MobilePhotoDrop`、`MobileWorkspaceView` 和 `MobileWorkspaceModel`，补充中英文引导、开发预览说明与 `IPadEngineTests`。拖到工作区时显示边框，优先请求 RAW 文件表示。系统临时文件在提供方回调内按项目隔离暂存，再交给原复制流程，完成、失败或取消后移除暂存目录。不同提供方的同名文件可共存。忙时拒绝新批次，单个失败计入汇总。可独立回退。
+
+本次 `xcodebuild test` 使用 Photons iPad Preview、11 英寸 iPad Pro M5 模拟器、iOS 27.2、关闭签名和 Boston 样片，以下 iPad 测试均沿用此配置。用 `xcresulttool get test-results summary` 核对 `testDroppedPhotosKeepBytesAndFolderWhenProviderFilesDisappear`、`testSingleLibraryFoldersPersistWithoutChangingOriginalsOrEdits`、`testImportDuplicatesRenderAndPersistentHistory` 共 3 项通过。验证文件 URL、临时 TIFF 的内容、同名、文件夹、去重及历史保留。未在真机从“照片”或云端跨应用拖动，实际提供的文件格式由来源应用决定。暂存需额外磁盘空间，取消时等当前提供方返回。

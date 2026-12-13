@@ -1856,7 +1856,7 @@
   "guide.workspace.help.title": "Replay this guide",
   "guide.workspace.help.body": "Tap the light bulb whenever you need help. Grid and single-photo views have their own tips. The panorama window has a separate guide beside HDR. Close is always at the lower right.",
   "guide.workspace.import.title": "Import photos",
-  "guide.workspace.import.body": "Choose photos or folders from Files. Imports are copied into this iPad library, where folders help you organize them. Wait for thumbnails to appear before browsing.",
+  "guide.workspace.import.body": "Drag photos here from Files or Photos, or tap + to choose photos or folders. Photons copies them into this iPad library. You can organize them in folders.",
   "guide.workspace.hdr.title": "HDR / SDR preview",
   "guide.workspace.hdr.body": "Switch the preview between HDR and SDR to compare highlights. Display brightness depends on your screen. Export has its own format and HDR settings.",
   "guide.workspace.panorama.title": "Start a panorama",

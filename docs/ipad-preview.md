@@ -18,7 +18,7 @@ The preview starts in English and supports Simplified Chinese. Choose **General 
 
 | Area | Preview coverage |
 |---|---|
-| Library | One persistent library, organizational folders with create/rename/remove/move, Files/folder import as managed copies, duplicate control, search, ratings |
+| Library | One persistent library, organizational folders with create/rename/remove/move, drag photos from Files or Photos into the workspace, tap + to import files or folders as managed copies, duplicate control, search, ratings |
 | Grid | Aspect-fit thumbnails, pinch sizing, tap to toggle inspector and selection together, double-tap to open, long-press multiselection |
 | Layout | Hideable library sidebar, top workspace toolbar, right inspector, grid/single icons, no filmstrip, full-screen settings tabs (General / Photo library / Lens profiles), settings button / Control-comma |
 | Editing | Shared Metal graph; exposure, tone, white balance, HSL, grading, calibration, detail/effects, numeric crop, rotation and flip |

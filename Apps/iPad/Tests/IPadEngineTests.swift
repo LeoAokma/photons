@@ -690,6 +690,39 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertTrue(model.showGrid)
     }
 
+    @MainActor
+    func testDroppedPhotosKeepBytesAndFolderWhenProviderFilesDisappear() async throws {
+        let worker = engine()
+        let collection = try await worker.createFolder("Dropped")
+        let model = MobileWorkspaceModel(engine: worker)
+        await model.start()
+        model.chooseFolder(.folder(collection.id))
+        let originals = try MobileSamples.create(in: folder.appendingPathComponent("drop"))
+        let photos = try originals.prefix(2).map { try Data(contentsOf: $0) }
+        let providers = photos.map { data in
+            let provider = NSItemProvider()
+            provider.suggestedName = "../same.tiff"
+            provider.registerDataRepresentation(forTypeIdentifier: "public.tiff", visibility: .all) { complete in
+                complete(data, nil)
+                return nil
+            }
+            return provider
+        }
+        let text = NSItemProvider(object: "Ignore" as NSString)
+        XCTAssertFalse(model.importDroppedPhotos([text]))
+        XCTAssertTrue(model.importDroppedPhotos(providers + [text]))
+        XCTAssertFalse(model.importDroppedPhotos(providers))
+        for _ in 0..<400 where model.busy { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertFalse(model.busy)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.folderPhotos.count, 2)
+        XCTAssertEqual(Set(try model.folderPhotos.map { try Data(contentsOf: $0.url) }), Set(photos))
+        let file = NSItemProvider(object: originals[2] as NSURL)
+        let drop = try XCTUnwrap(MobilePhotoDrop(file))
+        let staged = try await drop.stage(in: folder.appendingPathComponent("stage"))
+        XCTAssertEqual(try Data(contentsOf: staged), try Data(contentsOf: originals[2]))
+    }
+
     func testImportDuplicatesRenderAndPersistentHistory() async throws {
         let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("samples"))
         let first = try await engine.importPhotos(urls, skipDuplicates: true, progress: { _,_ in })

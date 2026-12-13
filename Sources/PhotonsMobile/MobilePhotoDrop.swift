@@ -1,0 +1,60 @@
+#if os(iOS)
+import Foundation
+import UniformTypeIdentifiers
+import PhotonsCatalog
+import PhotonsFileAccess
+
+/// Keep the provider's file bytes (including RAW and EXIF) instead of asking for a UIImage.
+struct MobilePhotoDrop {
+    private let provider: NSItemProvider
+    private let representation: UTType
+
+    init?(_ provider: NSItemProvider) {
+        let images = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { $0.conforms(to: .image) }
+        guard let type = images.first(where: { $0.conforms(to: .rawImage) })
+            ?? images.first(where: { AssetKind.detect($0.preferredFilenameExtension ?? "") != nil })
+            ?? images.first
+            ?? (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ? .fileURL : nil)
+        else { return nil }
+        self.provider = provider
+        representation = type
+    }
+
+    func stage(in directory: URL) async throws -> URL {
+        let suggested = provider.suggestedName
+        let type = representation
+        return try await withCheckedThrowingContinuation { continuation in
+            // The temporary representation expires as soon as this callback returns.
+            let receive: @Sendable (URL?, Error?) -> Void = { source, error in
+                do {
+                    guard let source, source.isFileURL else { throw error ?? CocoaError(.fileReadUnknown) }
+                    let access = FileAccess(source)
+                    defer { withExtendedLifetime(access) {} }
+                    guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                        throw CocoaError(.fileReadUnsupportedScheme)
+                    }
+                    let ext = AssetKind.detect(source.pathExtension) != nil
+                        ? source.pathExtension : type.preferredFilenameExtension ?? ""
+                    guard let kind = AssetKind.detect(ext) else { throw CocoaError(.fileReadCorruptFile) }
+                    // Never interpret suggested names as paths. Isolating each item also allows
+                    // two different providers to offer photos with the same file name.
+                    let name = (suggested as NSString?)?.lastPathComponent ?? source.lastPathComponent
+                    let stem = (name as NSString).deletingPathExtension
+                    let suffix = (name as NSString).pathExtension
+                    let safeStem = stem.isEmpty || stem == "." || stem == ".." ? "Photo" : stem
+                    let destination = directory.appendingPathComponent(safeStem)
+                        .appendingPathExtension(AssetKind.detect(suffix) == kind ? suffix : ext)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: source, to: destination)
+                    continuation.resume(returning: destination)
+                } catch { continuation.resume(throwing: error) }
+            }
+            if type == .fileURL {
+                _ = provider.loadObject(ofClass: URL.self) { url, error in receive(url, error) }
+            } else {
+                provider.loadFileRepresentation(forTypeIdentifier: type.identifier, completionHandler: receive)
+            }
+        }
+    }
+}
+#endif
