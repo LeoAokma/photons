@@ -182,18 +182,24 @@ enum LCCSinglePhotoScorer {
             logRGB[i] = .zero
         }
         guard valid.filter({ $0 }).count >= 100 else { return nil }
-        if let p = try LCCOcclusionGeometry.solve(boundary, field:field, footprint:footprint,
-                                                  xRange:xRange, yRange:yRange, cancellation:cancellation) {
-            return Result(offsetMM:p, bestOffsetMM:p,
-                          candidates:[.init(offsetMM:p, profileScale:field.profileScale, weight:1)],
-                          strength:1, usesLegacy:false, spreadMM:0, protectsCutoff:true)
-        }
-        if boundary.points.isEmpty, let p = legacyOffset, xRange.contains(p.x), yRange.contains(p.y) {
+        let arcOrigin = try LCCOcclusionGeometry.solve(boundary, field:field, footprint:footprint,
+                                                   xRange:xRange, yRange:yRange, cancellation:cancellation)
+        // The illuminated part of a flat can locate the axis more precisely
+        // than a short arc. Require agreement within two proxy samples, and
+        // still protect the cutoff. A smooth sky alone cannot veto an arc.
+        let tolerance = 2 * max(sensor.width/Double(width), sensor.height/Double(height))
+        if let p = legacyOffset, xRange.contains(p.x), yRange.contains(p.y),
+           arcOrigin.map({ hypot($0.x-p.x, $0.y-p.y) <= tolerance }) ?? true {
             let scale = field.profileScale * LCCProfileFootprint.scale(for: [footprint], offset: p)
             if uniformAfterCorrection(raster: raster, points: points, field: field.scaled(by: scale), offset: p) {
                 return Result(offsetMM: p, bestOffsetMM: p, candidates: [.init(offsetMM: p, profileScale: scale, weight: 1)],
-                              strength: 1, usesLegacy: true, spreadMM: 0)
+                              strength: 1, usesLegacy: true, spreadMM: 0, protectsCutoff:arcOrigin != nil)
             }
+        }
+        if let p = arcOrigin {
+            return Result(offsetMM:p, bestOffsetMM:p,
+                          candidates:[.init(offsetMM:p, profileScale:field.profileScale, weight:1)],
+                          strength:1, usesLegacy:false, spreadMM:0, protectsCutoff:true)
         }
         guard let limits = LCCProfileFootprint.possibleOrigins(for: [footprint], x: xRange, y: yRange) else { return nil }
         let mass = smooth(valid.map { Pixel(repeating: $0 ? 1 : 0) }).map(\.x)

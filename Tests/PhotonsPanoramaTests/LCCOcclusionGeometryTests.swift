@@ -59,6 +59,13 @@ final class LCCOcclusionGeometryTests: XCTestCase {
         let image = CIImage(bitmapData:pixels.withUnsafeBytes { Data($0) }, bytesPerRow:48*16,
                             size:CGSize(width:48,height:36), format:.RGBAf, colorSpace:PanoramaEngine.linearSpace)
         let raster = PanoramaRaster(image:image,context:PanoramaEngine().context,width:48,height:36)
+        // The same plate with a reliable interior fit should keep the more
+        // precise existing solution instead of being re-fit to the short arc.
+        let plate = try XCTUnwrap(LCCSinglePhotoScorer.solve(raster:raster, sensor:sensor, field:field,
+            xRange:-25...25, yRange:-45...25, legacyOffset:truth, cancellation:.init()))
+        XCTAssertTrue(plate.usesLegacy)
+        XCTAssertEqual(plate.offsetMM,truth)
+        XCTAssertTrue(plate.protectsCutoff)
         let solution = try XCTUnwrap(LCCSinglePhotoScorer.solve(raster:raster, sensor:sensor, field:field,
             xRange:-25...25, yRange:-45...25, legacyOffset:.zero, cancellation:.init()))
         XCTAssertEqual(solution.offsetMM.x,truth.x,accuracy:2)
