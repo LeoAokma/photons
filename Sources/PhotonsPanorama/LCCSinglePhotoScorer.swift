@@ -90,8 +90,8 @@ enum LCCSinglePhotoScorer {
     }
 
     private static func uniformAfterCorrection(raster: PanoramaRaster, points: [CGPoint],
-                                               field: LCCOrientedField, offset: CGPoint) -> Bool {
-        var red: [Double] = [], green: [Double] = [], blue: [Double] = []
+                                               field: LCCOrientedField, offset: CGPoint, checkCorners: Bool) -> Bool {
+        var red: [Double] = [], green: [Double] = [], blue: [Double] = [], original: [Double] = []
         for y in 2..<height-2 {
             for x in 2..<width-2 {
                 let i = y*width+x, j = i*4
@@ -100,6 +100,7 @@ enum LCCSinglePhotoScorer {
                 let p = CGPoint(x: points[i].x-offset.x, y: points[i].y-offset.y)
                 guard let gain = field.gain(at: p) else { return false }
                 let v = rgb * gain
+                original.append(log2(rgb.y))
                 red.append(log2(v.x)); green.append(log2(v.y)); blue.append(log2(v.z))
             }
         }
@@ -108,7 +109,24 @@ enum LCCSinglePhotoScorer {
             let s = samples.sorted()
             return percentile(s, 0.85) - percentile(s, 0.15)
         }
-        return (span(red) + span(green) + span(blue)) / 3 <= 0.50
+        let greenSpan = span(green)
+        guard (span(red) + greenSpan + span(blue)) / 3 <= 0.50 else { return false }
+        guard checkCorners, greenSpan > 0.6 * span(original) else { return true }
+        // The trimmed interior alone can accept a smooth scene with one
+        // badly overexposed corner. Only veto the proposed position here.
+        let reference = percentile(green.sorted(),0.5)
+        for left in [0,width-5] { for top in [0,height-4] {
+            var corner = [Double]()
+            for row in top..<top+4 { for col in left..<left+5 {
+                let i = row*width+col, value = Double(raster.rgba[i*4+1])
+                let p = CGPoint(x:points[i].x-offset.x,y:points[i].y-offset.y)
+                if value > 0.001, value < 0.97, let g = field.gain(at:p) {
+                    corner.append(log2(value*g.y))
+                }
+            }}
+            if corner.count >= 10, percentile(corner.sorted(),0.5) > reference+0.25 { return false }
+        }}
+        return true
     }
 
     private static func axis(_ range: ClosedRange<Double>, step: Double) -> [Double] {
@@ -181,7 +199,8 @@ enum LCCSinglePhotoScorer {
         let tolerance = 2 * max(sensor.width/Double(width), sensor.height/Double(height))
         if let p = legacyOffset, xRange.contains(p.x), yRange.contains(p.y),
            arcOrigin.map({ hypot($0.x-p.x, $0.y-p.y) <= tolerance }) ?? true {
-            if uniformAfterCorrection(raster: raster, points: points, field: field, offset: p) {
+            if uniformAfterCorrection(raster:raster, points:points, field:field, offset:p,
+                                      checkCorners:!hasReading && arcOrigin == nil) {
                 return Result(offsetMM:p, bestOffsetMM:p, usesLegacy:true, spreadMM:0,
                               usesCutoffGeometry:arcOrigin != nil)
             }
@@ -219,7 +238,46 @@ enum LCCSinglePhotoScorer {
         }
         guard !candidates.isEmpty else { return nil }
         let scores = sceneScores(candidates, curvature:curvature, chroma:chroma, hasReading:hasReading)
-        return select(candidates, scores:scores, footprint:footprint)
+        guard !hasReading, let center = candidates.firstIndex(of:.zero),
+              let best = scores.indices.min(by:{scores[$0]<scores[$1]}) else {
+            return select(candidates, scores:scores, footprint:footprint)
+        }
+        let benefit = improvement(curvature, chroma, from:center, to:best)
+        guard benefit < 0.06 else { return select(candidates, scores:scores, footprint:footprint) }
+
+        // Compare *positions* using the native plate's peak corner-to-center
+        // rise. Never attenuate the field or its individual channels.
+        func lift(_ p: CGPoint) -> Double {
+            guard let mid = field.gain(at:CGPoint(x:-p.x,y:-p.y)) else { return 0 }
+            var peak = mid.y
+            for i in [0,width-1,count-width,count-1] {
+                let q = CGPoint(x:points[i].x-p.x,y:points[i].y-p.y)
+                if let gain = field.gain(at:q) { peak = max(peak,gain.y) }
+            }
+            return log2(peak/mid.y)
+        }
+        let reference = lift(.zero)
+        let weak = reference < 0.5
+        // Weakly vignetted plates give much less information about position.
+        // Fade the location prior out at 6% residual improvement (3% otherwise).
+        let uncertainty = max(0, 1 - max(0,benefit) / (weak ? 0.06 : 0.03))
+        guard uncertainty > 0 else { return select(candidates, scores:scores, footprint:footprint) }
+        let guarded = candidates.indices.map { i -> Double in
+            let p = candidates[i]
+            let extra = max(0,lift(p) - 1.5 * reference)
+            let distanceSquared = (p.x*p.x + p.y*p.y) / (4*4) // In 4 mm search steps.
+            return scores[i] + uncertainty*uncertainty * (0.15*extra*extra + (weak ? 0.5*distanceSquared : 0))
+        }
+        var result = select(candidates,scores:guarded,footprint:footprint)
+        if weak || result?.bestOffsetMM != candidates[best] { result?.uncertain = true }
+        return result
+    }
+
+    private static func improvement(_ curvature: [Double], _ chroma: [Double], from center: Int, to best: Int) -> Double {
+        func relative(_ values: [Double]) -> Double {
+            (values[center] - values[best]) / max(values[center], 0.001)
+        }
+        return 0.85 * relative(curvature) + 0.15 * relative(chroma)
     }
 
     /// Compare evidence before normalizing it. In a textured scene the candidates
@@ -247,10 +305,7 @@ enum LCCSinglePhotoScorer {
 
         // Keep the original residual weights as an independent check against the
         // measured central field. A 1% improvement removes the prior entirely.
-        func improvement(_ values: [Double]) -> Double {
-            (values[center] - values[best]) / max(values[center], 0.001)
-        }
-        let benefit = 0.85 * improvement(curvature) + 0.15 * improvement(chroma)
+        let benefit = improvement(curvature, chroma, from:center, to:best)
         let penalty = 0.15 * max(0, 1 - max(0, benefit) / 0.01)
         guard penalty > 0 else { return scores }
         // At 20 mm the maximum penalty equals five softmax temperature units.

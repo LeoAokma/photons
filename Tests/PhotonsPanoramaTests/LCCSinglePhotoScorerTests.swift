@@ -4,27 +4,61 @@ import XCTest
 
 final class LCCSinglePhotoScorerTests: XCTestCase {
     private let sensor = SensorSize(width: 43.8, height: 32.9, source: "test")
-    private func lens() throws -> LCCOrientedField {
+    private func lens(_ id: String = "43xl-2i") throws -> LCCOrientedField {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let url = root.appendingPathComponent("Sources/PhotonsPanorama/Profiles/43xl-2i-cfv100c.photonslcc")
+        let url = root.appendingPathComponent("Sources/PhotonsPanorama/Profiles/\(id)-cfv100c.photonslcc")
         let profile = try LCCProfileCodec.decode(Data(contentsOf: url))
         return try LCCOrientedField(field: LCCCorrectionField(profile: profile, orientation: .landscape), bodyOrientation: .degrees0)
     }
 
-    private func proxy(field: LCCOrientedField, offset: CGPoint, sideLight: Bool) throws -> PanoramaRaster {
+    private func proxy(field: LCCOrientedField, offset: CGPoint, sideLight: Bool, texture: Bool = false) throws -> PanoramaRaster {
         var pixels = [Float]()
         for y in 0..<36 {
             for x in 0..<48 {
                 let u = (Double(x)+0.5)/48, v = (Double(y)+0.5)/36
                 let coord = CGPoint(x: (u-0.5)*sensor.width - offset.x, y: (0.5-v)*sensor.height - offset.y)
                 let gain = try XCTUnwrap(field.gain(at: coord))
-                let value = 0.25 * (sideLight ? exp2(1.5*(u-0.5)) : 1)
-                pixels.append(contentsOf: [Float(value/gain.x),Float(value/gain.y),Float(value/gain.z),1])
+                var scene = SIMD3<Double>(repeating:0.25 * (sideLight ? exp2(1.5*(u-0.5)) : 1))
+                if texture {
+                    let i = Double(x), j = Double(y)
+                    scene *= exp2(0.75*sin(0.7*i+0.3*j)+0.46*cos(0.41*i-1.07*j))
+                    scene.x *= exp2(0.45*sin(0.29*i-0.5*j))
+                    scene.z *= exp2(0.35*cos(0.21*i+0.4*j))
+                }
+                let rgb = scene/gain
+                pixels.append(contentsOf: [Float(rgb.x),Float(rgb.y),Float(rgb.z),1])
             }
         }
         let image = CIImage(bitmapData: pixels.withUnsafeBytes { Data($0) }, bytesPerRow: 48*16,
                             size: CGSize(width: 48, height: 36), format: .RGBAf, colorSpace: PanoramaEngine.linearSpace)
         return PanoramaRaster(image: image, context: PanoramaEngine().context, width: 48, height: 36)
+    }
+
+    func testWeakTelephotoUsesOneMeasuredPositionWithoutChangingRedOrFalloff() throws {
+        let field = try lens("120aa")
+        let raster = try proxy(field:field,offset:CGPoint(x:-4,y:3),sideLight:false,texture:true)
+        let r = try XCTUnwrap(LCCSinglePhotoScorer.solve(raster:raster,sensor:sensor,field:field,
+            xRange:-25...25,yRange:-45...25,legacyOffset:.zero,cancellation:.init()))
+        XCTAssertLessThanOrEqual(hypot(r.offsetMM.x,r.offsetMM.y),5)
+        let offsets = try XCTUnwrap(r.weightedOffsets)
+        XCTAssertEqual(offsets,[.init(offsetMM:r.offsetMM,weight:1)])
+        let map = LCCFrameGainField(field:field,offsets:offsets)
+        for x in [-21.0,0,21] { for y in [-16.0,0,16] {
+            let p = CGPoint(x:x,y:y), q = CGPoint(x:x-r.offsetMM.x,y:y-r.offsetMM.y)
+            XCTAssertEqual(map.gain(at:p),field.gain(at:q))
+            XCTAssertEqual(map.cameraGain(at:p),field.field.cameraGain(at:q))
+        }}
+    }
+
+    func testWeakLensRejectsWrongSmoothCornerButAllowsClearLargeShift() throws {
+        let field = try lens("120aa"), far = CGPoint(x:-20,y:-20)
+        for origin in [CGPoint.zero,far] {
+            let raster = try proxy(field:field,offset:origin,sideLight:false)
+            let r = try XCTUnwrap(LCCSinglePhotoScorer.solve(raster:raster,sensor:sensor,field:field,
+                xRange:-25...25,yRange:-45...25,legacyOffset:far,cancellation:.init()))
+            XCTAssertEqual(r.offsetMM,origin)
+            XCTAssertEqual(r.usesLegacy,origin == far)
+        }
     }
 
     func testCorrectedWhitePlateKeepsFractionalLegacyOffsetAndFullStrength() throws {
