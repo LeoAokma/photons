@@ -423,6 +423,24 @@ struct MobileExportSheet: View {
     @State private var settings = MobileExportSettings()
     @State private var exportError: String?
     @State private var writeback: CapturePositionWriteback?
+    @StateObject private var authorization = PhotoExportAuthorization()
+    private var operation: PhotoExportOperation {
+        guard let plan = model.plan else { return .standard }
+        return plan.sources.count > 1 ? .panorama : .lcc
+    }
+    private func prepareExport() {
+        exportError = nil
+        guard let plan=model.plan,plan.sources.count > 1 else {startExport();return}
+        let positions=CapturePositionWriteback.positions(plan:plan,manifest:model.manifest ?? PanoramaManifest(plan:plan),standalone:false)
+        guard !positions.isEmpty else {startExport();return}
+        Task { @MainActor in
+            do {
+                let library=try await model.engine.capturePositions(model.selectedPhotos)
+                if let proposal=try CapturePositionWriteback(library:library,positions:positions) {writeback=proposal}
+                else {startExport()}
+            } catch {exportError=error.localizedDescription}
+        }
+    }
     private func startExport() {
         var request=settings
         request.cropUncovered=cropUncovered
@@ -498,22 +516,14 @@ struct MobileExportSheet: View {
                     ProgressView(value: model.progress) { Text(model.status) }
                     Button(L10n.tr("ipad.a1d26b85bf20")) { model.cancel() }
                 } else {
-                    Button(L10n.tr("ipad.bf930788929a")) {
-                        exportError = nil
-                        guard let plan=model.plan,plan.sources.count > 1 else {startExport();return}
-                        let positions=CapturePositionWriteback.positions(plan:plan,manifest:model.manifest ?? PanoramaManifest(plan:plan),standalone:false)
-                        guard !positions.isEmpty else {startExport();return}
-                        Task { @MainActor in
-                            do {
-                                let library=try await model.engine.capturePositions(model.selectedPhotos)
-                                if let proposal=try CapturePositionWriteback(library:library,positions:positions) {writeback=proposal}
-                                else {startExport()}
-                            } catch {exportError=error.localizedDescription}
-                        }
+                    Button(L10n.tr("ipad.bf930788929a") + (operation.requirement == .omni ? " · Omni" : "")) {
+                        authorization.request(operation, proceed: prepareExport)
                     }.accessibilityIdentifier("confirm-export").tourTarget("output.save").id("output.save")
                 }
             }
-        }.scrollToTourSteps().sheet(item:$writeback) { proposal in
+        }.scrollToTourSteps().disabled(authorization.busy)
+        .exportSubscriptions(authorization)
+        .sheet(item:$writeback) { proposal in
             CapturePositionWritebackView(proposal:proposal) { accepted in
                 writeback=nil
                 if accepted { startExport() }

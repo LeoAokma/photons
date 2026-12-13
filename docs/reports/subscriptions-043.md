@@ -7,7 +7,7 @@
 |SUB-01|双端统一 Apple 权益和商品目录|起点|
 |SUB-02|0.4.1 双端订阅界面与购买恢复|SUB-01|
 |SUB-03|Mac 照片导出按功能检查权益|SUB-02|
-|SUB-04|iPad 照片导出按功能检查权益|SUB-02|
+|SUB-04|iPad 照片导出按功能检查权益|SUB-02、03|
 |SUB-05|0.4.2 关闭前提醒未导出接片|SUB-03、04|
 |TF043-TEST|Xcode StoreKit 模拟交易回归|SUB-01 至 05|
 |TF043-BUILD|0.4.3（1）双端版本与发布前验证|TF043-TEST|
@@ -31,3 +31,9 @@
 依赖 SUB-02（fa39a91e）。此前确认即执行。PhotoExportAuthorization 由单个表单持有，在 ExportSheet、SocialMediaSliceWindow 检查普通或切片导出的 Basic 要求。PanoramaExport 为单张 LCC 和多张接片指定 Omni，在工作区和导出按钮标注。取消、关闭或重复点击不启动任务，获准后等订阅界面退出再做原有写回及后台导出。不限制标定文件管理、预览和已导出照片的常规编辑。
 
 本次初次构建与测试改写重叠，测试无法读取 private check。改为模块内只读并重建，swift build -c release --target PhotonsUITests -Xswiftc -enable-testing 通过。xcrun xctest 运行 PhotonsSubscriptionTests 4、ExportSheetLayoutTests 3、SocialMediaSliceWindowTests 4、PanoramaBackgroundExportTests 1 项均通过。ExportSheetSizingTests 默认英文环境下 7 处中文断言失败，以 PHOTONS_LANGUAGE=zh-Hans 重跑 16/16 通过。未验证真实账号付款。回退前先撤销调用共享授权的 SUB-04。
+
+## SUB-04 在 iPad 导出前检查订阅并允许返回接片预览
+
+依赖 SUB-02 和 SUB-03（2008c5d6）。MobileExportSheet 以前直接写回位置和文件。现在普通导出用 Basic，单帧 LCC 和多帧接片均用 Omni。MobilePanoramaWorkspace 与确认按钮标注 Omni，继续使用既有预览分辨率。取消保留导出表单与拼接结果。
+
+本次 xcodebuild test 在 iPad Pro 11 M5 模拟器通过新 UI 测试 testPreviewCanCancelOmniAndKeepTheStitchedSession，实际操作生成接片、打开订阅、取消、回到可导出状态。引擎 testTIFFCompressionOnPhotoExport、testLowBudgetPanoramaKeepsPlanAndCanRetryExport、testStandaloneLCCReviewsChosenFormatAndAppliesExactManualPreview 3/3 通过。未验证真机付费。回退应先处理 SUB-05 的保护提示及相关测试。

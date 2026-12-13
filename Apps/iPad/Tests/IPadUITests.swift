@@ -2,6 +2,37 @@ import XCTest
 
 final class IPadUITests: XCTestCase {
     @MainActor
+    func testPreviewCanCancelOmniAndKeepTheStitchedSession() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let first = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        first.press(forDuration: 0.7)
+        app.buttons["photo-Sample-02.tiff"].tap()
+        app.buttons["panorama-tool"].tap()
+        app.buttons["choose-panorama-shift"].tap()
+        let export = app.buttons["panorama-export"]
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 90))
+        export.tap()
+        let confirm = app.buttons["confirm-export"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirm.label.contains("Omni"))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["subscription-restore"].waitForExistence(timeout: 15))
+        app.buttons["subscription-close"].tap()
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        app.buttons["close-panorama-export"].tap()
+        XCTAssertTrue(export.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(export.isEnabled)
+        XCTAssertFalse(app.buttons["lcc.store.skip"].exists)
+    }
+
+
+    @MainActor
     func testLensCreationGuideReopensAfterSkipAndShowsAllFrames() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
