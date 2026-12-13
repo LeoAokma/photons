@@ -74,7 +74,7 @@ public final class ImportService: @unchecked Sendable {
                     options: ImportOptions,
                     onFile: ((Int, Int) -> Void)? = nil,
                     progress: ((String) -> Void)? = nil) throws -> ImportSummary {
-        let access = sources.map { FileAccessStore.shared.access(to: $0) }
+        let access = FileAccessStore.shared.access(to: sources)
         defer { withExtendedLifetime(access) {} }
         let sources = access.map(\.url)
         let started = CFAbsoluteTimeGetCurrent()

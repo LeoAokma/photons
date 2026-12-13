@@ -86,14 +86,25 @@ public final class FileAccessStore: @unchecked Sendable {
     }
 
     public func rememberSelection(_ url: URL) throws {
-        let data = try Self.bookmark(for: url)
-        rememberBookmark(data, for: url)
+        try rememberSelections([url])
+    }
+
+    /// Build grants outside the lock. Persist the whole selection in one read-modify-write.
+    public func rememberSelections(_ urls: [URL]) throws {
+        guard !urls.isEmpty else { return }
+        var additions: [String: Data] = [:]
+        for url in urls { additions[url.standardizedFileURL.path] = try Self.bookmark(for: url) }
+        mergeBookmarks(additions)
     }
 
     public func rememberBookmark(_ data: Data, for url: URL) {
+        mergeBookmarks([url.standardizedFileURL.path: data])
+    }
+
+    private func mergeBookmarks(_ additions: [String: Data]) {
         lock.lock(); defer { lock.unlock() }
         var records = defaults.dictionary(forKey: Self.key) as? [String: Data] ?? [:]
-        records[url.standardizedFileURL.path] = data
+        records.merge(additions) { _, new in new }
         defaults.set(records, forKey: Self.key)
     }
 
@@ -109,23 +120,34 @@ public final class FileAccessStore: @unchecked Sendable {
         return (FileAccess(url), stale)
     }
 
+    private func snapshot() -> [String: Data] {
+        lock.withLock { defaults.dictionary(forKey: Self.key) as? [String: Data] ?? [:] }
+    }
+
     public func access(to url: URL) -> FileAccess {
-        lock.lock()
-        let records = defaults.dictionary(forKey: Self.key) as? [String: Data] ?? [:]
-        lock.unlock()
+        access(to: url, records: snapshot())
+    }
+
+    public func access(to urls: [URL]) -> [FileAccess] {
+        let records = snapshot()
+        return urls.map { access(to: $0, records: records) }
+    }
+
+    private func access(to url: URL, records: [String: Data]) -> FileAccess {
+        guard !records.isEmpty else { return FileAccess(url) }
         let path = url.standardizedFileURL.path
-        // Prefer the narrowest selected directory; checking components avoids /Photos2 matching /Photos.
-        for key in records.keys.filter({ Self.contains($0, path) }).sorted(by: { $0.count > $1.count }) {
+        // Probe the exact file, then its ancestors. A broken grant still falls back to its parent.
+        var candidate = path
+        while !candidate.isEmpty {
+            let key = candidate
+            candidate = key == "/" ? "" : (key as NSString).deletingLastPathComponent
             guard let data = records[key], let resolved = try? Self.resolve(data) else { continue }
             let base = resolved.access.url
             let target = path == key ? base : base.appendingPathComponent(String(path.dropFirst(key == "/" ? 1 : key.count + 1)))
             if resolved.stale, let fresh = try? Self.bookmark(for: base) {
-                lock.lock()
-                var current = defaults.dictionary(forKey: Self.key) as? [String: Data] ?? [:]
-                current[key] = fresh
-                current[base.standardizedFileURL.path] = fresh
-                defaults.set(current, forKey: Self.key)
-                lock.unlock()
+                var updates = [key: fresh]
+                updates[base.standardizedFileURL.path] = fresh
+                mergeBookmarks(updates)
             }
             // Transfer the scope lifetime to a child-path access object without starting it twice.
             return resolved.access.appendingTarget(target)

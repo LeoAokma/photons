@@ -71,7 +71,7 @@ public final class ImportCoordinator {
             lastError = L10n.tr("a306ecabb07b")
             return
         }
-        do { for url in request.sources { try FileAccessStore.shared.rememberSelection(url) } }
+        do { try FileAccessStore.shared.rememberSelections(request.sources) }
         catch { lastError = L10n.tr("29b1acd9fb6e" , String(describing: (error.localizedDescription))); onError?(lastError!); return }
         isImporting = true
         runCount += 1

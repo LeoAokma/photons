@@ -31,6 +31,30 @@ final class FileAccessTests: XCTestCase {
         XCTAssertTrue(FileAccessStore.contains("/", "/Pictures/a.dng"))
     }
 
+    func testBatchPreservesExistingGrantsAndPrefersNarrowestValidBookmark() throws {
+        let suite = "Photons.FileAccessTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let files = ["A.jpg", "B.jpg", "C.jpg"].map { directory.appendingPathComponent($0) }
+        for file in files { try Data(file.lastPathComponent.utf8).write(to: file) }
+        let store = FileAccessStore(defaults: defaults)
+        try store.rememberSelection(directory)
+        try store.rememberSelections([files[0], files[1], files[0]])
+        let moved = directory.appendingPathComponent("重命名.jpg")
+        try FileManager.default.moveItem(at: files[0], to: moved)
+        store.rememberBookmark(Data(), for: files[1])
+        let reopened = FileAccessStore(defaults: defaults)
+        XCTAssertEqual(reopened.rememberedURLs().count, 3)
+        let grants = reopened.access(to: files)
+        XCTAssertEqual(grants.map { $0.url.lastPathComponent }, ["重命名.jpg", "B.jpg", "C.jpg"])
+        XCTAssertEqual(try grants.map { try Data(contentsOf: $0.url) }, files.map { Data($0.lastPathComponent.utf8) })
+    }
+
     func testBookmarkPersistsAcrossStoreInstances() throws {
         let name = "Photons.FileAccessTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

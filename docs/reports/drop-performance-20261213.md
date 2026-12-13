@@ -19,3 +19,9 @@
 Mac 入口提交为 `4c6857b3`。本项独立实现 iPad 的 `MobilePhotoDrop`、`MobileWorkspaceView` 和 `MobileWorkspaceModel`，补充中英文引导、开发预览说明与 `IPadEngineTests`。拖到工作区时显示边框，优先请求 RAW 文件表示。系统临时文件在提供方回调内按项目隔离暂存，再交给原复制流程，完成、失败或取消后移除暂存目录。不同提供方的同名文件可共存。忙时拒绝新批次，单个失败计入汇总。可独立回退。
 
 本次 `xcodebuild test` 使用 Photons iPad Preview、11 英寸 iPad Pro M5 模拟器、iOS 27.2、关闭签名和 Boston 样片，以下 iPad 测试均沿用此配置。用 `xcresulttool get test-results summary` 核对 `testDroppedPhotosKeepBytesAndFolderWhenProviderFilesDisappear`、`testSingleLibraryFoldersPersistWithoutChangingOriginalsOrEdits`、`testImportDuplicatesRenderAndPersistentHistory` 共 3 项通过。验证文件 URL、临时 TIFF 的内容、同名、文件夹、去重及历史保留。未在真机从“照片”或云端跨应用拖动，实际提供的文件格式由来源应用决定。暂存需额外磁盘空间，取消时等当前提供方返回。
+
+## PERF-IMPORT-GRANT · 批量授权
+
+DROP-IPAD 的提交为 `551c6ead`。原 Mac 协调器为每个源文件读取和写入整份 UserDefaults。现在 `ImportCoordinator` 用 `FileAccessStore` 批量生成并一次合并书签，生成失败时不会只保存前半批。`ImportService` 读取一次快照，按文件、父目录逐级查找，最窄授权失效仍可回退。无权限扩大或数据迁移，独立于拖放。
+
+沿用 DROP-MAC 的 Debug 命令，33 项全通过，包括 `FileAccessTests` 新增的同批重名路径、改名授权和失效书签回退。独立 `swiftc -O` 对比新旧 FileAccess.swift，200 个临时空文件，每轮新建隔离偏好域，保存并解析全部授权，预热 1 次后 5 次中位 179.06 → 112.25 ms。不是整批导入耗时。仍逐个生成书签，未实测沙盒与网络卷。
