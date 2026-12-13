@@ -29,6 +29,13 @@ final class IPadUITests: XCTestCase {
         XCTAssertTrue(export.wait(for: \.isHittable, toEqual: true, timeout: 10))
         XCTAssertTrue(export.isEnabled)
         XCTAssertFalse(app.buttons["lcc.store.skip"].exists)
+        app.buttons["close-panorama"].tap()
+        app.buttons["Keep Editing"].tap()
+        XCTAssertTrue(export.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(export.isEnabled)
+        app.buttons["close-panorama"].tap()
+        app.buttons["Discard Panorama"].tap()
+        XCTAssertTrue(app.scrollViews["photo-grid"].waitForExistence(timeout: 10))
     }
 
 
@@ -458,7 +465,9 @@ final class IPadUITests: XCTestCase {
         }
         XCTAssertTrue(titles.isSuperset(of: ["Panorama preview","Histogram","HDR / SDR panorama preview","Panorama controls","Camera and orientation","Drag relative positions","Select a frame and enter X / Y","Automatic or manually guided positions","Alignment options stay visible","Re-align to apply changes","Lens profile and LCC","Exposure and highlight brightness","Render and export"]))
         app.buttons["guide-close"].tap(); XCTAssertTrue(export.isEnabled)
-        app.buttons["close-panorama"].tap(); XCTAssertTrue(app.scrollViews["photo-grid"].exists)
+        app.buttons["close-panorama"].tap()
+        app.buttons["Discard Panorama"].tap()
+        XCTAssertTrue(app.scrollViews["photo-grid"].waitForExistence(timeout: 10))
     }
 
     @MainActor

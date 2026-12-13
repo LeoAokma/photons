@@ -1,4 +1,8 @@
 {
+  "subscription.discardTitle": "放弃这张接片？",
+  "subscription.discardMessage": "这张接片尚未导出。关闭后需要重新拼接，原片不会受影响。",
+  "subscription.keep": "继续编辑",
+  "subscription.discard": "放弃接片",
   "subscription.title": "订阅",
   "subscription.status": "当前方案 · {0}",
   "subscription.preview": "免费体验",

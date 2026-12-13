@@ -82,6 +82,12 @@ struct MobilePanoramaWorkspace: View {
     @State private var placing = false
     @State private var export = false
     @State private var exportSaved = false
+    @State private var confirmingDiscard = false
+    private var needsDiscardConfirmation: Bool { !exportSaved && (model.plan?.sources.count ?? 0) > 1 }
+    private func closeWorkspace() {
+        if model.busy { model.cancel() }
+        dismiss()
+    }
     @StateObject private var backReview = LCCBackReview()
     @State private var profileID: UUID?
     @State private var cropToLCC = false
@@ -143,7 +149,10 @@ struct MobilePanoramaWorkspace: View {
             .navigationTitle(mode == .shift ? L10n.tr("ipad.b71c15ebb55f") : L10n.tr("ipad.7899ba345db2")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.tr("3fd47edce45b")) { if model.busy { model.cancel() }; dismiss() }.accessibilityIdentifier("close-panorama")
+                    Button(L10n.tr("3fd47edce45b")) {
+                        if needsDiscardConfirmation { confirmingDiscard = true }
+                        else { closeWorkspace() }
+                    }.accessibilityIdentifier("close-panorama")
                 }
                 ToolbarItem(placement: .primaryAction) {
                     HStack(spacing: 8) {
@@ -182,6 +191,11 @@ struct MobilePanoramaWorkspace: View {
                 rememberLayout()
             }
         }
+        .interactiveDismissDisabled(needsDiscardConfirmation)
+        .alert(L10n.tr("subscription.discardTitle"), isPresented: $confirmingDiscard) {
+            Button(L10n.tr("subscription.keep"), role: .cancel) {}
+            Button(L10n.tr("subscription.discard"), role: .destructive) { closeWorkspace() }
+        } message: { Text(L10n.tr("subscription.discardMessage")) }
         .sheet(isPresented:$placing) {
             PanoramaPlacementEditor(urls:photos.map(\.url),bindings:bindings,hints:activeHints,
                 sensor:manualSensor ? sensor : nil,options:options,previous:previewStatus == .current ? model.plan : nil) { plan in

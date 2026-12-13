@@ -1,4 +1,8 @@
 {
+  "subscription.discardTitle": "Discard this panorama?",
+  "subscription.discardMessage": "This preview hasn’t been exported. Closing it will discard the stitch. Your original photos will stay unchanged.",
+  "subscription.keep": "Keep Editing",
+  "subscription.discard": "Discard Panorama",
   "subscription.title": "Subscriptions",
   "subscription.status": "Current plan · {0}",
   "subscription.preview": "Preview",

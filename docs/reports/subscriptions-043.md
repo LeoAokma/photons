@@ -37,3 +37,9 @@
 依赖 SUB-02 和 SUB-03（2008c5d6）。MobileExportSheet 以前直接写回位置和文件。现在普通导出用 Basic，单帧 LCC 和多帧接片均用 Omni。MobilePanoramaWorkspace 与确认按钮标注 Omni，继续使用既有预览分辨率。取消保留导出表单与拼接结果。
 
 本次 xcodebuild test 在 iPad Pro 11 M5 模拟器通过新 UI 测试 testPreviewCanCancelOmniAndKeepTheStitchedSession，实际操作生成接片、打开订阅、取消、回到可导出状态。引擎 testTIFFCompressionOnPhotoExport、testLowBudgetPanoramaKeepsPlanAndCanRetryExport、testStandaloneLCCReviewsChosenFormatAndAppliesExactManualPreview 3/3 通过。未验证真机付费。回退应先处理 SUB-05 的保护提示及相关测试。
+
+## SUB-05 关闭尚未导出的接片时先征求确认
+
+依赖 SUB-03（2008c5d6）、SUB-04（b1777c07）。此前关窗直接销毁临时接片。Mac PanoramaWindowController 和 iPad MobilePanoramaWorkspace 在存在多帧结果时说明关闭需重拼，可继续编辑或明确放弃。Mac 后台任务成功入队和 iPad 保存完成后的自动退出不再询问。无新增检查点或高分辨率预览。中英文文案、双端 0.4.2（1）版本及对应 UI 测试同步。
+
+本次 plutil 校验及 swift build -c release --product Photons -Xswiftc -enable-testing 成功。模拟器 xcodebuild test 的取消订阅后继续编辑和放弃接片 UI 流程、关闭后恢复视图及小图缩放测试 3/3 通过。Mac 仅编译，未手动点击。强制退出和进程终止不保留临时接片。回退需避免覆盖 TF043 的版本。

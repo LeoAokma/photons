@@ -24,6 +24,19 @@ public final class PanoramaWindowController: NSWindowController, NSWindowDelegat
         window.center()
     }
     public required init?(coder:NSCoder) { fatalError("no nib") }
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let plan = model.plan, plan.sources.count > 1 else { return true }
+        guard sender.attachedSheet == nil else { return false }
+        let alert = NSAlert()
+        alert.messageText = L10n.tr("subscription.discardTitle")
+        alert.informativeText = L10n.tr("subscription.discardMessage")
+        alert.addButton(withTitle: L10n.tr("subscription.keep"))
+        alert.addButton(withTitle: L10n.tr("subscription.discard")).hasDestructiveAction = true
+        alert.beginSheetModal(for: sender) { [weak sender] response in
+            if response == .alertSecondButtonReturn { sender?.close() }
+        }
+        return false
+    }
     public func windowWillClose(_ notification:Notification) { model.cancel(); onClose?() }
 }
 
