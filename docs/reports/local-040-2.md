@@ -25,3 +25,11 @@
 本次验证用 `plutil -lint` 检查两个工程设置均通过，回读确认版本及构建号，`python3 -m unittest discover -s scripts/tests -p test_testflight.py` 10 项通过。
 
 本步只改默认版本，未进行分发。回退时两端应一起恢复，不会改动 Apple 端已上传的 build 1。
+
+## LOCAL0402-MAC · 切换到含 Lightroom 迁移与合并菜单的 Mac 本地 Release
+
+依赖 LOCAL0402-SPACE 和 LOCAL0402-VERSION。旧本地 build 1 仍在运行。在干净的 c2e4c0e1 上生成 0.4.0（2），暂存包验证通过后安装到 `~/Applications/Photons Studio 0.4.0 (2) Local.app`。确认旧版无任务在运行后正常退出并启动新版。
+
+本次验证用 `swift build -c release --disable-automatic-resolution` 和 `scripts/bundle-app.sh release` 构建成功。`codesign --verify --deep --strict`、版本及源码标识、11 份镜头配置散列、4 个辅助程序和中英文各 60 个迁移键均通过。`ps` 确认仅新版本在运行，窗口显示 c2e4c0e，原照片库自动重开在全部照片。实际展开文件菜单，确认从其他软件迁移照片库 → Lightroom 及合并照片库可见。
+
+本步只进行启动和入口验证，未在当前库执行导入或合并，未重新运行全部单测。保留系统目录 TestFlight 版。回退可以关闭新版并切回保存的 build 1，Git 回退仅影响记录。
