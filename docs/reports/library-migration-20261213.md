@@ -7,9 +7,14 @@
 |LIB-EXPORT|导出不同编辑时保留各份和原片|起点|
 |LIB-SHARED|删除副本时保护仍被引用的原片|起点|
 |LIB-LR|只读转换 Lightroom 目录|起点|
-|LIB-MERGE|库间预检、合并、新建及安全写回|LIB-LR、LIB-SHARED、LIB-EXPORT|
+|LIB-ADJUST|选择是否转换原先调整|LIB-LR|
+|LIB-MERGE|库间预检、合并、新建及安全写回|LIB-LR、LIB-ADJUST、LIB-SHARED、LIB-EXPORT|
+|LIB-AVAILABLE|保留仍可访问的版本|LIB-MERGE|
+|LIB-READ|拒绝损坏的记录|LIB-LR、LIB-MERGE|
+|LIB-NEUTRAL|关闭调整后的中性记录去重|LIB-ADJUST、LIB-MERGE|
 |LIB-MIGRATE-UI|Mac 迁移菜单、进度与切库|LIB-LR、LIB-MERGE|
 |LIB-MERGE-UI|多库选择、预警及写入目标|LIB-MIGRATE-UI|
+|LIB-RECONNECT|后台核对恢复访问的原片|LIB-LR|
 |LIB-CHECK|样本验收和提交索引|上述各项|
 
 ## LIB-EXPORT · 同批导出共享原片的编辑版本时保护原件并分配独立文件名
@@ -99,3 +104,36 @@
 本次验证用 `swift test --filter 'LightroomMigrationTests/testRestoringOriginal|LibraryTransferUITests|MissingFilesTests|SourceAccessTests|LibraryRemovalUITests'`，26 项通过。覆盖快速检查不提前认定原件可用，后续完整哈希与重新连接。
 
 未验证实际外置盘重挂和超大规模恢复时间。回退不改变此前已核验的哈希。
+
+## 实际样本与操作边界
+
+- 2026-12-13 验证 `Lr-test-catalog.lrcat`。每次均转换到新建库，真实 Lightroom 目录只读，迁移前后主文件 SHA-256 一致。未将测试数据合并到用户现有库。
+- 留存 `local/lib-migration/Lr-test-catalog.photonslibrary`。这是启用“包含原先的调整”生成的独立库，未叠加用于制造冲突的测试编辑。数据库 1,507,328 字节，100 张 3FR、19 张 DNG。119 条路径逐一与 Lightroom 记录核对且全部可读，119 个不同哈希，19 个堆叠包含 77 张，1 张二星，21 个调整步骤。没有复制原片或导入预览。SQLite integrity_check 为 ok，foreign_key_check 无行。主网格按原有规则只显示堆叠封面。
+- 隔离测试在另一份临时副本中改动一张堆叠内照片的曝光，再合并到第三个新库。118 个相同版本被跳过，1 张原片有两种编辑，共 120 行。冲突相册能读取两个曝光值。两份临时库在验收后清除。
+- 另用合成 PNG 创建相反曝光的两个编辑版本，通过 Mac 冲突提示进入相册，导出使用测试渲染器，覆盖模式下写出两个不同的 JPEG，源 PNG 字节不变。没有针对实际原片开展逐像素对照。
+- 开发测试包位于 `local/lib-migration/Photons Studio Migration.app`，使用本地签名和现有开发版本设置。未替换已安装应用或更新此前的 TestFlight 构建。
+
+## 提交索引
+
+|追踪编号|本地提交|用途|
+|---|---|---|
+|LIB-EXPORT|`cf03fdc6`|同批导出共享原片的编辑版本时保护原件并分配独立文件名|
+|LIB-SHARED|`dcb973a9`|删除单个编辑版本时保留其余版本共用的原片|
+|LIB-LR|`72f471d4`|将关闭的 Lightroom Classic 目录转换为独立 Photons 临时库|
+|LIB-ADJUST|`2d7b4b19`|允许在目录转换时完全跳过 Lightroom 显影参数|
+|LIB-MERGE|`41bae8be`|在写入前检测照片库冲突并用独立版本保留编辑和历史|
+|LIB-AVAILABLE|`87de28fd`|合并时保留失联记录之外可读取的原片|
+|LIB-READ|`8e70172b`|遇到损坏的目录记录时中止转换并清理临时结果|
+|LIB-NEUTRAL|`e3b55f77`|只迁移目录时与直接导入的中性原片正确去重|
+|LIB-MIGRATE-UI|`31e0c6cf`|在文件菜单提供可选显影调整的 Lightroom 迁移流程|
+|LIB-MERGE-UI|`eae749a6`|在文件菜单提供多库选择、原库写回和另存流程|
+|LIB-RECONNECT|`37596562`|在后台核对重新连接的 Lightroom 原片|
+|LIB-CHECK|`git log -1 --grep='^LIB-CHECK '`|验收测试与本记录|
+
+## LIB-CHECK · 验证真实目录的独立转换、单处冲突与版本导出
+
+依赖 LIB-LR 到 LIB-RECONNECT 的功能及导出、共享原片保护。给样本验收增加可选的新建库输出及隔离合并，拒绝已有路径。另用独立的 PNG 临时库操作冲突提示、相册、批量导出和原件检查。只处理测试用新库，没有读写用户正在使用的 Photons 照片库。
+
+本次验证用 `PHOTONS_LANGUAGE=zh-Hans PHOTONS_LR_FIXTURE=… PHOTONS_LR_KEEP_NEW=… swift test --filter 'LightroomMigrationTests|LibraryMergeTests|LibraryTransferUITests|LibraryRemovalUITests|RecentLibraryUITests|ImportUITests|SourceAccessTests|MissingFilesTests|IndependentImportTests|AlbumCRUDTests|FilterDimensionTests|StackModel378Tests|ExportNamingTests|BatchExportTests'`。UI 38、导出 38、目录 74，合计 150 项通过，0 失败、0 跳过。`swift build -c release` 通过，独立本地应用通过 `codesign --verify --deep --strict`。60 条中英文文案的使用与占位符一致，`git diff --check` 通过。
+
+按用户要求仅用新库测试。两份临时库有一份额外调整，已核对去重、冲突及独立导出路径。未验证 Adobe 渲染一致性、正式沙盒、外置卷或全量测试套件。仅在本机验证，不涉及上传或推送。回退测试及报告不会删除本机测试结果。

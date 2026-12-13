@@ -165,6 +165,41 @@ final class LightroomMigrationTests: XCTestCase {
             XCTAssertTrue(photos.allSatisfy { $0.developJson == "{}" && $0.editTime == nil })
         }
         print("LIBTEST adjusted=\(result.adjusted) imported=\(photos.count) unavailable=\(offline) skipped=\(result.skipped) stacks=\(result.stacks) members=\(photos.filter { $0.stackId != nil }.count) rated=\(photos.filter { $0.rating > 0 }.count) settings=\(edits ?? 0)")
+        guard let destination = env["PHOTONS_LR_KEEP_NEW"] else { return }
+        // This opt-in acceptance path never accepts an existing library as a
+        // destination or as merge input. Only the fresh conversion is retained.
+        let sample = URL(fileURLWithPath: destination, isDirectory: true)
+        let fm = FileManager.default
+        guard sample.pathExtension == LibraryLayout.packageExtension,
+              !fm.fileExists(atPath: sample.path) else { throw CatalogError.packageExists(sample) }
+        let changed = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".photonslibrary")
+        let merged = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".photonslibrary")
+        let row = try XCTUnwrap(photos.first { !$0.missing && $0.stackRank != 0 } ?? photos.first)
+        let originalEdit = try catalog.develop(forAsset: row.id)
+        try catalog.dbQueue.close()
+        try fm.copyItem(at: out, to: changed)
+        defer { try? fm.removeItem(at: changed) }
+        let alternate = try Catalog.open(at: changed)
+        var edit = originalEdit
+        edit.light.exposure = edit.light.exposure == 1.25 ? -1.25 : 1.25
+        try alternate.appendDevelop(edit, label: "Exposure", forAsset: row.id)
+        try alternate.dbQueue.close()
+        let plan = try LibraryMerge.prepare(sources: [out, changed])
+        XCTAssertEqual(plan.conflictCount, 1)
+        XCTAssertEqual(plan.duplicateCount, photos.count - 1)
+        try plan.commit(to: merged)
+        defer { try? fm.removeItem(at: merged) }
+        let target = try Catalog.open(at: merged)
+        let versions = try XCTUnwrap(target.album(named: XCTUnwrap(plan.conflictAlbumName)))
+        let members = try target.assets(AssetFilter(albumIds: [versions.id]))
+        let exposures = try members.map { try target.develop(forAsset: $0.id).light.exposure }.sorted()
+        XCTAssertEqual(exposures, [edit.light.exposure, originalEdit.light.exposure].sorted())
+        XCTAssertEqual(try target.stats().total, photos.count + 1)
+        XCTAssertEqual(try target.integrityCheck(), "ok")
+        print("LIBTEST duplicates=\(plan.duplicateCount) conflicts=\(plan.conflictCount) versions=\(members.count) total=\(try target.stats().total)")
+        try target.dbQueue.close()
+        XCTAssertEqual(try FileHasher.sha256(of: file), before)
+        try LibraryMerge.publish(at: sample) { try fm.copyItem(at: out, to: $0) }
     }
 
     func testCatalogOnlyMatchesNativeUneditedImport() throws {

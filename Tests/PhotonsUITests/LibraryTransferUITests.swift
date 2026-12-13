@@ -1,6 +1,9 @@
 import AppKit
 import XCTest
 import PhotonsCatalog
+import PhotonsCore
+import PhotonsExport
+import PhotonsLocalization
 @testable import PhotonsUI
 
 final class LibraryTransferUITests: XCTestCase {
@@ -111,6 +114,45 @@ final class LibraryTransferUITests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
         XCTAssertTrue(flow.session.albums.isEmpty)
         XCTAssertNil(flow.window.attachedSheet)
+    }
+
+    @MainActor
+    func testConflictWarningAlbumAndExportPreserveBothEdits() async throws {
+        let (flow, folder, active, stage) = try fixture()
+        let file = folder.appendingPathComponent("photo.png")
+        let bytes = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        try bytes.write(to: file)
+        for (url, ev) in [(active, -1.0), (stage, 1.0)] {
+            let catalog = try Catalog.open(at: url)
+            _ = try ImportService(catalog: catalog).run(sources: [file], options: ImportOptions())
+            var edit = EditModel.neutral
+            edit.light.exposure = ev
+            try catalog.appendDevelop(edit, label: "Exposure", forAsset: XCTUnwrap(catalog.assets().first).id)
+        }
+        flow.session.reload()
+        var warned = false
+        flow.ask = { _, detail, buttons in
+            if buttons.count == 2 {
+                warned = detail.contains(L10n.tr("libraryTransfer.conflicts", "1"))
+            }
+            return 0
+        }
+        try await flow.merge([active, stage], to: active, replacing: true)
+        XCTAssertTrue(warned)
+        let album = try XCTUnwrap(flow.session.albums.first { $0.name == L10n.tr("libraryTransfer.versions") })
+        flow.session.selectAlbum(album.id)
+        let items = flow.session.exportItems(for: flow.session.assets)
+        XCTAssertEqual(items.compactMap { $0.edit?.light.exposure }.sorted(), [-1, 1])
+        let report = BatchExporter.run(items: items, preset: ExportPreset(format: .jpeg, conflict: .overwrite),
+                                       outputDirectory: folder) { item, _ in
+            let level: Float16 = (item.edit?.light.exposure ?? 0) > 0 ? 1 : 0.2
+            return DisplayImage(width: 20, height: 16, rgba: Array(repeating: level, count: 20*16*4),
+                                primaries: .displayP3, bitDepth: 8)
+        }
+        let urls = report.written.compactMap(\.fileURL)
+        XCTAssertEqual(Set(urls).count, 2)
+        XCTAssertEqual(Set(try urls.map { try Data(contentsOf: $0) }).count, 2)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
     }
 
     @MainActor
