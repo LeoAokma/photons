@@ -1,4 +1,8 @@
 {
+  "libraryTransfer.invalidMerge": "Choose at least two different, intact Photons libraries.",
+  "libraryTransfer.changed": "The destination library changed after inspection. Check the libraries again before merging.",
+  "libraryTransfer.versions": "Merged edits",
+  "libraryTransfer.unsafePath": "An original path is invalid or a managed original is missing. The merge stopped.",
   "libraryTransfer.invalid": "Select a closed Lightroom Classic catalog (.lrcat). Preview caches, auxiliary data and active catalogs cannot be converted.",
   "libraryTransfer.empty": "There are no supported photos to migrate. Check the file formats and original paths.",
   "lcc.back.title": "Use a profile from a different digital back?",

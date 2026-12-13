@@ -1,4 +1,8 @@
 {
+  "libraryTransfer.invalidMerge": "请选择至少两个不同的 Photons 照片库，并确认库文件完整。",
+  "libraryTransfer.changed": "目标照片库在检查后发生变化。请重新检查再合并。",
+  "libraryTransfer.versions": "合并的编辑版本",
+  "libraryTransfer.unsafePath": "库中有无效的原片路径或受管理的原片缺失，合并已停止。",
   "libraryTransfer.invalid": "请选择已关闭的 Lightroom Classic 目录文件（.lrcat）。不能选择预览、辅助数据或正在写入的目录。",
   "libraryTransfer.empty": "目录中没有可迁移的照片。请检查文件格式和原片路径。",
   "lcc.back.title": "使用其他后背的 LCC 配置？",

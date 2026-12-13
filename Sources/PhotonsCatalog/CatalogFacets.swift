@@ -249,7 +249,11 @@ extension Catalog {
         // goes through: only a stack's 置顶 is a row the interface knows about. Putting it here
         // rather than in `assets()` is what keeps a facet popup from offering a value that only a
         // hidden member carries — the bar and the grid would then disagree about which values exist.
-        clauses.append("(a.stack_id IS NULL OR a.stack_rank = 0)")
+        // The conflict album is an explicit list of versions for comparison/export.
+        // Show all its members without changing the original stacks elsewhere.
+        if filter.albumIds.count != 1 || filter.albumIds.first?.hasPrefix(LibraryMerge.albumPrefix) != true {
+            clauses.append("(a.stack_id IS NULL OR a.stack_rank = 0)")
+        }
 
         if let r = filter.ratingAtLeast, isKept(.rating) { clauses.append("a.rating >= ?"); args.append(r) }
         if let c = filter.cameraKey, isKept(.camera) {
