@@ -35,3 +35,24 @@ Mac 的 `scripts/App-Info.plist` 和 iPad app 的 Debug、Release target 从 0.3
 `python3 local/testflight-040-1/verify.py macos local/testflight-040-1` 验证通过。分发标识符为 `com.leoaokma.photons`，版本为 0.4.0（1）。Apple Distribution 签名、描述文件、主程序 dSYM 和 11 份白板标定的 SHA-256 均符合预期，未发现测试原片。
 
 纽约时间 2026-12-13 01:54:25，`xcodebuild -exportArchive` 返回 `Upload succeeded` 与 `EXPORT SUCCEEDED`。沿用 `local/testflight-035-26/macos-upload.plist`，关闭自动改号。回执见 `local/testflight-040-1/macos-upload.log`。Apple 已接收，后续处理另行核对。没有从 TestFlight 安装或调整测试组。回退本记录不会撤回上传。
+
+## TF0401-VERIFY · App Store Connect 核验
+
+2026-12-13 纽约时间 01:58，在内置浏览器中核对了 Photons Studio 的 macOS 和 iOS 两个版本列表及各自的构建详情。两个平台的 Build Uploads 均由 Processing 变为 Complete，创建时间均为 01:54。下表链接均已打开并确认标题为 0.4.0 (1)。
+
+|平台与构建|上传处理|TestFlight 状态|已关联测试组|
+|---|---|---|---|
+|[Mac 0.4.0（1）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/040ceceb-1bbf-447c-ba33-a7f98dab38a0)|Complete|Ready to Submit|0|
+|[iPad 0.4.0（1）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/e67ad475-c768-4e1b-b838-4c11343e35a8)|Complete|Ready to Submit|0|
+
+两端签名包通过 Xcode 并行上传，内置浏览器用于核验。交叉检查两份归档，确认 11 个标定文件的摘要一致。未更改测试说明、添加测试组、通知测试者或提交 Beta App Review。尚未从 TestFlight 安装，无 iPad 真机运行结果。Git 回退只影响本地记录和版本设置。
+
+|编号|本地提交|用途|
+|---|---|---|
+|TF0401-VERSION|`57b571b8`|同步版本|
+|TF0401-LOCAL|`ac6deedd`|编译及启动记录|
+|TF0401-IPAD|`e02a8f57`|iPad 上传回执|
+|TF0401-MAC|`b4284cba`|Mac 上传回执|
+|TF0401-VERIFY|`git log -1 --grep='^TF0401-VERIFY '`|双平台处理结果和链接|
+
+对 `95e87df5..HEAD` 执行 `git diff --check` 通过。版本设置提交后，跟踪的文件仅有本报告发生变化。没有推送分支。
