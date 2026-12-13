@@ -99,6 +99,35 @@ final class LightroomMigrationTests: XCTestCase {
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: catalog.layout.previewsURL.path).isEmpty)
     }
 
+    func testAdjustmentToggleAndDistinctEdits() throws {
+        let (source, output, _) = try fixture()
+        for enabled in [false, true] {
+            let target = output.appendingPathExtension(enabled ? "with" : "without")
+            let result = try LightroomMigration.convert(source, to: target, includeAdjustments: enabled)
+            XCTAssertEqual(result.adjusted, enabled ? 2 : 0)
+            let catalog = try Catalog.open(at: target)
+            let master = try XCTUnwrap(catalog.assets().first { $0.rating == 5 })
+            let copy = try XCTUnwrap(catalog.assets().first { $0.rating == 3 })
+            XCTAssertEqual(try catalog.develop(forAsset: master.id).light.exposure, enabled ? 1 : 0)
+            XCTAssertEqual(try catalog.develop(forAsset: copy.id).light.exposure, enabled ? -1 : 0)
+            XCTAssertEqual(master.historyEnd, enabled ? 2 : 1)
+            XCTAssertEqual(try catalog.dbQueue.read { try Int.fetchOne($0, sql: "SELECT count(settings) FROM lightroom_edits") }, enabled ? 2 : 0)
+        }
+    }
+
+    func testOnlyGlobalScalarsAndExplicitWhiteBalance() {
+        let edit = LightroomAdjustments.convert(#"s = { Exposure2012 = 0.6, Mask = { Exposure2012 = -3 }, Comment = "}, Temperature=4000", Temperature = 5000, WhiteBalance = "As Shot", CropAngle = -0.3, Highlights2012 = -44, Vibrance = 25 }"#)
+        XCTAssertEqual(edit.light.exposure, 0.6)
+        XCTAssertEqual(edit.light.highlights, -44)
+        XCTAssertNil(edit.light.temperature)
+        XCTAssertEqual(edit.color.vibrance, 25)
+        XCTAssertEqual(edit.geometry.rotationDegrees, 0.3)
+        let manual = LightroomAdjustments.convert(#"s = { WhiteBalance = "Custom", Temperature = 4300, Tint = -15, CropLeft = 0.1, CropRight = 1, CropTop = 0, CropBottom = 1 }"#)
+        XCTAssertEqual(manual.light.temperature, 4300)
+        XCTAssertEqual(manual.light.tint, -15)
+        XCTAssertEqual(manual.geometry.cropRect.left, 0.1, accuracy: 1e-10)
+    }
+
     func testRestoringOriginalReplacesPendingIdentity() throws {
         let (source, output, photo) = try fixture()
         _ = try LightroomMigration.convert(source, to: output)
@@ -117,7 +146,7 @@ final class LightroomMigrationTests: XCTestCase {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".photonslibrary")
         defer { if FileManager.default.fileExists(atPath: out.path) { try? FileManager.default.removeItem(at: out) } }
         let before = try FileHasher.sha256(of: file)
-        let result = try LightroomMigration.convert(file, to: out) { done, _ in
+        let result = try LightroomMigration.convert(file, to: out, includeAdjustments: env["PHOTONS_LR_SKIP_EDITS"] == nil) { done, _ in
             if done % 25 == 0 { print("LIBTEST processed=\(done)") }
         }
         XCTAssertEqual(try FileHasher.sha256(of: file), before)
@@ -125,11 +154,15 @@ final class LightroomMigrationTests: XCTestCase {
         XCTAssertEqual(try catalog.integrityCheck(), "ok")
         let photos = try catalog.dbQueue.read { try Asset.fetchAll($0) }
         XCTAssertEqual(photos.count, result.imported)
-        let edits = try catalog.dbQueue.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM lightroom_edits") }
+        let edits = try catalog.dbQueue.read { try Int.fetchOne($0, sql: "SELECT count(settings) FROM lightroom_edits") }
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: catalog.layout.previewsURL.path).isEmpty)
         let offline = try photos.filter { !FileManager.default.isReadableFile(atPath: try catalog.fileURL(for: $0).path) }.count
         XCTAssertEqual(offline, result.unavailable)
-        print("LIBTEST imported=\(photos.count) unavailable=\(offline) skipped=\(result.skipped) stacks=\(result.stacks) members=\(photos.filter { $0.stackId != nil }.count) rated=\(photos.filter { $0.rating > 0 }.count) settings=\(edits ?? 0)")
+        if env["PHOTONS_LR_SKIP_EDITS"] != nil {
+            XCTAssertEqual(edits, 0)
+            XCTAssertTrue(photos.allSatisfy { $0.developJson == "{}" && $0.editTime == nil })
+        }
+        print("LIBTEST adjusted=\(result.adjusted) imported=\(photos.count) unavailable=\(offline) skipped=\(result.skipped) stacks=\(result.stacks) members=\(photos.filter { $0.stackId != nil }.count) rated=\(photos.filter { $0.rating > 0 }.count) settings=\(edits ?? 0)")
     }
 
     func testCancellationCleansPartialOutputAndRejectsPreviewPackage() throws {

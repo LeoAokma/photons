@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import PhotonsCore
 import PhotonsFileAccess
 import PhotonsLocalization
 
@@ -11,6 +12,7 @@ public enum LightroomMigration {
         public fileprivate(set) var unavailable = 0
         public fileprivate(set) var skipped = 0
         public fileprivate(set) var stacks = 0
+        public fileprivate(set) var adjusted = 0
     }
 
     static let pendingHash = "lr-pending-"
@@ -33,7 +35,7 @@ public enum LightroomMigration {
         url.pathExtension.lowercased() == "lrcat" && !auxiliary(url) && !auxiliary(url.resolvingSymlinksInPath())
     }
 
-    public static func convert(_ source: URL, to destination: URL,
+    public static func convert(_ source: URL, to destination: URL, includeAdjustments: Bool = true,
                                progress: (Int, Int) throws -> Void = { _, _ in }) throws -> Summary {
         let fm = FileManager.default
         let grant = FileAccessStore.shared.access(to: source)
@@ -71,7 +73,7 @@ public enum LightroomMigration {
         let output = try Catalog.create(at: destination)
         let summary = try input.read { lr in
             try output.dbQueue.write { db in
-                try read(lr, into: db, progress: progress)
+                try read(lr, into: db, includeAdjustments: includeAdjustments, progress: progress)
             }
         }
         try output.dbQueue.close()
@@ -100,7 +102,7 @@ public enum LightroomMigration {
         }
     }
 
-    private static func read(_ lr: Database, into db: Database, progress: (Int, Int) throws -> Void) throws -> Summary {
+    private static func read(_ lr: Database, into db: Database, includeAdjustments: Bool, progress: (Int, Int) throws -> Void) throws -> Summary {
         let tables = Set(try String.fetchAll(lr, sql: "SELECT name FROM sqlite_master WHERE type='table'"))
         guard tables.isSuperset(of: ["Adobe_images", "AgLibraryFile", "AgLibraryFolder", "AgLibraryRootFolder"]) else {
             throw invalid
@@ -111,7 +113,7 @@ public enum LightroomMigration {
         }.joined(separator: ", ")
         let filenames = Set(try lr.columns(in: "AgLibraryFile").map(\.name))
         let name = filenames.contains("idx_filename") ? "f.idx_filename" : "f.baseName || '.' || f.extension"
-        let hasEdits = tables.contains("Adobe_imageDevelopSettings")
+        let hasEdits = includeAdjustments && tables.contains("Adobe_imageDevelopSettings")
         let total = try Int.fetchOne(lr, sql: "SELECT count(*) FROM Adobe_images") ?? 0
         try progress(0, total)
         let rows = try Row.fetchCursor(lr, sql: """
@@ -170,6 +172,9 @@ public enum LightroomMigration {
             let label = (row["colorLabels"] as String? ?? "").lowercased()
             let colors = ["红":"red","黄":"yellow","绿":"green","蓝":"blue","紫":"purple","橙":"orange"]
             let color = colors[label.replacingOccurrences(of: "色", with: "")] ?? label
+            let settings: String? = row["settings"], copy: String? = row["copyName"]
+            let edit = settings.map(LightroomAdjustments.convert) ?? .neutral
+            let adjusted = edit != .neutral
             let asset = Asset(sourceRootId: root.id, relPath: relative, filename: filename,
                 ext: file.pathExtension.lowercased(), kind: kind, size: original.size, mtime: original.mtime,
                 contentHash: original.hash, width: meta?.width ?? row["fileWidth"], height: meta?.height ?? row["fileHeight"],
@@ -177,14 +182,19 @@ public enum LightroomMigration {
                 captureTimeSource: meta?.captureTimeSource ?? "lightroom", rating: Int(max(0, min(rating, 5))),
                 flag: pick > 0 ? "pick" : (pick < 0 ? "reject" : nil), colorLabel: color.isEmpty ? nil : color,
                 cameraMake: meta?.cameraMake, cameraModel: meta?.cameraModel, cameraKey: meta?.cameraKey, lens: meta?.lens,
-                historyEnd: 1, importedAt: time, missing: original.unavailable)
+                developJson: adjusted ? try Catalog.encode(edit) : "{}", developVersion: adjusted ? 2 : 1,
+                editTime: adjusted ? time : nil, historyEnd: adjusted ? 2 : 1, importedAt: time, missing: original.unavailable)
             try asset.insert(db)
             try AssetMetadata(assetId: asset.id, exifJson: meta?.exifJSON ?? "{}", xmpBlob: meta?.xmpBlob,
                               iso: meta?.iso, focalLength: meta?.focalLength, aperture: meta?.aperture,
                               shutter: meta?.shutter, orientation: meta?.orientation,
                               isPhotonsPanorama: meta?.isPhotonsPanorama ?? false).insert(db)
             try AssetHistory(assetId: asset.id, seq: 1, developJson: "{}", label: "import", createdAt: time).insert(db)
-            let settings: String? = row["settings"], copy: String? = row["copyName"]
+            if adjusted {
+                summary.adjusted += 1
+                try AssetHistory(assetId: asset.id, seq: 2, developJson: asset.developJson,
+                                 label: "Lightroom", createdAt: time).insert(db)
+            }
             if settings != nil || copy != nil {
                 try db.execute(sql: "INSERT INTO lightroom_edits VALUES (?,?,?)", arguments: [asset.id, settings, copy])
             }
