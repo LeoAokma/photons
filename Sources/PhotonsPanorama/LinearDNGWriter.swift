@@ -2,6 +2,7 @@ import PhotonsLocalization
 import Foundation
 import PhotonsCore
 import CoreImage
+import os
 import ImageIO
 import PhotonsExtensions
 
@@ -11,10 +12,13 @@ public enum LinearDNGWriter {
     public static func write(image: CIImage, context: CIContext, to url: URL,
                              manifest: Data? = nil, primaries: OutputPrimaries = .rec2020,
                              cancellation: PanoramaCancellation = .init(),
+                             processingPolicy: DNGProcessingPolicy = .automatic,
+                             externalPower: (@Sendable () -> Bool)? = nil,
                              didWriteTiles: (Int, Int) -> Void = { _, _ in },
                              progress: PanoramaEngine.Progress = { _ in }) throws {
         // Linear DNG has RGB samples and no alpha. Never encode premultiplied RGB: partial
         // coverage at resampled joins would become permanent dark lines in the RAW samples.
+        try cancellation.check()
         let image = PanoramaEngine.normalizedCoverage(image)
         let width = Int(image.extent.width), height = Int(image.extent.height), tile = 256
         guard width>0, height>0, width*height<600_000_000 else { throw PanoramaFailure(L10n.tr("12dd189a96f3")) }
@@ -136,31 +140,72 @@ public enum LinearDNGWriter {
         let file = try FileHandle(forWritingTo:url)
         defer { try? file.close() }
         try file.write(contentsOf:header())
-        var pixels = [UInt16](repeating:0,count:tile*tile*4)
-        for ty in 0..<ny { for tx in 0..<nx {
-            try cancellation.check()
-            if tx == 0 { progress(L10n.tr("726b933bf36a" , String(describing: (ty+1)), String(describing: (ny)))) }
-            // Both TIFF and CIContext's bitmap rows are top-first. Bounds, however, use Core
-            // Image's lower-left origin. Walk bounds from top to bottom without reversing rows.
-            let rect = CGRect(x:tx*tile,y:height-(ty+1)*tile,width:tile,height:tile)
-            context.render(scaled,toBitmap:&pixels,rowBytes:tile*8,bounds:rect,format:.RGBA16,colorSpace:space)
-            var rgb = [UInt16](repeating:0,count:tile*tile*3)
-            for y in 0..<tile { for x in 0..<tile {
-                let src = (y*tile+x)*4, dst = (y*tile+x)*3
-                rgb[dst] = pixels[src]; rgb[dst+1] = pixels[src+1]; rgb[dst+2] = pixels[src+2]
-            }}
-            let tables = RawLosslessJPEG.buildTables([rgb],width:tile*3,height:tile,components:3)
-            let blob = rgb.withUnsafeBufferPointer { RawLosslessJPEG.encode($0,width:tile*3,height:tile,components:3,tables:tables) }
-            let position = try file.offset()
-            guard position+UInt64(blob.count)<UInt64(UInt32.max) else { throw PanoramaFailure(L10n.tr("45b5f91bb4eb")) }
-            offsets[ty*nx+tx] = UInt32(position); sizes[ty*nx+tx] = UInt32(blob.count)
-            try file.write(contentsOf:Data(blob))
-            let written = ty * nx + tx + 1
-            // Bound UI/IPC traffic on very large panoramas; always publish the last tile.
-            if written % max(1, nx * ny / 150) == 0 || written == nx * ny {
-                didWriteTiles(written, nx * ny)
+        var budget = DNGWorkerBudget(policy: processingPolicy, externalPower: externalPower)
+        for ty in 0..<ny {
+            progress(L10n.tr("726b933bf36a", String(ty+1), String(ny)))
+            var tx = 0
+            while tx < nx {
+                try cancellation.check()
+                let count = min(nx - tx, budget.current())
+                // One CI render per horizontal batch. Bitmap rows and TIFF rows are top-first,
+                // while CI bounds have a lower-left origin. Preserve the padded edge tiles.
+                let stride = tile * count
+                // Allow a full final row stride even for the offset edge render.
+                var pixels = [UInt16](repeating: 0, count: stride * (tile + 1) * 4)
+                pixels.withUnsafeMutableBytes { buffer in
+                    func render(start: Int, length: Int) {
+                        let rect = CGRect(x:tx*tile+start, y:height-(ty+1)*tile, width:length, height:tile)
+                        context.render(scaled, toBitmap:buffer.baseAddress!.advanced(by:start*8),
+                                       rowBytes:stride*8, bounds:rect, format:.RGBA16, colorSpace:space)
+                    }
+                    // CI can round interior RGB values differently if the requested rectangle
+                    // extends past the image. Keep right-edge padding out of interior renders.
+                    if count > 1 && tx * tile + stride > width {
+                        render(start:0, length:stride-tile)
+                        render(start:stride-tile, length:tile)
+                    } else {
+                        render(start:0, length:stride)
+                    }
+                }
+                try cancellation.check()
+                let blobs = encodeTiles(pixels, tile:tile, count:count)
+                // Only the caller touches offsets, writes files, checks external cancellation
+                // or delivers callbacks. All workers have finished before this batch is flushed.
+                for blob in blobs {
+                    try cancellation.check()
+                    let position = try file.offset()
+                    guard position+UInt64(blob.count)<UInt64(UInt32.max) else { throw PanoramaFailure(L10n.tr("45b5f91bb4eb")) }
+                    offsets[ty*nx+tx] = UInt32(position); sizes[ty*nx+tx] = UInt32(blob.count)
+                    try file.write(contentsOf:blob)
+                    tx += 1
+                    let written = ty * nx + tx
+                    if written % max(1, nx * ny / 150) == 0 || written == nx * ny {
+                        didWriteTiles(written, nx * ny)
+                    }
+                }
             }
-        }}
+        }
+        try cancellation.check()
         try file.seek(toOffset:0); try file.write(contentsOf:header()); try file.synchronize()
+    }
+
+    private static func encodeTiles(_ pixels: [UInt16], tile: Int, count: Int) -> [Data] {
+        let results = OSAllocatedUnfairLock(initialState: [Data](repeating: Data(), count: count))
+        DispatchQueue.concurrentPerform(iterations: count) { index in
+            var rgb = [UInt16](repeating: 0, count: tile * tile * 3)
+            for y in 0..<tile {
+                let row = (y * count + index) * tile
+                for x in 0..<tile {
+                    let src = (row + x) * 4, dst = (y * tile + x) * 3
+                    rgb[dst] = pixels[src]; rgb[dst+1] = pixels[src+1]; rgb[dst+2] = pixels[src+2]
+                }
+            }
+            let tables = RawLosslessJPEG.buildTables([rgb], width:tile*3, height:tile, components:3)
+            let data = rgb.withUnsafeBufferPointer {
+                Data(RawLosslessJPEG.encode($0, width:tile*3, height:tile, components:3, tables:tables))
+            }
+            results.withLock { $0[index] = data }
+        }
+        return results.withLock { $0 }
     }
 }

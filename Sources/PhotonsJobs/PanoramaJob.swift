@@ -58,7 +58,8 @@ public struct PanoramaJob: Codable {
             let resized=scene.transformed(by:CGAffineTransform(scaleX:scale,y:scale))
             let context=CIContext(options:[.workingColorSpace:PanoramaEngine.linearSpace,.cacheIntermediates:false])
             defer {context.clearCaches()}
-            try LinearDNGWriter.write(image:resized,context:context,to:temporary,manifest:item.panoramaMetadata,primaries:preset.colorSpace,didWriteTiles:work.wroteTiles)
+            try LinearDNGWriter.write(image:resized,context:context,to:temporary,manifest:item.panoramaMetadata,primaries:preset.colorSpace,
+                                      processingPolicy:processingPolicy ?? .automatic,didWriteTiles:work.wroteTiles)
         } else {
         var stagedPreset=preset
         stagedPreset.destination = .chosenFolder;stagedPreset.subfolder="";stagedPreset.nameTemplate="{name}";stagedPreset.conflict = .overwrite

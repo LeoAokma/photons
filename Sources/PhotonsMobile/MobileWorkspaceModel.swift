@@ -3,6 +3,7 @@ import PhotonsLocalization
 import SwiftUI
 import PhotonsLocalization
 import UIKit
+import os
 import PhotonsCore
 import PhotonsCatalog
 import PhotonsPanorama
@@ -527,8 +528,30 @@ final class MobileWorkspaceModel: ObservableObject {
         panoramaExporting = panoramaReturnToGrid != nil
         run(L10n.tr("ipad.eb9b51193618"), onFailure: onFailure) {
             defer { self.panoramaExporting = false }
+            // Publish power changes from UIKit without making a background encoder wait
+            // on the main actor. Restore the previous monitoring state on all exit paths.
+            let power = OSAllocatedUnfairLock(initialState: false)
+            let device = UIDevice.current
+            let monitoring = device.isBatteryMonitoringEnabled
+            var observer: NSObjectProtocol?
+            if settings.format == "dng" {
+                device.isBatteryMonitoringEnabled = true
+                let update: @MainActor () -> Void = {
+                    let state = device.batteryState
+                    power.withLock { $0 = state == .charging || state == .full }
+                }
+                update()
+                observer = NotificationCenter.default.addObserver(forName: UIDevice.batteryStateDidChangeNotification,
+                    object: device, queue: .main) { _ in MainActor.assumeIsolated { update() } }
+            }
+            defer {
+                if let observer {
+                    NotificationCenter.default.removeObserver(observer)
+                    device.isBatteryMonitoringEnabled = monitoring
+                }
+            }
             self.output = try await self.engine.export(photo: photo, edit: edit, plan: plan, manifest: manifest,
-                settings: settings, cancellation: self.cancellation, progress: self.report)
+                settings: settings, cancellation: self.cancellation, externalPower: { power.withLock { $0 } }, progress: self.report)
             try await self.reload(); self.warmThumbnails()
             onSaved()
         }

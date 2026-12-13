@@ -501,6 +501,7 @@ actor MobileEngine {
     }
     func export(photo: MobilePhoto?, edit: EditModel, plan: PanoramaPlan?, manifest: PanoramaManifest?,
                 settings: MobileExportSettings, cancellation: PanoramaCancellation,
+                externalPower: (@Sendable () -> Bool)? = nil,
                 progress: @Sendable @escaping (String, Double?) -> Void) throws -> URL {
         releaseWorkingMemory()
         try cancellation.check()
@@ -551,7 +552,7 @@ actor MobileEngine {
             let packet = try outputManifest.encoded()
             if settings.format == "dng" {
                 try LinearDNGWriter.write(image: scene, context: context, to: temporary, manifest: packet, primaries: preset.colorSpace,
-                                          cancellation: cancellation, didWriteTiles: work.wroteTiles)
+                                          cancellation: cancellation, externalPower: externalPower, didWriteTiles: work.wroteTiles)
             } else {
                 let rendered = try PanoramaPixelRenderer.render(scene: scene, preset: preset, progress: progress)
                 progress(L10n.tr("4206964a902f"), 0.80)
@@ -571,7 +572,7 @@ actor MobileEngine {
                 item.panoramaMetadata = packet
                 let adjusted = try PanoramaExportMetadata.data(for: item, source: nil, trimX: 1, trimY: 1, sourceSize: sourceSizes[photo.url])
                 try LinearDNGWriter.write(image: image, context: context, to: temporary, manifest: adjusted, primaries: preset.colorSpace, cancellation: cancellation,
-                                          progress: { progress($0, nil) })
+                                          externalPower: externalPower, progress: { progress($0, nil) })
             } else {
                 let rendered = settings.hdr ? linear.displaySDR(bitDepth: preset.effectiveBitDepth, toneMap: .global) : display
                 try writeRendered(rendered, to: temporary, preset: preset, packet: packet, photo: photo, edit: edit)

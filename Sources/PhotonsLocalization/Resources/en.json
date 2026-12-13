@@ -571,7 +571,7 @@
   "12395fe07d46": "Visible highlight range depends on the display, brightness, and headroom currently provided by the system.",
   "018be97547b4": "Background Processing",
   "0fb008493588": "Performance policy",
-  "bb7c48e8d7fc": "Automatic uses moderate concurrency and one task in Low Power Mode. Performance allows more parallel tasks. Energy Saver generates thumbnails one at a time. All policies reduce concurrency when the system is hot.",
+  "bb7c48e8d7fc": "Automatic balances work for this device. Performance allows more parallel tasks. Energy Saver generates one thumbnail at a time and limits parallel DNG compression. DNG exports use fewer workers on battery and one worker in Low Power Mode or under high thermal pressure.",
   "0a418653465e": "Current thumbnail concurrency limit",
   "70a474eff9ef": "Hardware Acceleration",
   "ec2dfc19ec2f": "Development and display",
