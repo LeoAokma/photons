@@ -67,3 +67,11 @@
 本次验证用 `PHOTONS_LR_FIXTURE=… swift test --filter 'LightroomMigrationTests|LibraryMergeTests'`，14 项通过。新增空堆叠 ID，验证转换抛错、无残留。独立临时库再次核对 119 张实际样本。
 
 未遍历所有第三方数据库格式或损坏情形。回退会重新引入相应解析风险。
+
+## LIB-NEUTRAL · 只迁移目录时与直接导入的中性原片正确去重
+
+依赖 LIB-ADJUST 和 LIB-MERGE。原生 import 基线游标是 0，转换基线原先用 1 使同一张未编辑的照片出现伪冲突。统一基线，已有实际编辑仍使用步骤 2。
+
+本次验证用 `swift test --filter 'LightroomMigrationTests/testCatalogOnly|LightroomMigrationTests/testAdjustmentToggle|LibraryMergeTests'`，8 项通过。实际用临时 PNG 分别跑 ImportService 和关闭调整的 LightroomMigration，检查重复 1、冲突 0。
+
+只处理未编辑基线。对确实不同的额外历史仍保守保留。回退后中性版本可能重复。

@@ -185,7 +185,7 @@ public enum LightroomMigration {
                 flag: pick > 0 ? "pick" : (pick < 0 ? "reject" : nil), colorLabel: color.isEmpty ? nil : color,
                 cameraMake: meta?.cameraMake, cameraModel: meta?.cameraModel, cameraKey: meta?.cameraKey, lens: meta?.lens,
                 developJson: adjusted ? try Catalog.encode(edit) : "{}", developVersion: adjusted ? 2 : 1,
-                editTime: adjusted ? time : nil, historyEnd: adjusted ? 2 : 1, importedAt: time, missing: original.unavailable)
+                editTime: adjusted ? time : nil, historyEnd: adjusted ? 2 : 0, importedAt: time, missing: original.unavailable)
             try asset.insert(db)
             try AssetMetadata(assetId: asset.id, exifJson: meta?.exifJSON ?? "{}", xmpBlob: meta?.xmpBlob,
                               iso: meta?.iso, focalLength: meta?.focalLength, aperture: meta?.aperture,

@@ -110,7 +110,7 @@ final class LightroomMigrationTests: XCTestCase {
             let copy = try XCTUnwrap(catalog.assets().first { $0.rating == 3 })
             XCTAssertEqual(try catalog.develop(forAsset: master.id).light.exposure, enabled ? 1 : 0)
             XCTAssertEqual(try catalog.develop(forAsset: copy.id).light.exposure, enabled ? -1 : 0)
-            XCTAssertEqual(master.historyEnd, enabled ? 2 : 1)
+            XCTAssertEqual(master.historyEnd, enabled ? 2 : 0)
             XCTAssertEqual(try catalog.dbQueue.read { try Int.fetchOne($0, sql: "SELECT count(settings) FROM lightroom_edits") }, enabled ? 2 : 0)
         }
     }
@@ -163,6 +163,22 @@ final class LightroomMigrationTests: XCTestCase {
             XCTAssertTrue(photos.allSatisfy { $0.developJson == "{}" && $0.editTime == nil })
         }
         print("LIBTEST adjusted=\(result.adjusted) imported=\(photos.count) unavailable=\(offline) skipped=\(result.skipped) stacks=\(result.stacks) members=\(photos.filter { $0.stackId != nil }.count) rated=\(photos.filter { $0.rating > 0 }.count) settings=\(edits ?? 0)")
+    }
+
+    func testCatalogOnlyMatchesNativeUneditedImport() throws {
+        let (source, output, photo) = try fixture()
+        let native = try Catalog.create(at: output.appendingPathExtension("native"))
+        _ = try ImportService(catalog: native).run(sources: [photo], options: ImportOptions())
+        let queue = try DatabaseQueue(path: source.path)
+        try queue.write { db in
+            try db.execute(sql: "DELETE FROM Adobe_images WHERE id_local != 10")
+            try db.execute(sql: "UPDATE Adobe_images SET rating=0,pick=0,colorLabels=''")
+        }
+        try queue.close()
+        _ = try LightroomMigration.convert(source, to: output, includeAdjustments: false)
+        let plan = try LibraryMerge.prepare(sources: [native.layout.packageURL, output])
+        XCTAssertEqual(plan.duplicateCount, 1)
+        XCTAssertEqual(plan.conflictCount, 0)
     }
 
     func testMalformedStackAbortsWithoutPartialLibrary() throws {
