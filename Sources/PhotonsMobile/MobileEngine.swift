@@ -541,24 +541,28 @@ actor MobileEngine {
         guard let output else { throw MobileError.message(L10n.tr("ipad.5ecbcaf30161")) }
         let temporary = dir.appendingPathComponent(".\(UUID().uuidString).\(output.pathExtension)")
         defer { try? FileManager.default.removeItem(at: temporary) }
-        progress(L10n.tr("ipad.e2fe353986e6"), plan == nil ? 0.1 : 0)
+        let dng = settings.format == "dng" ? DNGExportProgress(outputPixels:canvas.width * canvas.height * scale * scale,
+                                                                externalPower:externalPower, report:progress) : nil
+        if dng == nil { progress(L10n.tr("ipad.e2fe353986e6"), plan == nil ? 0.1 : 0) }
+        else { progress(L10n.tr("dng.prepare"), nil) }
         let preset = settings.preset
         if let plan {
             let work = PanoramaExportProgress(report: progress)
             let scene = try PanoramaEngine().renderComposite(plan, cancellation: cancellation, outputLongEdge: settings.longEdge > 0 ? settings.longEdge : nil,
-                                                             didDecode: work.decoded)
+                                                             dngProgress:dng, didDecode: { if dng == nil { work.decoded($0, $1) } })
             var outputManifest = manifest ?? PanoramaManifest(plan: plan)
             if settings.cropUncovered { outputManifest.initialCrop = plan.coverage?.editableCrop }
             let packet = try outputManifest.encoded()
             if settings.format == "dng" {
                 try LinearDNGWriter.write(image: scene, context: context, to: temporary, manifest: packet, primaries: preset.colorSpace,
-                                          cancellation: cancellation, externalPower: externalPower, didWriteTiles: work.wroteTiles)
+                                          cancellation: cancellation, externalPower: externalPower, exportProgress:dng)
             } else {
                 let rendered = try PanoramaPixelRenderer.render(scene: scene, preset: preset, progress: progress)
                 progress(L10n.tr("4206964a902f"), 0.80)
                 try writeRendered(rendered, to: temporary, preset: preset, packet: packet)
             }
         } else if let photo {
+            dng?.reading(0, total:1)
             let result = try render(photo.url, edit: edit, edge: settings.longEdge, hdr: settings.hdr,
                                     histogram: false, linear: settings.hdr || settings.format == "dng", primaries: preset.colorSpace)
             guard let display = result.display else { throw MobileError.message(L10n.tr("ipad.581ba110257c")) }
@@ -572,7 +576,7 @@ actor MobileEngine {
                 item.panoramaMetadata = packet
                 let adjusted = try PanoramaExportMetadata.data(for: item, source: nil, trimX: 1, trimY: 1, sourceSize: sourceSizes[photo.url])
                 try LinearDNGWriter.write(image: image, context: context, to: temporary, manifest: adjusted, primaries: preset.colorSpace, cancellation: cancellation,
-                                          externalPower: externalPower, progress: { progress($0, nil) })
+                                          externalPower: externalPower, exportProgress:dng)
             } else {
                 let rendered = settings.hdr ? linear.displaySDR(bitDepth: preset.effectiveBitDepth, toneMap: .global) : display
                 try writeRendered(rendered, to: temporary, preset: preset, packet: packet, photo: photo, edit: edit)

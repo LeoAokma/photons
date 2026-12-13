@@ -14,6 +14,7 @@ public enum LinearDNGWriter {
                              cancellation: PanoramaCancellation = .init(),
                              processingPolicy: DNGProcessingPolicy = .automatic,
                              externalPower: (@Sendable () -> Bool)? = nil,
+                             exportProgress: DNGExportProgress? = nil,
                              didWriteTiles: (Int, Int) -> Void = { _, _ in },
                              progress: PanoramaEngine.Progress = { _ in }) throws {
         // Linear DNG has RGB samples and no alpha. Never encode premultiplied RGB: partial
@@ -25,6 +26,7 @@ public enum LinearDNGWriter {
         var maximum = [Float](repeating:0,count:4)
         guard let space = LinearPixels.extendedLinearColorSpace(for: primaries),
               let encoded = image.matchedFromWorkingSpace(to: space) else { throw PanoramaFailure(L10n.tr("378062584513")) }
+        exportProgress?.scanning()
         let maxImage = encoded.applyingFilter("CIAreaMaximum",parameters:["inputExtent":CIVector(cgRect:image.extent)])
         context.render(maxImage,toBitmap:&maximum,rowBytes:16,bounds:CGRect(x:0,y:0,width:1,height:1),format:.RGBAf,colorSpace:nil)
         // Store highlight headroom, and restore its scene exposure through BaselineExposure.
@@ -78,6 +80,8 @@ public enum LinearDNGWriter {
             }
         }
         // IFD0 is an actual RGB thumbnail. The lossless linear image lives in a SubIFD.
+        try cancellation.check()
+        exportProgress?.preview()
         let previewScale=min(1,512/Double(max(width,height)))
         let pw=max(1,Int(Double(width)*previewScale)),ph=max(1,Int(Double(height)*previewScale))
         let preview=SDRProjection.image(image.transformed(by:CGAffineTransform(scaleX:previewScale,y:previewScale)))
@@ -140,6 +144,7 @@ public enum LinearDNGWriter {
         let file = try FileHandle(forWritingTo:url)
         defer { try? file.close() }
         try file.write(contentsOf:header())
+        exportProgress?.encoding()
         var budget = DNGWorkerBudget(policy: processingPolicy, externalPower: externalPower)
         for ty in 0..<ny {
             progress(L10n.tr("726b933bf36a", String(ty+1), String(ny)))
@@ -179,14 +184,17 @@ public enum LinearDNGWriter {
                     try file.write(contentsOf:blob)
                     tx += 1
                     let written = ty * nx + tx
-                    if written % max(1, nx * ny / 150) == 0 || written == nx * ny {
+                    if written == 1 || written % max(1, nx * ny / 150) == 0 || written == nx * ny {
+                        exportProgress?.wroteTiles(written, nx * ny)
                         didWriteTiles(written, nx * ny)
                     }
                 }
             }
         }
         try cancellation.check()
+        exportProgress?.syncing()
         try file.seek(toOffset:0); try file.write(contentsOf:header()); try file.synchronize()
+        exportProgress?.saved()
     }
 
     private static func encodeTiles(_ pixels: [UInt16], tile: Int, count: Int) -> [Data] {

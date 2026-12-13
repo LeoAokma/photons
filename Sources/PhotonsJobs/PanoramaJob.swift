@@ -27,6 +27,7 @@ public struct PanoramaJob: Codable {
     }
 
     public func run(progress:@escaping(String,Double?)->Void) throws -> URL? {
+        if linearDNG { progress(L10n.tr("dng.prepare"), nil) }
         var access:[URL]=[]
         defer {for url in access {url.stopAccessingSecurityScopedResource()}}
         for data in bookmarks {
@@ -36,8 +37,14 @@ public struct PanoramaJob: Codable {
         }
         let plan=try snapshot.plan(),engine=PanoramaEngine()
         let work = PanoramaExportProgress(report: progress)
-        progress(L10n.tr("21ce6456ecdb"), 0)
-        let scene = try engine.renderComposite(plan, didDecode: work.decoded)
+        let size = plan.outputSize
+        let outputScale = preset.renderScale(content:ImageSize(width:Int(size.width),height:Int(size.height)))
+        let dng = linearDNG ? DNGExportProgress(outputPixels:size.width * size.height * outputScale * outputScale,
+                                               policy:processingPolicy ?? .automatic, report:progress) : nil
+        if !linearDNG { progress(L10n.tr("21ce6456ecdb"), 0) }
+        let scene = try engine.renderComposite(plan, dngProgress:dng, didDecode: { index, total in
+            if !linearDNG { work.decoded(index, total) }
+        })
         var item=ExportItem(id:"panorama",name:PanoramaManifest.defaultName(snapshot.sourceURLs),cameraKey:plan.sources.first?.camera)
         item.panoramaMetadata=try manifest.encoded()
         let root = Self.outputRoot(for: snapshot.sourceURLs, destination: preset.destination, chosenDirectory: outputDirectory)
@@ -59,7 +66,7 @@ public struct PanoramaJob: Codable {
             let context=CIContext(options:[.workingColorSpace:PanoramaEngine.linearSpace,.cacheIntermediates:false])
             defer {context.clearCaches()}
             try LinearDNGWriter.write(image:resized,context:context,to:temporary,manifest:item.panoramaMetadata,primaries:preset.colorSpace,
-                                      processingPolicy:processingPolicy ?? .automatic,didWriteTiles:work.wroteTiles)
+                                      processingPolicy:processingPolicy ?? .automatic,exportProgress:dng)
         } else {
         var stagedPreset=preset
         stagedPreset.destination = .chosenFolder;stagedPreset.subfolder="";stagedPreset.nameTemplate="{name}";stagedPreset.conflict = .overwrite
@@ -105,10 +112,6 @@ public struct PanoramaExportProgress {
 
     public func decoded(_ count: Int, _ total: Int) {
         report(L10n.tr("dcc5db9b7e00", String(count), String(total)), 0.45 * Double(count) / Double(total))
-    }
-
-    public func wroteTiles(_ count: Int, _ total: Int) {
-        report(L10n.tr("726b933bf36a", String(count), String(total)), 0.45 + 0.49 * Double(count) / Double(total))
     }
 }
 

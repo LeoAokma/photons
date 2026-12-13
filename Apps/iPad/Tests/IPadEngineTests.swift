@@ -4,6 +4,7 @@ import ImageIO
 import CryptoKit
 import UIKit
 import Metal
+import os
 import PhotonsWorkspaceUI
 import PhotonsLocalization
 import PhotonsCore
@@ -972,6 +973,23 @@ final class IPadEngineTests: XCTestCase {
             let output = try XCTUnwrap(model.output)
             XCTAssertEqual(try PanoramaSource(url: output).size.width, 128, accuracy: 1)
         }
+    }
+
+    func testSingleDNGReportsMeasuredExportStages() async throws {
+        let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("samples"))
+        _ = try await engine.importPhotos([urls[0]], skipDuplicates:true, progress:{ _,_ in })
+        let photos = try await engine.photos()
+        var settings = MobileExportSettings()
+        settings.format = "dng"
+        let events = OSAllocatedUnfairLock(initialState: [Double]())
+        _ = try await engine.export(photo:photos.first, edit:.neutral, plan:nil, manifest:nil, settings:settings,
+                                    cancellation:.init(), progress:{ _, fraction in
+            if let fraction { events.withLock { $0.append(fraction) } }
+        })
+        let values = events.withLock { $0 }
+        XCTAssertEqual(values, values.sorted())
+        XCTAssertTrue(values.contains { $0 > 0 && $0 < 0.92 })
+        XCTAssertEqual(Array(values.suffix(4)), [0.93, 0.94, 0.95, 1])
     }
 
     func testPanoramaAlignmentScaledLosslessExportAndMetadata() async throws {

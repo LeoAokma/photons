@@ -71,7 +71,12 @@ final class BackgroundTasks:ObservableObject {
             defer {try? FileManager.default.removeItem(at:folder);try? FileManager.default.removeItem(at:staging)}
             do {
                 guard !token.isCancelled else {throw CancellationError()}
-                DispatchQueue.main.async {task.state = .running;task.message=L10n.tr("c3bae02b0ab3");self.changed()}
+                DispatchQueue.main.async {
+                    task.state = .running
+                    task.message = dng ? L10n.tr("dng.prepare") : L10n.tr("c3bae02b0ab3")
+                    if dng { task.fraction = nil }
+                    self.changed()
+                }
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                 let bookmarks=try leases.map {try $0.url.bookmarkData(options:[],includingResourceValuesForKeys:nil,relativeTo:nil)}
                 let job=PanoramaJob(snapshot:try PanoramaSnapshot(plan:plan),manifest:manifest,preset:preset,linearDNG:dng,outputDirectory:root,bookmarks:bookmarks,stagingDirectory:staging,processingPolicy:ProcessingPreferences.policy)
@@ -99,7 +104,7 @@ final class BackgroundTasks:ObservableObject {
                         last=event
                         DispatchQueue.main.async {
                             task.message = event.message
-                            if let fraction = event.fraction, !event.finished { task.fraction = fraction }
+                            if !event.finished, dng || event.fraction != nil { task.fraction = event.fraction }
                             self.changed()
                         }
                     }

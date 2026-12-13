@@ -164,11 +164,14 @@ enum LCCCameraPipeline {
         return corrected + weights * (ratios * brightness - corrected)
     }
     static func develop(_ raw:CameraMosaic,gain:LCCCameraGainMap,whiteBalance:(Float,Float)?,highlightNeutral:SIMD3<Double>?=nil,size:CGSize,scale:Double,
-                        cancellation:PanoramaCancellation = .init()) throws->CIImage {
+                        cancellation:PanoramaCancellation = .init(), didCorrectRows: ((Int,Int)->Void)? = nil) throws->CIImage {
         let highlightColors=gain.clippedColors ?? LCCClippedColorMap(raw:raw,gain:gain,fallback:highlightNeutral)
         var prepared=raw.samples,peak=1.0
         for y in stride(from:0,to:raw.height,by:2) {
-            if y%64==0 {try cancellation.check()}
+            if y%64==0 {
+                try cancellation.check()
+                if y%512==0 { didCorrectRows?(y,raw.height) }
+            }
             for x in stride(from:0,to:raw.width,by:2) {
                 let g=gain.gain((Double(x)+1)/Double(raw.width),(Double(y)+1)/Double(raw.height)),common=sqrt(g.y*g.w)
                 var original = SIMD4<Float>.zero, fraction = SIMD4<Float>.zero

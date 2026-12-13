@@ -129,7 +129,12 @@ final class PanoramaJobTests:XCTestCase {
             let fractions = events.compactMap(\.fraction)
             XCTAssertEqual(fractions, fractions.sorted())
             XCTAssertTrue(fractions.contains { $0 > 0 && $0 < 1 })
-            if dng { XCTAssertTrue(fractions.contains { $0 > 0.45 && $0 < 0.94 }) }
+            if dng {
+                XCTAssertNil(events.first?.fraction)
+                XCTAssertTrue(fractions.contains { $0 > 0.45 && $0 < 0.94 })
+                XCTAssertEqual(Array(fractions.suffix(3)), [0.93, 0.94, 1])
+                XCTAssertGreaterThanOrEqual(Set(events.map(\.message)).count, 9)
+            }
             let output=try XCTUnwrap(events.last?.result,String(decoding:stdout,as:UTF8.self))
             XCTAssertEqual(output.deletingLastPathComponent().lastPathComponent,preset.subfolder)
             XCTAssertEqual(output.deletingPathExtension().lastPathComponent,"B001_pano")

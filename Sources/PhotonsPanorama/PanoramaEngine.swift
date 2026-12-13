@@ -321,6 +321,7 @@ public final class PanoramaEngine {
     /// The UI adapts these linear pixels to PhotonsExport; this module has no Core/UI dependency.
     public func renderComposite(_ plan: PanoramaPlan, cancellation: PanoramaCancellation = .init(),
                                 outputLongEdge: Int? = nil,
+                                dngProgress: DNGExportProgress? = nil,
                                 didDecode: (Int, Int) -> Void = { _, _ in },
                                 progress: Progress = { _ in }) throws -> CIImage {
         guard plan.isRegistered else {throw PanoramaFailure(L10n.tr("57119ed82d7a"))}
@@ -337,16 +338,32 @@ public final class PanoramaEngine {
         var images: [CIImage] = []
         for (i,source) in plan.sources.enumerated() {
             try cancellation.check(); progress(L10n.tr("dcc5db9b7e00" , String(describing: (i+1)), String(describing: (plan.sources.count))))
+            let total = plan.sources.count
+            dngProgress?.reading(i, total: total)
+            let input: CIImage
+            let hasCameraGain: Bool
             if let lcc=plan.lccState,lcc.usesFixedDecode[i] {
                 if lcc.cameraGains.indices.contains(i),let saved=lcc.cameraGains[i] {
                     let map = try saved.restoringHighlights(for: source, neutral: lcc.highlightNeutral)
                     let raw=try LCCCameraPipeline.read(source)
-                    images.append(try materialize(LCCCameraPipeline.develop(raw,gain:map,whiteBalance:lcc.whiteBalance,highlightNeutral:lcc.highlightNeutral,size:source.size,scale:scale,cancellation:cancellation)))
+                    input = try LCCCameraPipeline.develop(raw,gain:map,whiteBalance:lcc.whiteBalance,
+                        highlightNeutral:lcc.highlightNeutral,size:source.size,scale:scale,cancellation:cancellation) { y, height in
+                            dngProgress?.developing(i, total:total, fraction:0.15 + 0.5 * Double(y)/Double(height), correcting:true)
+                        }
+                    hasCameraGain = true
                 } else {
                     let image=try LCCProfileBuilder.linearImage(source:source,scale:scale)
-                    images.append(materialize(applyGain(image,gain:lcc.gainImages[i],scale:scale)))
+                    input = applyGain(image,gain:lcc.gainImages[i],scale:scale)
+                    hasCameraGain = false
                 }
-            } else {images.append(try materialize(decoded(source,scale:scale,whiteBalance:plan.whiteBalance)))}
+            } else {
+                input = try decoded(source,scale:scale,whiteBalance:plan.whiteBalance)
+                hasCameraGain = false
+            }
+            try cancellation.check()
+            dngProgress?.developing(i, total:total, fraction:hasCameraGain ? 0.7 : 0.15)
+            images.append(materialize(input))
+            dngProgress?.developing(i, total:total, fraction:1)
             didDecode(i + 1, plan.sources.count)
         }
         try cancellation.check()
