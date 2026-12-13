@@ -37,3 +37,9 @@ DROP-IPAD 的提交为 `551c6ead`。原 Mac 协调器为每个源文件读取和
 查重提交为 `c017fde4`。本项在共享 `PhotonsExport/Export.swift` 独立改动。原循环按每个通道反算坐标并重新混合两个噪声种子。新循环复用行和像素的哈希，按完整行最多分为四段，同步写入不同的 Data 区间，省去中间数组。小于 200 万像素用一段。没有改变噪声常量、舍入、编码器、画质和高位深路径。回退只恢复原量化循环。
 
 本次 `swift test --filter 'ExportDitherTests|BatchExportTests|ExportSizeSampleTests|ExportFileSizeEstimateTests'` 实际执行三个测试类共 38 项，全通过。新增标量对照检查小图每个字节及大图奇数行分界。以下导出对比均在本机 arm64、Swift 6.4.2，以 `swiftc -O -whole-module-optimization` 编译新旧 PhotonsExport，预热一次取 5 次中位。合成 3000×2000 Display P3，RGB 通道取 `Float16(Float((i*73)%4096)/4095)`，i 为 RGBA 下标，alpha 为 1。抖动 8 位 CGImage 含读取 provider 数据 49.51 → 12.05 ms，内存 JPEG 编码（含量化，质量 0.9）85.54 → 47.06 ms，两项全量结果 SHA-256 分别相同。计时不含 RAW 解码、显影、文件写入和哈希，未测多批并行负载或真机功耗。
+
+## PERF-EXPORT-HDR · HDR 增益图线性化
+
+8 位编码提交为 `20b01afb`。本项独立修改 `PhotonsExport/GainMapHEIC.swift` 的 GainMapPixels。对 Float16 的每种位模式预计算原 sRGB 曲线，运行时直接读取 Float，免去每像素三次重复计算。首次创建表后常驻 256 KiB，保留负值、非有限值处理及所有量化步骤，可独立回退。
+
+同上 600 万像素样本，线性值取原数组 × 2，headroom 为 4，半尺寸增益图，计时仅含 GainMapPixels 初始化。ISO RGB 137.51 → 53.62 ms，ISO 单通道 105.62 → 34.18 ms，Apple 117.39 → 40.57 ms。每种新旧输出 SHA-256 一致。`swift test --filter 'GainMapInvalidPixelsTests|HDRGainMapTests|HDRFormatTests|HLGExactLookupTests'` 共 39 项，38 通过，1 失败。新增的 65,536 种输入逐位对照全部通过。Apple HEIC 重建测试 `testAppleGainMapCarriesHeadroomAndTMap` 为 39.19773279650591 dB，门槛 40 dB。用本轮优化前的 Release 二进制 `swift test -c release --skip-build --filter 'HDRGainMapTests/testAppleGainMapCarriesHeadroomAndTMap'` 复现完全相同的值，未修改画质或放宽断言。

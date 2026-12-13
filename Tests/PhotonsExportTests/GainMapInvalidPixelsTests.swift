@@ -3,6 +3,16 @@ import PhotonsCore
 @testable import PhotonsExport
 
 final class GainMapInvalidPixelsTests:XCTestCase {
+    func testLinearBaseMatchesOriginalCurveForEveryHalfFloat() {
+        let table = GainMapPixels.linearBase
+        XCTAssertEqual(table.count, 65_536)
+        for i in 0..<65_536 {
+            let s = Float(Float16(bitPattern: UInt16(i)))
+            let expected = GainMapHEIC.srgbToLinear(s.isFinite ? max(0, s) : 0)
+            XCTAssertEqual(table[i].bitPattern, expected.bitPattern, "Float16 pattern \(i)")
+        }
+    }
+
     func testNegativeAndNonfiniteChannelsDoNotCrashAnyGainMap() throws {
         let rgb:[Float16]=[-0.8,0.2,4,1, .nan,.infinity,-.infinity,1, 2,1,0,1, 0,0,0,0]
         let linear=LinearPixels(width:2,height:2,rgba:rgb,primaries:.displayP3)

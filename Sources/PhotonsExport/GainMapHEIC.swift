@@ -505,6 +505,13 @@ struct GainMapPixels {
 
     var rowBytes: Int { width * channels }
 
+    /// Every Float16 input has a unique 16-bit index. Evaluate the original curve once
+    /// per bit pattern, including the existing non-finite and negative channel policy.
+    static let linearBase: [Float] = (0...Int(UInt16.max)).map { bits in
+        let s = Float(Float16(bitPattern: UInt16(bits)))
+        return GainMapHEIC.srgbToLinear(s.isFinite ? max(0, s) : 0)
+    }
+
     func appleCGImage() -> CGImage? {
         guard channels == 1, let space = CGColorSpace(name: CGColorSpace.linearGray),
               let provider = CGDataProvider(data: data as CFData) else { return nil }
@@ -533,14 +540,15 @@ struct GainMapPixels {
         // Calculate only the output tile's gain. A 166 MP panorama previously needed a
         // second, full-resolution RGB Float buffer (~2 GB) before downsampling it.
         let stride = halfSize ? 2 : 1
+        let linearBase = Self.linearBase
         for y in 0..<th { for x in 0..<tw {
             var sum = SIMD3<Float>.zero
             for dy in 0..<stride { for dx in 0..<stride {
                 let o = (min(h-1,y*stride+dy)*w+min(w-1,x*stride+dx))*4
                 var base = SIMD3<Float>.zero, hdr = SIMD3<Float>.zero
                 for c in 0..<3 {
-                    let s = Float(sdr.rgba[o+c]), l = Float(linear.rgba[o+c])
-                    base[c] = GainMapHEIC.srgbToLinear(s.isFinite ? max(0,s) : 0)
+                    let l = Float(linear.rgba[o+c])
+                    base[c] = linearBase[Int(sdr.rgba[o+c].bitPattern)]
                     // Wide-gamut conversion can produce negative channels. They are valid
                     // working values, but cannot be passed to log2 in a positive gain map.
                     hdr[c] = l.isFinite ? max(0,l) : 0
