@@ -10,6 +10,7 @@ struct MobileSettingsWorkspace: View {
     let showTour: Bool
     @StateObject private var tour=GuidedTour()
     @State private var tab="general"
+    @State private var subscriptions = false
     let onShowGuide: () -> Void
     @AppStorage("photons.language") private var languagePreference = "system"
     @Environment(\.dismiss) private var dismiss
@@ -24,6 +25,9 @@ struct MobileSettingsWorkspace: View {
                 .tabItem { Label(L10n.tr("ipad.bf744e98a728"), systemImage: "camera.aperture") }.tag("lenses")
         }.preferredColorScheme(.dark).tint(.orange).accessibilityIdentifier("settings-workspace")
             .tourOverlay(tour)
+            .sheet(isPresented: $subscriptions) {
+                PhotonsSubscriptionView { _ in subscriptions = false }
+            }
             .onAppear {
                 if showTour { tour.start(["general","library","lenses"].map { TourStep("settings.ipad."+$0) }) }
             }
@@ -35,6 +39,10 @@ struct MobileSettingsWorkspace: View {
                 preferredLanguages: Locale.preferredLanguages)))
     }
     @ToolbarContentBuilder private var close: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(L10n.tr("subscription.title")) { subscriptions = true }
+                .accessibilityIdentifier("settings-subscriptions")
+        }
         ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("c0b3fbff51cc")) { dismiss() }.accessibilityIdentifier("close-settings") }
     }
 }

@@ -25,6 +25,9 @@ public enum MainMenu {
             action: #selector(SettingsWindowController.openSettings(_:)), keyEquivalent: ",")
         settings.keyEquivalentModifierMask = [.command]
         settings.target = SettingsWindowController.shared
+        appMenu.addItem(withTitle: L10n.tr("subscription.title") + "…",
+                        action: #selector(SubscriptionWindow.showSubscriptions(_:)),
+                        keyEquivalent: "").target = SubscriptionWindow.shared
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: L10n.tr("5efd5bdc4894" , String(describing: (appName))), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: L10n.tr("d32bd5a0edfe"), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")

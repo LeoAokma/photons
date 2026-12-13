@@ -19,3 +19,9 @@
 在 PhotonsWorkspaceUI 的 PhotonsSubscriptions 中定义体验、Basic、Omni 三种权限。仅接受 Apple 签名验证通过的在册商品。一个订阅组 Photons Studio，产品前缀 com.leoaokma.photons，后缀为 basic.monthly、basic.yearly（等级 2）和 omni.monthly、omni.yearly（等级 1）。在 Mac AppDelegate 和 iPad MobileWorkspaceView 启动监听，在前台刷新。导出时重读 StoreKit 当前权益，离线沿用 StoreKit 在本机提供的验证结果，不依赖价格列表。恢复购买仅由用户发起。Tests/StoreKit/Photons.storekit 的美元价格仅用于 Xcode 测试，不参与生产构建或定价。
 
 本次 swift build -c release --target PhotonsWorkspaceUI 及 swift build -c release --target PhotonsUITests -Xswiftc -enable-testing 成功。xcrun xctest -XCTest PhotonsUITests.PhotonsSubscriptionTests .build/release/PhotonsUITests.xctest 通过 2/2。独立命令行 SKTestSession 探针缺少 Xcode 测试宿主，无法启动，交易测试移至 TF043-TEST。未验证真实账号跨设备同步和离线续订。回退前应先撤销依赖此模块的改动。
+
+## SUB-02 在 Mac 应用菜单和 iPad 设置中提供订阅与恢复购买
+
+依赖 SUB-01（d3a7861c）。原先没有用户购买入口。PhotonsSubscriptionView 使用 Apple 原生订阅控件和当前商店价格，显示双端方案、当前权益、管理订阅和主动恢复。处理商品缺失、重试、待批准及取消。AppMenu、SubscriptionWindow 和 MobileSettingsWorkspace 接入中英文界面。双端版本为 0.4.1（1）。
+
+本次 swift build -c release --product Photons -Xswiftc -enable-testing 和 xcodebuild build（iPad Pro 11 M5 模拟器）成功。plutil 校验通过，test_testflight.py 10/10 通过。未验证真实购买或商店商品可用性。回退时先撤销后续导出入口。
