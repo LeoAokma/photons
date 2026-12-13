@@ -101,6 +101,28 @@ final class PanoramaBodyTests:XCTestCase {
             XCTAssertFalse(oriented.region.covers(angle.rotate(CGRect(x:-40,y:-8,width:20,height:16))))
         }
     }
+    func testPositionSearchEvaluatesEachFixedAxisCandidateOnce() throws {
+        let field = try LCCCorrectionField(profile:LCCCameraTests().profile(), orientation:.landscape)
+        let oriented = LCCOrientedField(field:field, bodyOrientation:.degrees0)
+        let samples = [LCCPositionSolver.Observation(frame:0, point:.zero, logRGB:.zero, field:oriented)]
+        for vertical in [0.0...0.0, -4.0...4.0] {
+            var visits = Set<SIMD2<Double>>()
+            let result = try LCCPositionSolver.search(observations:samples, xRange:0...0, yRange:vertical,
+                flat:true, cancellation:.init(), scaleAt: { point in
+                    XCTAssertTrue(visits.insert(SIMD2(point.x, point.y)).inserted)
+                    return 1
+                })
+            XCTAssertEqual(result.point, .zero, "Keep the initial midpoint on ties")
+            XCTAssertEqual(result.error, 0)
+            if vertical.upperBound == 0 { XCTAssertEqual(visits.count, 1) }
+            else { XCTAssertGreaterThan(visits.count, 40) }
+        }
+        let token = PanoramaCancellation()
+        token.cancel()
+        XCTAssertThrowsError(try LCCPositionSolver.search(observations:samples, xRange:0...0, yRange:0...0,
+            flat:true, cancellation:token, scaleAt:{ _ in XCTFail("Scored a cancelled query"); return 1 }))
+    }
+
     func testPositionSolverFitsRotatedFieldInImageCoordinates() throws {
         let field=try LCCCorrectionField(profile:LCCCameraTests().profile(),orientation:.landscape)
         for angle in PanoramaBodyOrientation.allCases {

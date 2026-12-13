@@ -129,8 +129,11 @@ public enum LCCPositionSolver {
         }
         var best=CGPoint(x:(xRange.lowerBound+xRange.upperBound)/2,y:(yRange.lowerBound+yRange.upperBound)/2)
         var error = Double.infinity, bestScale = Double.infinity
+        // A fixed axis repeats each grid point, and refinement revisits coarser
+        // samples. Skip exact duplicates only, preserving first-visit tie order.
+        var visited = Set<SIMD2<Double>>()
         func consider(_ point: CGPoint) {
-            guard let scale = scaleAt(point) else { return }
+            guard visited.insert(SIMD2(point.x, point.y)).inserted, let scale = scaleAt(point) else { return }
             let residual = score(point, scale: scale)
             // On featureless scenes, roundoff in the image score should not select a
             // stronger optical magnification when an equally good position needs less.
@@ -138,6 +141,7 @@ public enum LCCPositionSolver {
                 best = point; error = residual; bestScale = scale
             }
         }
+        try cancellation.check()
         consider(best)
         for step in [2.0,0.5,0.1] {
             let xr=step==2 ? xRange:max(xRange.lowerBound,best.x-2)...min(xRange.upperBound,best.x+2)
