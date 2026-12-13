@@ -311,6 +311,40 @@ final class ThumbnailPQJPEGTests: XCTestCase {
               mtime: 0, contentHash: sha256(url.path), width: 9520, height: 6336)
     }
 
+    func testJoinedCellsShareOneDecodePerDisplaySize() throws {
+        let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: directory) }
+        let cache = try ThumbnailCache(root: directory.appendingPathComponent("thumbs"))
+        let provider = ThumbnailProvider(cache: cache)
+        let url = directory.appendingPathComponent("offline.dng")
+        let photo = asset(url, index: 0)
+        let key = ThumbnailProvider.browserKey(for: photo, document: .neutral)
+        let image = linear(640, 480) { _, _ in (0.2, 0.5, 1.2) }
+        try cache.store(XCTUnwrap(ThumbnailPQJPEG.encode(linear: image, longEdge: 640, quality: 0.75)), for: key)
+
+        // Hold one warm in the queue so all three cells join the same disk read.
+        provider.service.isPaused = true
+        let warm = provider.service.request(ThumbRequestSpec(key: key, source: url, isBackgroundWarm: true))
+        let done = expectation(description: "all cells receive their requested pixels")
+        done.expectedFulfillmentCount = 3
+        var delivered = [Int: CGImage]()
+        let tokens = [68, 180, 68].enumerated().map { index, edge in
+            provider.request(index: index, asset: photo, fileURL: nil, document: .neutral, tier: .t2048,
+                             spec: .hdJPEG, display: ImageSize(width: edge, height: edge)) { i, _, bitmap in
+                delivered[i] = bitmap
+                done.fulfill()
+            }
+        }
+        provider.service.isPaused = false
+        withExtendedLifetime((tokens, warm)) { wait(for: [done], timeout: 10) }
+        XCTAssertEqual(delivered.count, 3)
+        XCTAssertTrue(delivered[0] === delivered[2])
+        XCTAssertFalse(delivered[0] === delivered[1])
+        XCTAssertEqual(provider.serviceStats.hits, 1)
+        XCTAssertEqual(provider.stats.decodes, 2)
+        XCTAssertEqual(provider.stats.applied, 3)
+    }
+
     func testAcceptanceOnTwentyFourRAWs() throws {
         guard ProcessInfo.processInfo.environment["PHOTONS_PQ_BENCH"] != nil else {
             throw XCTSkip("set PHOTONS_PQ_BENCH=1 to run the 308 acceptance bench")

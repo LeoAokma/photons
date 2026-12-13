@@ -51,3 +51,9 @@ DROP-IPAD 的提交为 `551c6ead`。原 Mac 协调器为每个源文件读取和
 本次 `swift build -c release --target PhotonsCatalog` 成功。优化编译前后各构造 1 万个 `preview("test-<序号>", .t2048)`，拼接 digest、relativePath 和直方图 recipe，预热 1 轮后 5 轮中位 851.88 → 32.38 ms，合并字节 SHA-256 相同。这里没有读图。新增 `ThumbnailCacheTests` 对照所有文件族、占位状态、UTF-8 和原 CryptoKit 格式。
 
 `swift test --filter 'ThumbnailCacheTests|ThumbnailHDJPEGTests|HistogramCacheTests|ThumbFingerprintScope405Tests|CacheVersionTests|PhotonsCoreTests.WindowTests|PhotonsCoreTests.MaskTests'` 共 116 项，112 通过、1 跳过（未启用 PHOTONS_BENCH 的三蒙版帧预算）、3 失败。`ThumbFingerprintScope405Tests` 中中性、裁切旋转及去雾的三个固定哈希与现版本不符。以本次改动前的 Release 测试包 `swift test -c release --skip-build --filter ThumbFingerprintScope405Tests` 重跑，三条实际值及预期值逐字相同，未重写历史固定值。iPad 模拟器另跑 `testPairedPreviewCacheSurvivesToggleRestartAndInvalidatesEdits`、`testClearCacheKeepsLibraryOriginalsEditsFoldersAndProfiles`、`testLegacyPreviewIsRegeneratedAfterEngineUpgrade`、`testRAWControlDefaultsAndCapabilitiesSurvivePreviewCache`，4 项全通过。
+
+## PERF-CACHE-DECODE · 复用相同尺寸的缩略图解码
+
+缓存键提交为 `49eea482`。本项独立修改 Mac `ThumbnailProvider.deliver`。同一任务的订阅者本已共享磁盘读取，但仍分别解码。现在在解码前按完整键和确切显示尺寸再次查询内存，复用同一位图，回主线程仍校验缓存代次。只在有数据时复用，取消和失败不变。可独立回退。
+
+新 `ThumbnailPQJPEGTests/testJoinedCellsShareOneDecodePerDisplaySize` 先在旧代码上确认 68、180、68 三个请求解码 3 次，改后同一张磁盘 PQ JPEG 读取 1 次、解码 2 次、交付 3 次，两个 68 像素请求得到相同对象。`swift test --filter 'ThumbnailPQJPEGTests/testJoinedCells|ThumbnailPQJPEGTests/testDecodeDownsamples|ThumbnailRefreshTests|PreviewCacheManagementTests|GridHistogramCacheTests|ThumbnailDisplaySize223Tests|ThumbnailServiceTests'` 42 项全通过。内存被淘汰或完全独立且同时开始的任务仍可能重解码。

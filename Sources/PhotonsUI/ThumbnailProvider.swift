@@ -799,6 +799,15 @@ public final class ThumbnailProvider: @unchecked Sendable {
         guard cache.generation == generation else {
             DispatchQueue.main.async { completion(index, result.key, nil) }; return
         }
+        // The service delivers a shared read to subscribers in order. By the time this
+        // cell is called another may have decoded these exact pixels since our first lookup.
+        if result.data != nil, let hit = memoryImage(for: result.key, display: display) {
+            note { $0.memoryHits += 1; $0.applied += 1 }
+            DispatchQueue.main.async {
+                completion(index, result.key, self.cache.generation == generation ? hit : nil)
+            }
+            return
+        }
         switch result.origin {
         case .hit: note { $0.diskHits += 1 }
         case .generated: note { $0.generated += 1 }
