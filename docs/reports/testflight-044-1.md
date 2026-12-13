@@ -25,3 +25,9 @@
 依赖 TF0432-OPEN（644b7448）。旧版 0.4.3（1）仍在等待外测审核。更新 scripts/App-Info.plist 及 iPad 工程两项配置的市场版本，构建号为 1。保留原构建与测试组。
 
 本次 plutil -lint 校验两份 plist 与工程文件通过。回读两个平台均为 0.4.4（1），test_testflight.py 11/11 通过。此项未上传。回退版本号不能重复使用 Apple 端构建。
+
+## TF0432-IPAD 核对 iPad 免订阅分发包并上传 TestFlight
+
+依赖 TF0432-BUILD（c4b4470e）。使用 xcodebuild archive、Studio.xcconfig 与 iPad 专用 App Store 配置，关闭 Boston 样片。归档为 .build/testflight-044-1/Photons-Studio-iPad-0.4.4-1.xcarchive，主程序 UUID 为 5CBCE590-0402-371E-9076-5D0ED46532DD。
+
+本次 verify.py 从签名包读回 com.leoaokma.photons、0.4.4（1）、PhotonsOpenTestFlight=0.4.4-1。Apple Distribution 签名、描述文件、dSYM、11 份标定 SHA-256 均符合预期。未夹带测试 RAW、StoreKit 测试商品及测试包。xcodebuild -exportArchive 使用 local/testflight-035-26/ios-upload.plist，禁止自动改号，纽约时间 2026-12-13 13:29:33 收到 Upload succeeded 与 EXPORT SUCCEEDED。日志位于 local/testflight-044-1/ios-upload.log，核验结果见 local/testflight-044-1/ios-verified.json。尚未验证真机，本地回退不会撤销已上传的包。
