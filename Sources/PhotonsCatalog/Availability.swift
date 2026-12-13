@@ -43,6 +43,8 @@ public struct AvailabilityReport: Sendable, Equatable {
     public var relinked = 0
     /// Roots skipped because they are offline. Their rows keep whatever flag they had.
     public var offlineRoots = 0
+    /// Readable Lightroom references whose full hashes still need establishing.
+    public var pendingOriginals = 0
 
     public init() {}
 
@@ -141,7 +143,7 @@ extension Catalog {
     /// Copy-managed roots resolve against the package's `originals/`; reference roots against the
     /// root's own `path_hint`, so relocating a library package does not mark every row missing.
     @discardableResult
-    public func refreshAvailability() throws -> AvailabilityReport {
+    public func refreshAvailability(resolvePending: Bool = true) throws -> AvailabilityReport {
         var report = AvailabilityReport()
         let fm = FileManager.default
         let allRoots = try refreshRootStatus()
@@ -162,15 +164,20 @@ extension Catalog {
         var toMissing: [String] = []
         var toPresent: [String] = []
         var recovered: [URL: (hash: String, size: Int, mtime: Double)] = [:]
-        var recoveredIDs: [String: URL] = [:]
+        var recoveredIDs: [String: (url: URL, root: String, rel: String)] = [:]
         var relinked = 0
         for row in rows {
             guard let entry = base[row.root], entry.root.status == .online else { continue }
             report.checked += 1
             let url = entry.url.appendingPathComponent(row.rel)
             let access = fileGrant(for: url, in: entry.root)
-            let exists = withExtendedLifetime(access) { fm.fileExists(atPath: (access?.url ?? url).path) }
+            defer { withExtendedLifetime(access) {} }
+            let exists = fm.fileExists(atPath: (access?.url ?? url).path)
             if exists && row.pending {
+                guard resolvePending else {
+                    report.pendingOriginals += 1
+                    continue
+                }
                 // A Lightroom entry can be created while its volume is absent. Only
                 // establish byte identity at the original path, never by filename.
                 let actual = access?.url ?? url
@@ -179,7 +186,10 @@ extension Catalog {
                           values.isRegularFile == true, let hash = try? FileHasher.sha256(of: actual) else { continue }
                     recovered[actual] = (hash, values.fileSize ?? 0, values.contentModificationDate?.timeIntervalSince1970 ?? 0)
                 }
-                recoveredIDs[row.id] = actual
+                recoveredIDs[row.id] = (actual, row.root, row.rel)
+                // The guarded write below updates both identity and availability.
+                if row.wasMissing { relinked += 1 }
+                continue
             }
             if !exists, !row.wasMissing {
                 toMissing.append(row.id)
@@ -195,10 +205,13 @@ extension Catalog {
             return report
         }
         try dbQueue.write { db in
-            for (id, url) in recoveredIDs {
-                guard let info = recovered[url] else { continue }
-                try db.execute(sql: "UPDATE assets SET content_hash=?,size=?,mtime=? WHERE id=? AND content_hash LIKE ?",
-                               arguments: [info.hash, info.size, info.mtime, id, LightroomMigration.pendingHash + "%"])
+            for (id, source) in recoveredIDs {
+                guard let info = recovered[source.url] else { continue }
+                try db.execute(sql: """
+                    UPDATE assets SET content_hash=?,size=?,mtime=?,missing=0
+                    WHERE id=? AND source_root_id=? AND rel_path=? AND content_hash LIKE ?
+                    """, arguments: [info.hash, info.size, info.mtime, id, source.root, source.rel,
+                                      LightroomMigration.pendingHash + "%"])
             }
             try Self.setMissing(true, ids: toMissing, in: db)
             try Self.setMissing(false, ids: toPresent, in: db)

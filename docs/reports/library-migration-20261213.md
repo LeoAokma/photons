@@ -91,3 +91,11 @@
 本次验证用 `PHOTONS_LANGUAGE=zh-Hans swift test --filter 'LibraryTransferUITests|RecentLibraryUITests|ImportUITests|LibraryMergeTests'`，31 项 UI、6 项合并测试通过。覆盖菜单、同名库各自的精确路径、禁止嵌套另存、预检取消无落盘。
 
 测试使用隔离的新库与程序驱动的选择，没有实际覆盖用户文件。未人工验证跨外置卷多选。回退只移除多库入口，原先已写的库不变。
+
+## LIB-RECONNECT · 在后台核对重新连接的 Lightroom 原片
+
+依赖 LIB-LR。离线或暂未授权的原片重新可读时，原来 UI 线程要读取完整文件。现在打开库、授权和重新扫描时先获取可用性，只在有待恢复文件时后台核对哈希。持有文件权限，写入前核对所属根和相对路径，切库后不会把结果显示到另一库。
+
+本次验证用 `swift test --filter 'LightroomMigrationTests/testRestoringOriginal|LibraryTransferUITests|MissingFilesTests|SourceAccessTests|LibraryRemovalUITests'`，26 项通过。覆盖快速检查不提前认定原件可用，后续完整哈希与重新连接。
+
+未验证实际外置盘重挂和超大规模恢复时间。回退不改变此前已核验的哈希。

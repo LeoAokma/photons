@@ -456,10 +456,35 @@ public final class CatalogSession {
 
     public var isOpen: Bool { catalog != nil }
 
+    private var recoveringLibrary: ObjectIdentifier?
+
+    /// Opening a just-authorized library can reveal many GB of previously
+    /// unavailable originals. Keep the initial scan stat-only on the UI thread.
+    private func scanAvailability(_ library: Catalog) throws -> AvailabilityReport {
+        let report = try library.refreshAvailability(resolvePending: false)
+        let identity = ObjectIdentifier(library)
+        guard report.pendingOriginals > 0, recoveringLibrary != identity else { return report }
+        recoveringLibrary = identity
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                Result { try library.refreshAvailability() }
+            }.value
+            guard let self, self.catalog === library else { return }
+            self.recoveringLibrary = nil
+            do {
+                self.lastAvailability = try result.get()
+                self.reload()
+            } catch {
+                self.lastAvailabilityError = error.localizedDescription
+            }
+        }
+        return report
+    }
+
     public func authorizePhotoFolder(_ url: URL) throws {
         guard let catalog else { return }
         try catalog.authorizeSourceFolder(url)
-        lastAvailability = try catalog.refreshAvailability()
+        lastAvailability = try scanAvailability(catalog)
         reload()
     }
 
@@ -490,7 +515,7 @@ public final class CatalogSession {
         // Before the first query, so the grid's very first paint already carries 「原文件已移动」:
         // the flag is a filesystem fact and this is the only moment it can be fresh. A failure here
         // only means the flags keep yesterday's values, which is why it does not throw.
-        lastAvailability = try? c.refreshAvailability()
+        lastAvailability = try? scanAvailability(c)
         // 043 — the bar's slots are view state remembered per library, restored **before the first
         // query** so the grid's very first paint is already narrowed. It goes through `applyFilter`,
         // the door a click uses: a restored filter must be indistinguishable from a clicked one —
@@ -2904,7 +2929,7 @@ public final class CatalogSession {
     @discardableResult
     public func refreshAvailability() -> AvailabilityReport? {
         guard let catalog else { return nil }
-        let report = try? catalog.refreshAvailability()
+        let report = try? scanAvailability(catalog)
         lastAvailability = report
         reload()
         return report

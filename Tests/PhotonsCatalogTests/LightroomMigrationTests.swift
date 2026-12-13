@@ -135,6 +135,8 @@ final class LightroomMigrationTests: XCTestCase {
         let missing = try XCTUnwrap(catalog.dbQueue.read { try Asset.fetchAll($0) }.first(where: { $0.missing }))
         let file = try catalog.fileURL(for: missing)
         try FileManager.default.copyItem(at: photo, to: file)
+        XCTAssertEqual(try catalog.refreshAvailability(resolvePending: false).pendingOriginals, 1)
+        XCTAssertTrue(try XCTUnwrap(catalog.asset(id: missing.id)).missing)
         XCTAssertEqual(try catalog.refreshAvailability().relinked, 1)
         XCTAssertEqual(try catalog.dbQueue.read { try Asset.fetchOne($0, key: missing.id) }?.contentHash, try FileHasher.sha256(of: file))
     }
