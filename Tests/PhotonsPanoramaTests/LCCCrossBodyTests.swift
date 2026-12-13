@@ -172,6 +172,27 @@ final class LCCCrossBodyTests: XCTestCase {
         XCTAssertEqual(Double(map.gain(1, 0.5).x), expected.x, accuracy: 1e-5)
     }
 
+    func testRenderedSingleSensorDoesNotStretchItsCalibrationAtTheEdge() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = try plan(root:root,engine:PanoramaEngine(),separation:16).sources[0]
+        let sensor = SensorSize(width:36,height:24,source:"fixture")
+        var plate = profile(shifts:[0])
+        plate.camera = source.camera
+        plate.captures[0].renderGrid = plate.captures[0].grid
+        let frame = PanoramaManifest(rendered:source,sensor:sensor,orientation:.degrees0,body:.alpa12Max)
+        let footprints = try LCCCorrectionEngine.postFootprints(frame,profile:plate,body:.alpa12Max)
+        let offset = CGPoint(x:0.14,y:0)
+        XCTAssertNil(LCCProfileFootprint.coveringScale(for:footprints,offset:offset))
+        let manual = try LCCCorrectionEngine.postProcessManifest(frame,profile:plate,offset:offset,cameraBody:.alpa12Max)
+        XCTAssertNil(manual.profileScale)
+        XCTAssertEqual(manual.profileOffsetMM,offset)
+        let result = try LCCCorrectionEngine.postProcess(scene:source,manifest:frame,profile:plate,offset:offset)
+        XCTAssertNil(result.manifest.profileScale)
+        XCTAssertFalse(try XCTUnwrap(result.plan.lccState).complete)
+    }
+
     func testPostCorrectionFitsNativeFootprintWithoutChangingOutputGeometry() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

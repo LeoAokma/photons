@@ -83,7 +83,12 @@ public extension LCCCorrectionEngine {
             }
             let placement = try postFieldPlacement(frame, summary: summary, confirmation: profile.backConfirmation, body: body, orientation: manifest.bodyOrientation)
             let rectangles = profile.captures(for: placement.variant.orientation).map { placement.bodyOrientation.rotate($0.fieldRect) }
-            return .init(center: center, size: size, region: LCCCoverageRegion(rectangles), allowsFit: profile.backConfirmation == nil)
+            // A full-frame rendered copy has the same physical sampling as its
+            // RAW. Only stitched canvases can require the seam/extent tolerance.
+            let oversized = frame.sensor.map { size.width > $0.width || size.height > $0.height } ?? false
+            let stitched = manifest.frames.count > 1 || oversized
+            return .init(center:center, size:size, region:LCCCoverageRegion(rectangles),
+                         allowsFit:stitched && profile.backConfirmation == nil)
         }
     }
     /// Reconcile only millimetre positions; saved canvas transforms and blend masks still describe the pixels.
