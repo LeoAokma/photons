@@ -17,3 +17,11 @@
 本次验证用 `git worktree list`、`git rev-list`、`git status`、`git ls-files`、`ps`、`lsof` 及目录逐个核查。未发现受跟踪文件、在用进程、近一小时写入、发布包或原片。删除后检查 7 个目标均已不存在，du 合计 1072 MiB，df 当时显示可用 1.6 GiB。清单在本机 local/local-040-2/space.json。
 
 没有改动代码，未在此步编译。回退报告不能恢复生成缓存，后续构建会按需生成。保留全部工作区、源文件、依赖、ArchiveIntermediates、归档、符号和发布记录。
+
+## LOCAL0402-VERSION · 将本地 Mac 和 iPad 构建号同步为 0.4.0（2）
+
+依赖 4eb29f8c 的照片库迁移和合并版本。沿用双端同步设置，Mac 的 CFBundleVersion 及 iPad Debug、Release 的 CURRENT_PROJECT_VERSION 从 1 升至 2，市场版本保留 0.4.0。
+
+本次验证用 `plutil -lint` 检查两个工程设置均通过，回读确认版本及构建号，`python3 -m unittest discover -s scripts/tests -p test_testflight.py` 10 项通过。
+
+本步只改默认版本，未进行分发。回退时两端应一起恢复，不会改动 Apple 端已上传的 build 1。
