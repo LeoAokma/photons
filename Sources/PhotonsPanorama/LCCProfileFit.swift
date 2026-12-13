@@ -21,8 +21,10 @@ struct LCCProfileFootprint {
     static func possibleOrigins(for frames: [Self], x: ClosedRange<Double>, y: ClosedRange<Double>)
         -> (x: ClosedRange<Double>, y: ClosedRange<Double>)? {
         var left = x.lowerBound, right = x.upperBound, bottom = y.lowerBound, top = y.upperBound
+        let allowsFit = frames.allSatisfy(\.allowsFit)
         func outer(_ edge: CGFloat, direction: CGFloat) -> CGFloat {
-            edge + direction * min(LCCTravelConstraint.stopToleranceMM, max(0, direction * edge) * (maximumScale - 1))
+            guard allowsFit else { return edge }
+            return edge + direction * min(LCCTravelConstraint.stopToleranceMM, max(0, direction * edge) * (maximumScale - 1))
         }
         for frame in frames {
             let atlas = frame.region.rectangles.reduce(CGRect.null) { $0.union($1) }

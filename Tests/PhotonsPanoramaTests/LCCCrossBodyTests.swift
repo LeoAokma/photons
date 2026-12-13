@@ -109,6 +109,35 @@ final class LCCCrossBodyTests: XCTestCase {
         XCTAssertNotNil(partial.lccState?.suggestedCropRect)
     }
 
+    func testStandaloneKeepsNativeMillimetresEvenJustOutsideThePlate() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let engine = PanoramaEngine()
+        let source = try plan(root:root,engine:engine,separation:16).sources[0]
+        let input = try engine.prepareLCCImages(engine.singlePhoto(source))
+        var plate = profile(shifts:[0])
+        plate.camera = source.camera
+        let fields = try LCCCorrectionEngine.fields(plate)
+        let sensor = SensorSize(width:36,height:24,source:"fixture")
+        let offset = CGPoint(x:0.14,y:0)
+        let region = try XCTUnwrap(fields[.landscape]).region
+        let frame = LCCProfileFootprint(center:.zero,size:CGSize(width:36,height:24),region:region,allowsFit:false)
+        let bounds = try XCTUnwrap(LCCProfileFootprint.possibleOrigins(for:[frame],x:-1...1,y:-1...1))
+        XCTAssertEqual(bounds.x,0...0)
+        XCTAssertNil(LCCProfileFootprint.coveringScale(for:[frame],offset:offset))
+        for provisional in [false,true] {
+            let corrected = try engine.applyingLCC(input,profile:plate,fields:fields,offsetMM:offset,
+                sensor:sensor,crop:false,cameraBody:.alpa12Max,
+                weightedOffsets:provisional ? [.init(offsetMM:offset,weight:1)] : nil)
+            let state = try XCTUnwrap(corrected.lccState)
+            XCTAssertFalse(state.complete)
+            XCTAssertNil(state.profileScale)
+            if provisional { XCTAssertEqual(state.weightedOffsets?.first?.profileScale,1) }
+            XCTAssertNil(try PanoramaSnapshot(plan:corrected).plan().lccState?.profileScale)
+        }
+    }
+
     func testSmallCoverageFitIsSharedAcrossFrameGainsAndExportSnapshot() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

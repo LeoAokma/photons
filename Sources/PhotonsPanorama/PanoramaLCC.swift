@@ -451,7 +451,7 @@ extension PanoramaEngine {
             let center = plan.registeredShiftCenter(i, sensor: sensor)
             let adjustment = constraint?.centerAdjustments[i] ?? .zero
             return LCCProfileFootprint(center: CGPoint(x: center.x + adjustment.x, y: center.y + adjustment.y),
-                size: CGSize(width: sensor.width, height: sensor.height), region: field.region, allowsFit: field.field.allowsCoverageFit)
+                size: CGSize(width: sensor.width, height: sensor.height), region: field.region, allowsFit: plan.sources.count > 1 && field.field.allowsCoverageFit)
         }
         let appliedOffsets = (weightedOffsets ?? [LCCWeightedOffset(offsetMM: offset, weight: 1)])
             .filter { $0.weight > 0 }.map { candidate in

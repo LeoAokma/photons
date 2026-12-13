@@ -152,7 +152,9 @@ enum LCCSinglePhotoScorer {
               sensor.width.isFinite, sensor.height.isFinite, sensor.width > 0, sensor.height > 0,
               xRange.lowerBound.isFinite, xRange.upperBound.isFinite, yRange.lowerBound.isFinite,
               yRange.upperBound.isFinite else { return nil }
-        let footprint = LCCProfileFootprint(center: .zero, size: CGSize(width: sensor.width, height: sensor.height), region: field.region, allowsFit: field.field.allowsCoverageFit)
+        // Each millimetre in the single sensor frame is a measured millimetre.
+        let field = field.scaled(by:1)
+        let footprint = LCCProfileFootprint(center: .zero, size: CGSize(width: sensor.width, height: sensor.height), region: field.region, allowsFit: false)
         var points: [CGPoint] = [], logRGB: [Pixel] = [], valid: [Bool] = []
         for y in 0..<height {
             for x in 0..<width {
@@ -179,8 +181,7 @@ enum LCCSinglePhotoScorer {
         let tolerance = 2 * max(sensor.width/Double(width), sensor.height/Double(height))
         if let p = legacyOffset, xRange.contains(p.x), yRange.contains(p.y),
            arcOrigin.map({ hypot($0.x-p.x, $0.y-p.y) <= tolerance }) ?? true {
-            let scale = field.profileScale * LCCProfileFootprint.scale(for: [footprint], offset: p)
-            if uniformAfterCorrection(raster: raster, points: points, field: field.scaled(by: scale), offset: p) {
+            if uniformAfterCorrection(raster: raster, points: points, field: field, offset: p) {
                 return Result(offsetMM:p, bestOffsetMM:p, usesLegacy:true, spreadMM:0,
                               usesCutoffGeometry:arcOrigin != nil)
             }
@@ -200,12 +201,11 @@ enum LCCSinglePhotoScorer {
             for x in xs {
                 try cancellation.check()
                 let offset = CGPoint(x: x, y: y)
-                guard let fit = LCCProfileFootprint.coveringScale(for: [footprint], offset: offset) else { continue }
-                let scale = field.profileScale * fit, measured = field.scaled(by: scale)
+                guard LCCProfileFootprint.coveringScale(for:[footprint], offset:offset) == 1 else { continue }
                 var corrected = logRGB, covered = true
                 for i in points.indices where valid[i] {
                     let p = CGPoint(x: points[i].x-x, y: points[i].y-y)
-                    guard let g = measured.gain(at: p) else { covered = false; break }
+                    guard let g = field.gain(at: p) else { covered = false; break }
                     corrected[i] += channels(g)
                 }
                 guard covered else { continue }
