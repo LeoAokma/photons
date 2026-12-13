@@ -49,3 +49,9 @@
 依赖 SUB-01 至 SUB-05（1bf9767d）。将 Photons.storekit 只打入两个 iPad 测试包。使用美区目标测试价 Basic 月 19.99 / 年 167.99，Omni 月 34.99 / 年 293.99，其他地区拟按 Apple 建议价。Debug 单元测试宿主在 SKTestSession 启动前不先访问 StoreKit。UI 测试运行完整应用。无 Release 旁路。
 
 本次 xcodebuild test（iPad Pro 11 M5，关闭并行测试）首次查询因宿主提前启动而无商品，终止了模拟器中挂起的测试应用。隔离宿主后验证了 4 个商品属于同一组、购买、强制续期、升级、恢复及退款。强制到期接口仍返回未来一年的有效交易，改为加速周期并关闭续费，验明已付期间仍可用、到期退回体验。storekit-3.log 中 testBasicPurchaseResumesOneStandardExport、testExportedPanoramaLocksOnlyTheTwoShiftFields 均通过，该次到期探针失败。修正后的 storekit-4.log 中 testPhotonsSubscriptions 和 testPreviewCanCancelOmniAndKeepTheStitchedSession 2/2 通过。未运行完整套件、真实商店跨设备、账单宽限和断网实机。回退本项需同步处理测试商品和测试宿主。
+
+## TF043-BUILD 将 Mac 和 iPad 订阅测试版同步为 0.4.3（1）
+
+依赖 TF043-TEST（40b402a3）。将 scripts/App-Info.plist 和 iPad 工程 Debug、Release 的 0.4.2 改为 0.4.3，构建号为 1。仅向 TestFlight 交付合并后的这一版。
+
+本次 plutil -lint 通过，两个平台版本与构建号回读一致，python3 -m unittest discover -s scripts/tests -p test_testflight.py 10/10 通过。归档、上传和服务器状态后记。回退源码无法撤销上传。
