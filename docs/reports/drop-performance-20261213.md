@@ -75,3 +75,9 @@ Mac 解码提交为 `651fa5a8`。本项独立修改 `MobileEngine` 和新增 `Mo
 图库列表修复为 `a69512dc`。本项使用原有 `ImportSummary.addedAssetIDs`，无需依赖该列表修复。`MobileEngine` 到 `MobileLibraryFolders` 的导入归档原先比较导入前后的整库列表，随后手动移动逻辑又读取一次整库。现在直接写入本批新增 ID，空批次不写，仍检查目标文件夹，保留手动移动的有效性检查。可独立回退。
 
 本次模拟器 `testFolderImportAssignsOnlyNewIDsAndLeavesDuplicatesInPlace`、205 张列表回归和 DROP-IPAD 三项共 5 项通过。验证混合批次、允许独立副本和纯重复批次均不会改动旧照片分组。归档阶段的整库枚举排序从 3 次降至 0，完成后的正常界面刷新仍在。文件夹索引仍整份原子写入，未测大索引下的写入延迟。
+
+## DROP-IPAD-RAW · 拖放原片后缀
+
+依赖 DROP-IPAD `551c6ead`。复核发现 DNG、CR3、NEF 等均属 RAW，只比较大类会把来源应用建议的 CR3 后缀套到实际提供的 DNG。`MobilePhotoDrop` 现在只从建议名取文件主名，扩展名使用交付文件的支持后缀或其类型声明。先回退本项再回退 DROP-IPAD。
+
+模拟器用 `testDroppedDNGKeepsDeliveredExtensionDespiteCameraSuggestedName` 检查建议名为 camera.CR3 的 converted.dng 暂存为 camera.dng，字节相同。此测试只模拟命名和传输。另跑既有同名 TIFF 拖放和 `testDNGCatalogUsesFullSizeAndRepairsLegacyPreviewDimensions`，共 3 项通过。未测试实际相机应用跨应用拖放。

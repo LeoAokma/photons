@@ -763,6 +763,18 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertTrue(model.showGrid)
     }
 
+    func testDroppedDNGKeepsDeliveredExtensionDespiteCameraSuggestedName() async throws {
+        let file = folder.appendingPathComponent("converted.dng")
+        let bytes = Data("staging only".utf8)
+        try bytes.write(to: file)
+        let provider = NSItemProvider(object: file as NSURL)
+        provider.suggestedName = "camera.CR3"
+        let drop = try XCTUnwrap(MobilePhotoDrop(provider))
+        let staged = try await drop.stage(in: folder.appendingPathComponent("stage"))
+        XCTAssertEqual(staged.lastPathComponent, "camera.dng")
+        XCTAssertEqual(try Data(contentsOf: staged), bytes)
+    }
+
     @MainActor
     func testDroppedPhotosKeepBytesAndFolderWhenProviderFilesDisappear() async throws {
         let worker = engine()

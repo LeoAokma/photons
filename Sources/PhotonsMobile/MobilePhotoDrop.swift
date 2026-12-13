@@ -35,15 +35,15 @@ struct MobilePhotoDrop {
                     }
                     let ext = AssetKind.detect(source.pathExtension) != nil
                         ? source.pathExtension : type.preferredFilenameExtension ?? ""
-                    guard let kind = AssetKind.detect(ext) else { throw CocoaError(.fileReadCorruptFile) }
+                    guard AssetKind.detect(ext) != nil else { throw CocoaError(.fileReadCorruptFile) }
                     // Never interpret suggested names as paths. Isolating each item also allows
                     // two different providers to offer photos with the same file name.
                     let name = (suggested as NSString?)?.lastPathComponent ?? source.lastPathComponent
                     let stem = (name as NSString).deletingPathExtension
-                    let suffix = (name as NSString).pathExtension
+                    // Suggested names can describe the camera original, e.g. a CR3 exported
+                    // as DNG. Keep the delivered representation's extension for decoder routing.
                     let safeStem = stem.isEmpty || stem == "." || stem == ".." ? "Photo" : stem
-                    let destination = directory.appendingPathComponent(safeStem)
-                        .appendingPathExtension(AssetKind.detect(suffix) == kind ? suffix : ext)
+                    let destination = directory.appendingPathComponent(safeStem).appendingPathExtension(ext)
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     try FileManager.default.copyItem(at: source, to: destination)
                     continuation.resume(returning: destination)
