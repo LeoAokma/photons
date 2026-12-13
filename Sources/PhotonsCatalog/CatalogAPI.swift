@@ -376,6 +376,20 @@ extension Catalog {
         }
     }
 
+    // A reference can only be unchanged at the same location. Start with idx_assets_root
+    // instead of scanning every row for an unindexed quick hash on every new file.
+    static let unchangedReferenceSQL = """
+        SELECT * FROM assets WHERE source_root_id = ? AND rel_path = ?
+            AND quick_hash = ? AND size = ? AND mtime = ? LIMIT 1
+        """
+
+    func unchangedReference(rootID: String, path: String, quickHash: String, size: Int, mtime: Double) throws -> Asset? {
+        try dbQueue.read { db in
+            try Asset.fetchOne(db, sql: Self.unchangedReferenceSQL,
+                               arguments: [rootID, path, quickHash, size, mtime])
+        }
+    }
+
     public func assets(_ filter: AssetFilter = AssetFilter()) throws -> [Asset] {
         try dbQueue.read { db in
             // §378 — **非置顶成员不进 `assets`**，这是本单最重要的一条：界面要显示的那些照片

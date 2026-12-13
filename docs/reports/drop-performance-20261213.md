@@ -25,3 +25,9 @@ Mac 入口提交为 `4c6857b3`。本项独立实现 iPad 的 `MobilePhotoDrop`�
 DROP-IPAD 的提交为 `551c6ead`。原 Mac 协调器为每个源文件读取和写入整份 UserDefaults。现在 `ImportCoordinator` 用 `FileAccessStore` 批量生成并一次合并书签，生成失败时不会只保存前半批。`ImportService` 读取一次快照，按文件、父目录逐级查找，最窄授权失效仍可回退。无权限扩大或数据迁移，独立于拖放。
 
 沿用 DROP-MAC 的 Debug 命令，33 项全通过，包括 `FileAccessTests` 新增的同批重名路径、改名授权和失效书签回退。独立 `swiftc -O` 对比新旧 FileAccess.swift，200 个临时空文件，每轮新建隔离偏好域，保存并解析全部授权，预热 1 次后 5 次中位 179.06 → 112.25 ms。不是整批导入耗时。仍逐个生成书签，未实测沙盒与网络卷。
+
+## PERF-IMPORT-QUERY · 引用导入查重
+
+授权提交为 `84555377`。本项不依赖该修改。`CatalogAPI` 和 `ImportService` 按已确定的源根和相对路径使用现有索引，再检查 quick hash、大小、mtime 与实际 URL。旧查询对每次新文件未命中都扫全表。快速路径未命中仍用 SHA-256 判断重复、移动或新增。其他根或旧书签解析出的同文件可能从“未变”计为“重复”。复制模式维持原查询。图库无迁移，可独立回退。
+
+`PHOTONS_LANGUAGE=zh-Hans swift test --filter 'PhotonsCatalogTests.CatalogTests|ImportRootSelectionTests|IndependentImportTests|SourceAccessTests|ImportUITests|MissingFilesTests'` 62 项全通过。新增测试验证实际 GRDB 查询计划和跨目录重复、原路径重导、内容变化。Python SQLite 3.37.2 内存库，按项目 assets 表构造 1 万行并设置 root、content_hash 索引，连续 500 次未命中，预热 1 轮后 5 轮中位 126.83 → 0.74 ms。仅测 SQL，计划从 SCAN assets 变为 SEARCH USING INDEX idx_assets_root。

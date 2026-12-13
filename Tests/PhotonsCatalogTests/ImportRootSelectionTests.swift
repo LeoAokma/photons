@@ -82,6 +82,29 @@ final class ImportRootSelectionTests: XCTestCase {
         XCTAssertEqual(nested.relPath, "day2/b.dng")
     }
 
+    func testReferencePrescreenUsesLocationIndexAndStillDeduplicatesOtherPaths() throws {
+        let plan = try catalog.dbQueue.read { db in
+            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + Catalog.unchangedReferenceSQL,
+                             arguments: ["root", "photo.dng", "hash", 1, 1.0])
+                .map { $0["detail"] as String }.joined()
+        }
+        XCTAssertTrue(plan.contains("idx_assets_root"), plan)
+        let file = tmp.appendingPathComponent("shoot/day1/a.dng")
+        try makeDNG(file, seed: 7)
+        let service = ImportService(catalog: catalog)
+        let folder = tmp.appendingPathComponent("shoot")
+        XCTAssertEqual(try service.run(sources: [folder], options: .init()).added, 1)
+        let copy = tmp.appendingPathComponent("other/a.dng")
+        try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: file, to: copy)
+        let again = try service.run(sources: [file, copy], options: .init())
+        XCTAssertEqual(again.unchanged, 1)
+        XCTAssertEqual(again.duplicate, 1)
+        XCTAssertEqual(again.added, 0)
+        try makeDNG(file, seed: 8)
+        XCTAssertEqual(try service.run(sources: [file], options: .init()).added, 1)
+    }
+
     /// Component-aware containment: `/a/bc` is not inside `/a/b`.
     func testContainmentIsComponentAware() {
         XCTAssertTrue(Catalog.path("/a/b", contains: "/a/b"))

@@ -226,7 +226,14 @@ public final class ImportService: @unchecked Sendable {
         // matched *is this very file*. A byte-identical copy elsewhere must fall through to the
         // full hash, otherwise it would be recorded as "unchanged" while no row points at it.
         let quick = try? FileHasher.quickHash(of: url, size: size, mtime: mtime)
-        if options.skipDuplicates, let quick, let hit = try catalog.assetUnchangedCandidate(quickHash: quick, size: size, mtime: mtime),
+        let referencePath = root.managementMode == .reference ? try relativePath(of: url, under: root.pathHint) : nil
+        func unchangedCandidate(_ hash: String) throws -> Asset? {
+            if let referencePath {
+                return try catalog.unchangedReference(rootID: root.id, path: referencePath, quickHash: hash, size: size, mtime: mtime)
+            }
+            return try catalog.assetUnchangedCandidate(quickHash: hash, size: size, mtime: mtime)
+        }
+        if options.skipDuplicates, let quick, let hit = try unchangedCandidate(quick),
            let hitURL = try? catalog.fileURL(for: hit),
            hitURL.standardizedFileURL.path == url.standardizedFileURL.path {
             try record(file: url, outcome: .unchanged, reason: "same path, size+mtime+quick_hash match",
@@ -239,9 +246,7 @@ public final class ImportService: @unchecked Sendable {
         if options.skipDuplicates, let existing = try catalog.asset(contentHash: hash) {
             // Same bytes. If the row's file is gone and the bytes turned up elsewhere, it moved —
             // keep the row (its rating, its develop_json, its history) and just re-point it.
-            let newRelPath = root.managementMode == .reference
-                ? try relativePath(of: url, under: root.pathHint)
-                : existing.relPath
+            let newRelPath = referencePath ?? existing.relPath
             let oldURL = try? catalog.fileURL(for: existing)
             let oldExists = oldURL.map { fm.fileExists(atPath: $0.path) } ?? false
             // Heuristic (deliberately conservative): a *missing old file with the same filename*
@@ -264,10 +269,10 @@ public final class ImportService: @unchecked Sendable {
 
         // 4. Materialise the file (copy mode) before writing the row.
         let relPath: String
-        if root.managementMode == .copy {
-            relPath = try materialise(url, meta: meta, options: options)
+        if let referencePath {
+            relPath = referencePath
         } else {
-            relPath = try relativePath(of: url, under: root.pathHint)
+            relPath = try materialise(url, meta: meta, options: options)
         }
 
         var asset = Asset(sourceRootId: root.id,
