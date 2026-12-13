@@ -19,3 +19,9 @@
 依赖 df098e9a。原测试包因 Apple 内购暂不可用而拦住导出。PhotonsWorkspaceUI 仅在签名包内 PhotonsOpenTestFlight、市场版本、构建号同时匹配 0.4.4（1）时，跳过 StoreKit 监听、查询和购买提示。普通、社交切片、单张 LCC、全景均按已有逻辑导出，不写入虚构权益。PhotonsUI 与 PhotonsMobile 隐藏订阅入口和 Omni 标签。Mac 打包脚本与 iPad Info.plist 仅在打包时读取标记。
 
 本次 swift build -c release --target PhotonsUITests -Xswiftc -enable-testing 成功。xcrun xctest 运行 PhotonsSubscriptionTests 6、SocialMediaSliceWindowTests 4、PanoramaBackgroundExportTests 1、ExportSheetLayoutTests 3 项，14/14 通过。python3 -m unittest discover -s scripts/tests -p test_testflight.py 11/11 通过。iPad Pro 11 M5 模拟器用 MARKETING_VERSION=0.4.4 预验证。开启 PHOTONS_OPEN_TESTFLIGHT=0.4.4-1，测试目标启用 PHOTONS_TEST_OPEN_EXPORTS，testOpenBetaExportsWithoutStoreOrSubscriptionControls 和 testExportedPanoramaLocksOnlyTheTwoShiftFields 通过，实际生成照片和接片，交易数均为零。不带标记时 testPhotonsSubscriptions、testBasicPurchaseResumesOneStandardExport 均通过，正常购买恢复导出。两个模拟包 Info.plist 分别为指定值和空字符串。未测真实设备。该开关对专用归档始终有效，不能作为正式商品构建。回退时使用新版本省略标记，线上商品无需改动。
+
+## TF0432-BUILD 将开放测试的双端版本更新到 0.4.4（1）
+
+依赖 TF0432-OPEN（644b7448）。旧版 0.4.3（1）仍在等待外测审核。更新 scripts/App-Info.plist 及 iPad 工程两项配置的市场版本，构建号为 1。保留原构建与测试组。
+
+本次 plutil -lint 校验两份 plist 与工程文件通过。回读两个平台均为 0.4.4（1），test_testflight.py 11/11 通过。此项未上传。回退版本号不能重复使用 Apple 端构建。
