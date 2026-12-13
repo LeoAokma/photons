@@ -33,3 +33,11 @@
 本次验证用 `swift build -c release --disable-automatic-resolution` 和 `scripts/bundle-app.sh release` 构建成功。`codesign --verify --deep --strict`、版本及源码标识、11 份镜头配置散列、4 个辅助程序和中英文各 60 个迁移键均通过。`ps` 确认仅新版本在运行，窗口显示 c2e4c0e，原照片库自动重开在全部照片。实际展开文件菜单，确认从其他软件迁移照片库 → Lightroom 及合并照片库可见。
 
 本步只进行启动和入口验证，未在当前库执行导入或合并，未重新运行全部单测。保留系统目录 TestFlight 版。回退可以关闭新版并切回保存的 build 1，Git 回退仅影响记录。
+
+## LOCAL0402-CLEAN · 将四份旧本地应用移入废纸篓并清理重复的测试产物
+
+依赖 LOCAL0402-MAC（12b88e90）。移入废纸篓的应用包括 ~/Applications 中的 0.3.6（3）、0.4.0（1）和两份迁移测试包（local/lib-migration 与 .build/lib-migration-first.bnWf92），分别对应 576a8d3、57b571b、4eb29f8、3759656-dirty。清理空暂存目录与 .build/out/Products/Release 中上次构建生成的 8 个 Photons 测试包。
+
+本次验证用 `codesign --verify --deep --strict`、Info.plist、`git merge-base`、`git diff 37596562 4eb29f8c -- Sources scripts`、`ps`、`lsof`、`file` 及目录清单核实来源与空闲状态。FileManager.trashItem 返回的四个路径均能回读原版本，四处原路径已不存在。8 个测试包已移除，du 合计 1559 MiB，连同 SPACE 共约 2.57 GiB 可再生成文件，未把废纸篓计入。再次核实 build 2 的进程和签名、两端旧归档、系统应用与独立迁移测试库均在。
+
+本机 local/local-040-2/trash.log 和 cleanup.json 记录路径。废纸篓未清空，可从中恢复旧应用。测试包下次构建测试时重建，未运行已删除的旧测试包。含 dSYM 的旧产物、用户照片、照片库、发布归档及工作区均保留。Git 回退不会移动本机文件。
