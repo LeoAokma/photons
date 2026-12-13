@@ -216,7 +216,8 @@ public enum BatchExporter {
         try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
         let collector = Collector(count: items.count)
-        let allocator = OutputNameAllocator()
+        let allocator = OutputNameAllocator(protecting: preset.conflict == .overwrite
+            ? items.compactMap(\.sourceURL) : [])
         let queue = OperationQueue()
         queue.name = "photons.batch-export"
         queue.maxConcurrentOperationCount = limit
@@ -540,7 +541,9 @@ public final class OutputNameAllocator {
     private let fm = FileManager.default
     private var used: Set<String> = []
 
-    public init() {}
+    public init(protecting originals: [URL] = []) {
+        used = Set(originals.map { $0.resolvingSymlinksInPath().standardizedFileURL.path.lowercased() })
+    }
 
     /// `nil` means "skip": the caller must not write anything for this item.
     public func reserve(base: String, ext: String, in directory: URL,
@@ -548,22 +551,23 @@ public final class OutputNameAllocator {
         lock.lock(); defer { lock.unlock() }
         let suffix = ext.isEmpty ? "" : "." + ext
         let first = directory.appendingPathComponent(base + suffix)
-        let firstKey = first.standardizedFileURL.path.lowercased()
+        let firstKey = first.resolvingSymlinksInPath().standardizedFileURL.path.lowercased()
 
         switch policy {
-        case .overwrite:
-            used.insert(firstKey)
-            return first
         case .skip:
             guard !used.contains(firstKey), !fm.fileExists(atPath: first.path) else { return nil }
             used.insert(firstKey)
             return first
+        case .overwrite:
+            // Overwrite a previous export, never another edit in this run or its original.
+            if used.insert(firstKey).inserted { return first }
+            fallthrough
         case .rename:
             var n = 0
             while n < 10_000 {
                 let name = base + (n == 0 ? "" : "-\(n)") + suffix
                 let url = directory.appendingPathComponent(name)
-                let key = url.standardizedFileURL.path.lowercased()
+                let key = url.resolvingSymlinksInPath().standardizedFileURL.path.lowercased()
                 if !used.contains(key) && !fm.fileExists(atPath: url.path) {
                     used.insert(key)
                     return url

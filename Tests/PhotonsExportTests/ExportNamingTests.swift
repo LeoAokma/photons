@@ -117,6 +117,18 @@ final class ExportNamingTests: XCTestCase {
 
     // MARK: subfolder reaches the disk
 
+    func testOverwriteKeepsEveryEditAndSharedSource() throws {
+        let source = out.appendingPathComponent("same.jpg")
+        let bytes = Data("original".utf8)
+        try bytes.write(to: source)
+        let items = (1...4).map { ExportItem(id: String($0), name: "same", sourceURL: source) }
+        let report = BatchExporter.run(items: items, preset: ExportPreset(format: .jpeg, conflict: .overwrite),
+                                       outputDirectory: out, render: { _, _ in self.image() })
+        XCTAssertEqual(Set(report.written.compactMap { $0.fileURL?.lastPathComponent }),
+                       Set((1...4).map { "same-\($0).jpg" }))
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+
     func testBatchWritesIntoTheResolvedSubfolder() throws {
         let item = ExportItem(id: "1", name: "a", captureDate: date("2026-03-04 05:06:07"),
                               cameraKey: "leica|sl3")
