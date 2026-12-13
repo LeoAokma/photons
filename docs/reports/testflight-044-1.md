@@ -31,3 +31,9 @@
 依赖 TF0432-BUILD（c4b4470e）。使用 xcodebuild archive、Studio.xcconfig 与 iPad 专用 App Store 配置，关闭 Boston 样片。归档为 .build/testflight-044-1/Photons-Studio-iPad-0.4.4-1.xcarchive，主程序 UUID 为 5CBCE590-0402-371E-9076-5D0ED46532DD。
 
 本次 verify.py 从签名包读回 com.leoaokma.photons、0.4.4（1）、PhotonsOpenTestFlight=0.4.4-1。Apple Distribution 签名、描述文件、dSYM、11 份标定 SHA-256 均符合预期。未夹带测试 RAW、StoreKit 测试商品及测试包。xcodebuild -exportArchive 使用 local/testflight-035-26/ios-upload.plist，禁止自动改号，纽约时间 2026-12-13 13:29:33 收到 Upload succeeded 与 EXPORT SUCCEEDED。日志位于 local/testflight-044-1/ios-upload.log，核验结果见 local/testflight-044-1/ios-verified.json。尚未验证真机，本地回退不会撤销已上传的包。
+
+## TF0432-MAC 核对 Mac 免订阅分发包并上传 TestFlight
+
+依赖 TF0432-BUILD（c4b4470e）。使用 swift build -c release、archive-mac.py 和 scripts/testflight.py 打包，沙盒全景 worker 和四个辅助程序的 dSYM 检查通过。归档为 .build/testflight-044-1/Photons-Studio-Mac-0.4.4-1.xcarchive，主程序 UUID 为 D0167CB1-5229-3ADC-9267-729F0234C547。
+
+本次 verify.py 从签名包读回 com.leoaokma.photons、0.4.4（1）、PhotonsOpenTestFlight=0.4.4-1。Apple Distribution 签名、描述文件、dSYM、11 份标定 SHA-256 均符合预期。未夹带测试 RAW、StoreKit 测试商品及测试包。xcodebuild -exportArchive 使用 local/testflight-035-26/macos-upload.plist，禁止自动改号，纽约时间 2026-12-13 13:29:55 收到 Upload succeeded 与 EXPORT SUCCEEDED。日志位于 local/testflight-044-1/macos-upload.log，核验结果见 local/testflight-044-1/macos-verified.json。尚未验证真机，本地回退不会撤销已上传的包。
