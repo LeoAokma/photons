@@ -42,7 +42,7 @@ public struct PanoramaJob: Codable {
         let dng = linearDNG ? DNGExportProgress(outputPixels:size.width * size.height * outputScale * outputScale,
                                                policy:processingPolicy ?? .automatic, report:progress) : nil
         if !linearDNG { progress(L10n.tr("21ce6456ecdb"), 0) }
-        let scene = try engine.renderComposite(plan, dngProgress:dng, didDecode: { index, total in
+        let scene = try engine.renderComposite(plan, dngProgress:dng, dngPolicy:linearDNG ? (processingPolicy ?? .automatic) : nil, didDecode: { index, total in
             if !linearDNG { work.decoded(index, total) }
         })
         var item=ExportItem(id:"panorama",name:PanoramaManifest.defaultName(snapshot.sourceURLs),cameraKey:plan.sources.first?.camera)

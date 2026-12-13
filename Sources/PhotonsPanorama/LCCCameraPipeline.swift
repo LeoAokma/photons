@@ -1,5 +1,6 @@
 import PhotonsLocalization
 import Foundation
+import os
 import CoreImage
 import PhotonsExtensions
 import PhotonsCore
@@ -163,15 +164,53 @@ enum LCCCameraPipeline {
         let brightness = (sum + missingSupport * (corrected / ratios).max()) / (support + missingSupport)
         return corrected + weights * (ratios * brightness - corrected)
     }
-    static func develop(_ raw:CameraMosaic,gain:LCCCameraGainMap,whiteBalance:(Float,Float)?,highlightNeutral:SIMD3<Double>?=nil,size:CGSize,scale:Double,
-                        cancellation:PanoramaCancellation = .init(), didCorrectRows: ((Int,Int)->Void)? = nil) throws->CIImage {
-        let highlightColors=gain.clippedColors ?? LCCClippedColorMap(raw:raw,gain:gain,fallback:highlightNeutral)
-        var prepared=raw.samples,peak=1.0
-        for y in stride(from:0,to:raw.height,by:2) {
-            if y%64==0 {
+    /// Process intact 2×2 CFA cells. Every worker reads the original mosaic and
+    /// writes disjoint row pairs. Only the per-strip maximum needs a reduction.
+    static func correctedMosaic(_ raw: CameraMosaic, gain: LCCCameraGainMap,
+                                highlightNeutral: SIMD3<Double>? = nil,
+                                cancellation: PanoramaCancellation = .init(),
+                                workers: () -> Int = { 1 }, didCorrectRows: ((Int,Int)->Void)? = nil) throws
+        -> (samples: [Float], peak: Double) {
+        try cancellation.check()
+        guard raw.width > 0, raw.height > 0, raw.width.isMultiple(of:2), raw.height.isMultiple(of:2),
+              raw.samples.count / raw.width == raw.height, raw.samples.count % raw.width == 0 else {
+            throw PanoramaFailure(L10n.tr("a0c9e40082d3"))
+        }
+        let highlightColors = gain.clippedColors ?? LCCClippedColorMap(raw:raw,gain:gain,fallback:highlightNeutral)
+        var prepared = [Float](repeating:0, count:raw.samples.count)
+        let maximum = OSAllocatedUnfairLock(initialState: 1.0)
+        try prepared.withUnsafeMutableBufferPointer { buffer in
+            guard let base = buffer.baseAddress else { return }
+            // concurrentPerform joins before this borrow ends. Each strip starts
+            // and ends on an even sensor row, including the short last strip.
+            nonisolated(unsafe) let destination = base
+            let strip = 32
+            var row = 0, nextProgress = 0
+            while row < raw.height {
                 try cancellation.check()
-                if y%512==0 { didCorrectRows?(y,raw.height) }
+                if row >= nextProgress {
+                    didCorrectRows?(row, raw.height)
+                    nextProgress = row + 512
+                }
+                let first = row
+                let count = min(max(1, workers()), (raw.height - first + strip - 1) / strip)
+                DispatchQueue.concurrentPerform(iterations:count) { index in
+                    let start = first + index * strip
+                    let peak = correctRows(start..<min(start+strip, raw.height), raw:raw, gain:gain,
+                                           highlightColors:highlightColors, destination:destination)
+                    maximum.withLock { $0 = max($0, peak) }
+                }
+                row += count * strip
             }
+        }
+        try cancellation.check()
+        return (prepared, maximum.withLock { $0 })
+    }
+
+    private static func correctRows(_ rows: Range<Int>, raw: CameraMosaic, gain: LCCCameraGainMap,
+                                    highlightColors: LCCClippedColorMap, destination: UnsafeMutablePointer<Float>) -> Double {
+        var peak = 1.0
+        for y in stride(from:rows.lowerBound,to:rows.upperBound,by:2) {
             for x in stride(from:0,to:raw.width,by:2) {
                 let g=gain.gain((Double(x)+1)/Double(raw.width),(Double(y)+1)/Double(raw.height)),common=sqrt(g.y*g.w)
                 var original = SIMD4<Float>.zero, fraction = SIMD4<Float>.zero
@@ -190,10 +229,18 @@ enum LCCCameraPipeline {
                 peak=max(peak,Double(corrected.max()))
                 for site in 0..<4 {
                     let c=raw.pattern[site],divisor=(c==1 || c==3) ? common:g[c]
-                    prepared[(y+site/2)*raw.width+x+site%2]=corrected[c]/divisor
+                    destination[(y+site/2)*raw.width+x+site%2]=corrected[c]/divisor
                 }
             }
         }
+        return peak
+    }
+
+    static func develop(_ raw:CameraMosaic,gain:LCCCameraGainMap,whiteBalance:(Float,Float)?,highlightNeutral:SIMD3<Double>?=nil,size:CGSize,scale:Double,
+                        cancellation:PanoramaCancellation = .init(), workers: () -> Int = { 1 },
+                        didCorrectRows: ((Int,Int)->Void)? = nil) throws->CIImage {
+        let (prepared, peak) = try correctedMosaic(raw, gain:gain, highlightNeutral:highlightNeutral,
+            cancellation:cancellation, workers:workers, didCorrectRows:didCorrectRows)
         let normalization=max(1,peak*4)
         let dng=raw.dng(samples:prepared,gainOpcode:gain.opcode(for:raw,normalization:normalization))
         guard let filter=CIRAWFilter(imageData:dng.data,identifierHint:"com.adobe.raw-image") else {throw PanoramaFailure(L10n.tr("a0c9e40082d3"))}

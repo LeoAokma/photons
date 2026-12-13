@@ -322,6 +322,8 @@ public final class PanoramaEngine {
     public func renderComposite(_ plan: PanoramaPlan, cancellation: PanoramaCancellation = .init(),
                                 outputLongEdge: Int? = nil,
                                 dngProgress: DNGExportProgress? = nil,
+                                dngPolicy: DNGProcessingPolicy? = nil,
+                                externalPower: (@Sendable () -> Bool)? = nil,
                                 didDecode: (Int, Int) -> Void = { _, _ in },
                                 progress: Progress = { _ in }) throws -> CIImage {
         guard plan.isRegistered else {throw PanoramaFailure(L10n.tr("57119ed82d7a"))}
@@ -346,8 +348,10 @@ public final class PanoramaEngine {
                 if lcc.cameraGains.indices.contains(i),let saved=lcc.cameraGains[i] {
                     let map = try saved.restoringHighlights(for: source, neutral: lcc.highlightNeutral)
                     let raw=try LCCCameraPipeline.read(source)
+                    var budget = dngPolicy.map { DNGWorkerBudget(policy:$0, externalPower:externalPower) }
                     input = try LCCCameraPipeline.develop(raw,gain:map,whiteBalance:lcc.whiteBalance,
-                        highlightNeutral:lcc.highlightNeutral,size:source.size,scale:scale,cancellation:cancellation) { y, height in
+                        highlightNeutral:lcc.highlightNeutral,size:source.size,scale:scale,cancellation:cancellation,
+                        workers:{ budget?.current() ?? 1 }) { y, height in
                             dngProgress?.developing(i, total:total, fraction:0.15 + 0.5 * Double(y)/Double(height), correcting:true)
                         }
                     hasCameraGain = true

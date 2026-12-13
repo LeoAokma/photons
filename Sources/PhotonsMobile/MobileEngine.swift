@@ -549,7 +549,8 @@ actor MobileEngine {
         if let plan {
             let work = PanoramaExportProgress(report: progress)
             let scene = try PanoramaEngine().renderComposite(plan, cancellation: cancellation, outputLongEdge: settings.longEdge > 0 ? settings.longEdge : nil,
-                                                             dngProgress:dng, didDecode: { if dng == nil { work.decoded($0, $1) } })
+                                                             dngProgress:dng, dngPolicy:dng == nil ? nil : .automatic, externalPower:externalPower,
+                                                             didDecode: { if dng == nil { work.decoded($0, $1) } })
             var outputManifest = manifest ?? PanoramaManifest(plan: plan)
             if settings.cropUncovered { outputManifest.initialCrop = plan.coverage?.editableCrop }
             let packet = try outputManifest.encoded()

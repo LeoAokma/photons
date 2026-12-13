@@ -23,6 +23,31 @@ final class LCCCameraTests:XCTestCase {
         p.captures[0].grid=LCCMeasurementGrid(x:(0..<w).map{(Double($0)+0.5)/Double(w)*36-18},y:(0..<h).map{12-(Double($0)+0.5)/Double(h)*24},channels:["R","G1","B","G2"],values:LCCMeasurementGrid.pack(values),space:"camera-cfa-normalized-v2")
         return p
     }
+    func testParallelGainPreservesClippedSamplesAndPeakAcrossShortLastStrip() throws {
+        var raw = fixture()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).dng")
+        defer { try? FileManager.default.removeItem(at:url) }
+        try raw.dng().data.write(to:url)
+        let source = try PanoramaSource(url:url)
+        let map = LCCCameraGainMap(field:try LCCCorrectionField(profile:profile(),orientation:.landscape),
+            source:source, origin:.zero, panoramaSize:source.size,
+            sensor:SensorSize(width:36,height:24,source:"test"), offset:.zero)
+        raw.samples[32*raw.width] = 0.995
+        raw.samples[raw.samples.count-2] = 1
+        let colors = map.preparingHighlights(raw, neutral:neutral)
+        let serial = try LCCCameraPipeline.correctedMosaic(raw, gain:colors)
+        var limits = [3, 1, 6]
+        let parallel = try LCCCameraPipeline.correctedMosaic(raw, gain:colors, workers:{ limits.removeFirst() })
+        XCTAssertTrue(limits.isEmpty)
+        XCTAssertEqual(parallel.peak, serial.peak)
+        XCTAssertEqual(parallel.samples, serial.samples)
+        let token = PanoramaCancellation()
+        XCTAssertThrowsError(try LCCCameraPipeline.correctedMosaic(raw, gain:colors,
+            cancellation:token, workers:{ 4 }, didCorrectRows:{ _,_ in token.cancel() })) {
+            XCTAssertTrue($0 is CancellationError)
+        }
+    }
+
     func testCFAStageRemovesShadingAndPreservesWBMeaning() throws {
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true);defer {try? FileManager.default.removeItem(at:dir)}
