@@ -148,7 +148,10 @@ public enum RawLosslessJPEG {
         _ tiles: [[UInt16]], width: Int, height: Int,
         components: Int = 2, precision: Int = 16
     ) -> [HuffmanTable] {
-        var histograms = [[Int]](repeating: [Int](repeating: 0, count: 17), count: components)
+        // Keep each component's 17 categories adjacent. Avoid nested Array writeback
+        // and its uniqueness check on every single sample in the image.
+        let categories = 17
+        var histograms = [Int](repeating: 0, count: components * categories)
         let mask: Int32 = (1 << Int32(precision)) - 1
         let half: Int32 = 1 << (Int32(precision) - 1)
         let xc = width / components
@@ -166,13 +169,16 @@ public enum RawLosslessJPEG {
                             var d = (value - predicted) & mask
                             if d >= half { d -= (1 << precision) }
                             let category = d == 0 ? 0 : Int(Int32.bitWidth - (d > 0 ? d : -d).leadingZeroBitCount)
-                            histograms[c][category] += 1
+                            histograms[c * categories + category] += 1
                         }
                     }
                 }
             }
         }
-        return histograms.map { canonicalTable(fromHistogram: $0) }
+        return (0..<components).map { c in
+            let start = c * categories
+            return canonicalTable(fromHistogram: Array(histograms[start..<(start + categories)]))
+        }
     }
 
     /// Shannon lengths + Kraft repair → canonical codes, deterministic for a given histogram.

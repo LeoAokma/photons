@@ -148,6 +148,25 @@ final class RawLosslessJPEGTests: XCTestCase {
         try roundTrip(tile, width: w, height: h, tables: tables)
     }
 
+    func testInterleavedHistogramsMatchIndependentChannelTables() {
+        let width = 47, height = 29
+        let channels: [[UInt16]] = (0..<4).map { c in
+            (0..<(width * height)).map { i in
+                UInt16(truncatingIfNeeded: i * [0, 3, 977, 32768][c])
+            }
+        }
+        for count in 1...4 {
+            let interleaved = (0..<(width * height)).flatMap { i in channels.prefix(count).map { $0[i] } }
+            let tables = RawLosslessJPEG.buildTables([interleaved, Array(interleaved.reversed())],
+                width:width * count, height:height, components:count)
+            for c in 0..<count {
+                let expected = RawLosslessJPEG.buildTables([channels[c], Array(channels[count-c-1].reversed())],
+                    width:width, height:height, components:1)
+                XCTAssertEqual(tables[c], expected[0])
+            }
+        }
+    }
+
     func testBuiltTablesAreValidPrefixCodes() {
         var rng = SplitMix64(seed: 7)
         var tile = [UInt16](repeating: 0, count: 128 * 128)
