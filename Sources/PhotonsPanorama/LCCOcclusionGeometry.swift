@@ -45,7 +45,10 @@ enum LCCOcclusionGeometry {
                             result.excluded.insert(at(n))
                             n += 1
                         }
-                        guard n < length/2, green[at(min(length-1, n+3))] >= 4*cutoff else { continue }
+                        // A hard diagonal scene edge can approximate a short arc.
+                        // Require an actual falloff band on the illuminated side.
+                        guard n < length/2, green[at(n)] <= 8*cutoff,
+                              green[at(min(length-1, n+3))] >= 4*cutoff else { continue }
                         let a = log2(max(green[at(n-1)], cutoff/64) / cutoff)
                         let b = log2(green[at(n)] / cutoff)
                         let position = Double(n-1) - a/(b-a)

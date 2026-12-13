@@ -83,8 +83,8 @@ struct MobileLCCSheet: View {
             if panorama == nil, !traditional, let image = (showingOriginal ? original?.image : reviewed?.frame.image) ?? original?.image {
                 Section {
                     if reviewed != nil { LCCPreviewComparison(showingOriginal:$showingOriginal) }
-                    if hasBlendedPosition {
-                        Text(L10n.tr("lcc.position.blended")).font(.caption).foregroundStyle(.secondary)
+                    if hasBlendedPosition, let offsets = reviewed?.plan.lccState?.weightedOffsets {
+                        Text(LCCWeightedOffset.explanation(for:offsets)).font(.caption).foregroundStyle(.secondary)
                     }
                     GeometryReader { viewport in
                         MobilePhotoCanvas(image:image,hdr:model.hdr,identity:(model.active?.id ?? "lcc") + (manual ? "-align" : "-review"),

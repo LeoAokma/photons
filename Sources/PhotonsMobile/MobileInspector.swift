@@ -46,8 +46,8 @@ struct MobileInspector: View {
                         if let lcc = plan.lccState {
                             Label(lcc.profileName, systemImage: "checkmark.seal")
                             Text(String(format: L10n.tr("ipad.0858f5e8bf0a"), lcc.coveredFraction * 100)).font(.caption)
-                            if lcc.weightedOffsets != nil {
-                                Text(L10n.tr("lcc.position.blendedApplied")).font(.caption).foregroundStyle(.secondary)
+                            if let offsets = lcc.weightedOffsets {
+                                Text(LCCWeightedOffset.explanation(for:offsets, applied:true)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         if let note = model.lccPositionNote { Text(note).font(.caption).foregroundStyle(.orange) }

@@ -19,6 +19,17 @@ enum LCCSinglePhotoScorer {
         let usesLegacy: Bool
         /// Posterior RMS separation about the representative point, in mm.
         let spreadMM: Double
+        var protectsCutoff = false
+
+        /// Single guarded hypotheses also need a map and must not be saved
+        /// as confirmed physical readings.
+        var weightedOffsets: [LCCWeightedOffset]? {
+            guard candidates.count > 1 || protectsCutoff || strength < 1 else { return nil }
+            return candidates.map {
+                LCCWeightedOffset(offsetMM:$0.offsetMM, weight:$0.weight * strength,
+                                  profileScale:$0.profileScale, protectsCutoff:protectsCutoff ? true : nil)
+            }
+        }
     }
 
     private static let width = 48, height = 36
@@ -164,8 +175,20 @@ enum LCCSinglePhotoScorer {
                 valid.append(good); logRGB.append(good ? channels(v) : .zero)
             }
         }
+        let boundary = hasReading ? LCCOcclusionGeometry.Boundary() : LCCOcclusionGeometry.boundary(
+            green: (0..<count).map { Double(raster.rgba[$0*4+1]) }, width:width, height:height, sensor:sensor)
+        for i in boundary.excluded {
+            valid[i] = false
+            logRGB[i] = .zero
+        }
         guard valid.filter({ $0 }).count >= 100 else { return nil }
-        if let p = legacyOffset, xRange.contains(p.x), yRange.contains(p.y) {
+        if let p = try LCCOcclusionGeometry.solve(boundary, field:field, footprint:footprint,
+                                                  xRange:xRange, yRange:yRange, cancellation:cancellation) {
+            return Result(offsetMM:p, bestOffsetMM:p,
+                          candidates:[.init(offsetMM:p, profileScale:field.profileScale, weight:1)],
+                          strength:1, usesLegacy:false, spreadMM:0, protectsCutoff:true)
+        }
+        if boundary.points.isEmpty, let p = legacyOffset, xRange.contains(p.x), yRange.contains(p.y) {
             let scale = field.profileScale * LCCProfileFootprint.scale(for: [footprint], offset: p)
             if uniformAfterCorrection(raster: raster, points: points, field: field.scaled(by: scale), offset: p) {
                 return Result(offsetMM: p, bestOffsetMM: p, candidates: [.init(offsetMM: p, profileScale: scale, weight: 1)],

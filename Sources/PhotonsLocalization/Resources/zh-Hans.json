@@ -1422,6 +1422,7 @@
   "lcc.position.geometry": "缺少可用的传感器或相对位置记录，请检查拼接信息。",
   "lcc.position.approximateCenter": "估计的中心位置",
   "lcc.position.blended": "这张照片与多个移轴位置都吻合，校正时混合使用这些位置的增益图。示意图显示估计的中心位置。要保存单一移轴读数，请手动指定位置并确认预览。",
+  "lcc.position.occlusion": "根据遮挡弧线和标定像圈估算光轴，保留遮挡区的暗角。要保存移轴读数，请手动指定位置并确认预览。",
   "lcc.position.blendedApplied": "已应用的校正混合了多个可能移轴位置的增益图。",
   "lcc.position.estimated": "位置仅为画面估算，并非实测移轴读数。场景颜色可能影响结果，可选择源照片或成片画面中心手动指定基准。",
   "lcc.position.manual": "使用所选源照片的手动位置基准。",

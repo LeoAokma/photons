@@ -194,8 +194,8 @@ final class LCCWindowModel: ObservableObject {
                         let result=try LCCCorrectionEngine.single(scene:source,profile:profile,position:suppliedPosition ? position:nil,refine:refine,physicalPosition:pictureCenter,reading:suppliedPosition ? nil:reading,body:body,orientation:orientation,cancellation:token,progress:progress)
                         plan=result.plan;provenance=PanoramaManifest(plan:plan)
                         solvedOffset=CGPoint(x:-result.position.x,y:-result.position.y)
-                        if provenance.weightedOffsets != nil {
-                            explanation=L10n.tr("lcc.position.blended")
+                        if let offsets = provenance.weightedOffsets {
+                            explanation=LCCWeightedOffset.explanation(for:offsets)
                         } else {
                             explanation=L10n.tr(suppliedPosition && !refine ? "lcc.position.manual":"lcc.position.estimated")
                         }

@@ -58,9 +58,7 @@ public enum LCCCorrectionEngine {
                     sensor:sensor, body:body, orientation:orientation, reading:reading, legacyOffset:legacy?.offsetMM,
                     engine:engine, cancellation:cancellation) {
                 offset = spatial.offsetMM
-                if spatial.candidates.count > 1 {
-                    mixture = spatial.candidates.map { LCCWeightedOffset(offsetMM:$0.offsetMM, weight:$0.weight * spatial.strength) }
-                }
+                mixture = spatial.weightedOffsets
             } else {
                 offset = try reference.get().offsetMM
             }
