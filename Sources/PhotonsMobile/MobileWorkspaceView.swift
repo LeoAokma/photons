@@ -83,6 +83,7 @@ public struct MobileWorkspaceView: View {
         }
         .preferredColorScheme(.dark).tint(.orange)
         .task {
+            PhotonsSubscriptions.shared.start()
             if !checkedBuildGuide {
                 checkedBuildGuide = true
                 let history = MobileGuideHistory.launchHistory, build = MobileGuideHistory.currentBuild
@@ -142,7 +143,12 @@ public struct MobileWorkspaceView: View {
         .environment(\.locale,Locale(identifier: L10n.resolveLanguage(
             preference: ProcessInfo.processInfo.environment["PHOTONS_LANGUAGE"] ?? languagePreference,
             preferredLanguages: preferredLanguages)))
-        .onChange(of: scenePhase) { _,phase in if phase == .active { preferredLanguages = Locale.preferredLanguages } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                preferredLanguages = Locale.preferredLanguages
+                Task { await PhotonsSubscriptions.shared.refresh() }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
             preferredLanguages = Locale.preferredLanguages
         }

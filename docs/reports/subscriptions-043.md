@@ -1,0 +1,21 @@
+# Photons Studio 双端订阅和 TestFlight 0.4.3
+
+起点为 `ac6a23f8`（0.4.0 build 2）。分支 `codex/storekit-basic-omni`。本系列为本地新实现，无外部移植、PR 或 issue。提交用唯一追踪编号与 Git 标题关联，后续记录补写对应哈希。
+
+|编号|验收目标|依赖|
+|---|---|---|
+|SUB-01|双端统一 Apple 权益和商品目录|起点|
+|SUB-02|0.4.1 双端订阅界面与购买恢复|SUB-01|
+|SUB-03|Mac 照片导出按功能检查权益|SUB-02|
+|SUB-04|iPad 照片导出按功能检查权益|SUB-02|
+|SUB-05|0.4.2 关闭前提醒未导出接片|SUB-03、04|
+|TF043-TEST|Xcode StoreKit 模拟交易回归|SUB-01 至 05|
+|TF043-BUILD|0.4.3（1）双端版本与发布前验证|TF043-TEST|
+|TF043-MAC / IPAD|归档、签名、上传|TF043-BUILD|
+|TF043-VERIFY|Apple 处理、商品与测试组核对|MAC、IPAD|
+
+## SUB-01 共享权益
+
+在 PhotonsWorkspaceUI 的 PhotonsSubscriptions 中定义体验、Basic、Omni 三种权限。仅接受 Apple 签名验证通过的在册商品。一个订阅组 Photons Studio，产品前缀 com.leoaokma.photons，后缀为 basic.monthly、basic.yearly（等级 2）和 omni.monthly、omni.yearly（等级 1）。在 Mac AppDelegate 和 iPad MobileWorkspaceView 启动监听，在前台刷新。导出时重读 StoreKit 当前权益，离线沿用 StoreKit 在本机提供的验证结果，不依赖价格列表。恢复购买仅由用户发起。Tests/StoreKit/Photons.storekit 的美元价格仅用于 Xcode 测试，不参与生产构建或定价。
+
+本次 swift build -c release --target PhotonsWorkspaceUI 及 swift build -c release --target PhotonsUITests -Xswiftc -enable-testing 成功。xcrun xctest -XCTest PhotonsUITests.PhotonsSubscriptionTests .build/release/PhotonsUITests.xctest 通过 2/2。独立命令行 SKTestSession 探针缺少 Xcode 测试宿主，无法启动，交易测试移至 TF043-TEST。未验证真实账号跨设备同步和离线续订。回退前应先撤销依赖此模块的改动。

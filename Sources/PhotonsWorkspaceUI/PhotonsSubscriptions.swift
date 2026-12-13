@@ -1,0 +1,102 @@
+import Combine
+import Foundation
+import StoreKit
+
+public enum PhotonsTier: Int, Comparable, Sendable {
+    case preview, basic, omni
+
+    public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    public var productIDs: [String] {
+        switch self {
+        case .preview: return []
+        case .basic: return ["com.leoaokma.photons.basic.monthly", "com.leoaokma.photons.basic.yearly"]
+        case .omni: return ["com.leoaokma.photons.omni.monthly", "com.leoaokma.photons.omni.yearly"]
+        }
+    }
+
+    public static func tier(for productID: String) -> Self? {
+        [Self.basic, .omni].first { $0.productIDs.contains(productID) }
+    }
+
+    public static func offerings(for requirement: Self) -> [String] {
+        requirement == .omni ? omni.productIDs : basic.productIDs + omni.productIDs
+    }
+}
+
+/// Only verified transactions from StoreKit's current entitlements enter this projection.
+/// StoreKit includes billing grace and excludes expired and revoked purchases, even on restore.
+struct SubscriptionEntitlement {
+    let productID: String
+    let revoked: Bool
+    let upgraded: Bool
+
+    var tier: PhotonsTier {
+        guard !revoked, !upgraded else { return .preview }
+        return PhotonsTier.tier(for: productID) ?? .preview
+    }
+}
+
+@MainActor
+public final class PhotonsSubscriptions: ObservableObject {
+    public static let shared = PhotonsSubscriptions()
+    @Published public private(set) var tier: PhotonsTier = .preview
+    private var listener: Task<Void, Never>?
+    private var lookup: Task<PhotonsTier, Never>?
+    private var needsAnotherRead = false
+
+    private init() {}
+
+    public func start() {
+        guard listener == nil else { return }
+        listener = Task {
+            for await update in Transaction.updates {
+                await accept(update)
+            }
+        }
+        Task { await refresh() }
+    }
+
+    // Consult Apple's on-device transaction history on each export. Catalog availability
+    // and network errors when loading prices do not determine an existing subscriber's access.
+    @discardableResult
+    public func refresh() async -> PhotonsTier {
+        if let lookup {
+            needsAnotherRead = true
+            return await lookup.value
+        }
+        let task = Task {
+            var highest: PhotonsTier
+            repeat {
+                needsAnotherRead = false
+                highest = .preview
+                for await result in Transaction.currentEntitlements {
+                    guard case .verified(let transaction) = result else { continue }
+                    let entitlement = SubscriptionEntitlement(productID: transaction.productID,
+                        revoked: transaction.revocationDate != nil, upgraded: transaction.isUpgraded)
+                    highest = max(highest, entitlement.tier)
+                }
+                // A newer transaction may have arrived while iterating the previous snapshot.
+            } while needsAnotherRead
+            tier = highest
+            lookup = nil
+            return highest
+        }
+        lookup = task
+        return await task.value
+    }
+
+    @discardableResult
+    public func accept(_ result: VerificationResult<Transaction>) async -> Bool {
+        guard case .verified(let transaction) = result,
+              PhotonsTier.tier(for: transaction.productID) != nil else { return false }
+        await refresh()
+        await transaction.finish()
+        return true
+    }
+
+    public func restore() async throws {
+        try await AppStore.sync()
+        await refresh()
+    }
+}

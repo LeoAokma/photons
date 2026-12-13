@@ -1,0 +1,134 @@
+{
+  "identifier": "81EED7AB",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_failTransactionsEnabled": false,
+    "_askToBuyEnabled": false,
+    "_billingIssuesEnabled": false,
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "640001",
+      "localizations": [],
+      "name": "Photons Studio",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "4.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "4120000",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Export all photos, including LCC and panoramas.",
+              "displayName": "Photons Omni Monthly",
+              "locale": "en_US"
+            },
+            {
+              "description": "导出全部照片，包括 LCC 校正和全景接片。",
+              "displayName": "Photons Omni 月付",
+              "locale": "zh_Hans"
+            }
+          ],
+          "productID": "com.leoaokma.photons.omni.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Photons Omni Monthly",
+          "subscriptionGroupID": "640001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "49.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "4120001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Export all photos, including LCC and panoramas.",
+              "displayName": "Photons Omni Yearly",
+              "locale": "en_US"
+            },
+            {
+              "description": "导出全部照片，包括 LCC 校正和全景接片。",
+              "displayName": "Photons Omni 年付",
+              "locale": "zh_Hans"
+            }
+          ],
+          "productID": "com.leoaokma.photons.omni.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Photons Omni Yearly",
+          "subscriptionGroupID": "640001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "1.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "4120002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Export photos with standard adjustments.",
+              "displayName": "Photons Basic Monthly",
+              "locale": "en_US"
+            },
+            {
+              "description": "导出已完成基本调整的照片。",
+              "displayName": "Photons Basic 月付",
+              "locale": "zh_Hans"
+            }
+          ],
+          "productID": "com.leoaokma.photons.basic.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Photons Basic Monthly",
+          "subscriptionGroupID": "640001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "19.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "4120003",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Export photos with standard adjustments.",
+              "displayName": "Photons Basic Yearly",
+              "locale": "en_US"
+            },
+            {
+              "description": "导出已完成基本调整的照片。",
+              "displayName": "Photons Basic 年付",
+              "locale": "zh_Hans"
+            }
+          ],
+          "productID": "com.leoaokma.photons.basic.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Photons Basic Yearly",
+          "subscriptionGroupID": "640001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

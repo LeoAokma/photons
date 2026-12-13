@@ -70,7 +70,7 @@ let package = Package(
         .target(name: "PhotonsUI", dependencies: ["PhotonsWorkspaceUI", "PhotonsLocalization","PhotonsCore", "PhotonsExport", "PhotonsCatalog",
                                                   "PhotonsExtensions", "PhotonsPanorama", "PhotonsFileAccess", "PhotonsJobs"],
                 resources: []),
-        .executableTarget(name: "PhotonsApp", dependencies: ["PhotonsCore", "PhotonsExport", "PhotonsCatalog", "PhotonsUI", "PhotonsFileAccess"]),
+        .executableTarget(name: "PhotonsApp", dependencies: ["PhotonsWorkspaceUI", "PhotonsCore", "PhotonsExport", "PhotonsCatalog", "PhotonsUI", "PhotonsFileAccess"]),
         .testTarget(name: "PhotonsJobsTests", dependencies: ["PhotonsJobs", "PhotonsCatalog"]),
         .testTarget(name: "PhotonsFileAccessTests", dependencies: ["PhotonsFileAccess"]),
         .testTarget(name: "PhotonsCoreTests", dependencies: ["PhotonsCore", "PhotonsExport"]),

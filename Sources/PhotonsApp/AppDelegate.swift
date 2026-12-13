@@ -3,6 +3,7 @@ import PhotonsCore
 import PhotonsFileAccess
 import PhotonsCatalog
 import PhotonsUI
+import PhotonsWorkspaceUI
 
 /// Launch options. Deliberately hand-parsed (same reason as `photonsctl`: the acceptance harness
 /// must keep working while the app is mid-refactor).
@@ -46,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fflush(stdout); exit(result)
         }
 
+        PhotonsSubscriptions.shared.start()
+
         if let smoke = args.value("--ui-smoke") {
             runSmoke(args, library: smoke, bench: false)
             return
@@ -88,6 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await PhotonsSubscriptions.shared.refresh() }
     }
 
     private func newWindow() -> EditorWindowController {
