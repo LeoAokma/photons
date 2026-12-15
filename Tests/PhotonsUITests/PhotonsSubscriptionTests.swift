@@ -2,6 +2,21 @@ import XCTest
 @testable import PhotonsWorkspaceUI
 
 final class PhotonsSubscriptionTests: XCTestCase {
+    func testMacIIQBetaRequiresMatchingBuildTwoMarker() {
+        var info: [String: Any] = ["CFBundleShortVersionString": "0.4.4", "CFBundleVersion": "2"]
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["PhotonsOpenTestFlight"] = "0.4.4-1"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["PhotonsOpenTestFlight"] = "0.4.4-2"
+        #if os(macOS)
+        XCTAssertFalse(PhotonsBilling.subscriptionsEnabled(in: info))
+        #else
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        #endif
+        info["CFBundleVersion"] = "3"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+    }
+
     func testOnlyExplicitlyMarkedBetaAllowsOpenExports() {
         var info: [String: Any] = ["CFBundleShortVersionString": "0.4.4", "CFBundleVersion": "1"]
         XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))

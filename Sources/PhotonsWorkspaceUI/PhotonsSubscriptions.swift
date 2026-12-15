@@ -9,10 +9,13 @@ public enum PhotonsBilling {
 
     static func subscriptionsEnabled(in info: [String: Any]) -> Bool {
         guard let marker = info["PhotonsOpenTestFlight"] as? String,
-              marker == "0.4.4-1",
               let version = info["CFBundleShortVersionString"] as? String,
-              let build = info["CFBundleVersion"] as? String else { return true }
-        return marker != "\(version)-\(build)"
+              let build = info["CFBundleVersion"] as? String,
+              marker == "\(version)-\(build)" else { return true }
+        #if os(macOS)
+        if marker == "0.4.4-2" { return false }
+        #endif
+        return marker != "0.4.4-1"
     }
 
     public static var omniSuffix: String { enabled ? " · Omni" : "" }
