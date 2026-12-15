@@ -1,10 +1,75 @@
 #if os(macOS)
+import CoreImage
 import Foundation
 import XCTest
 @testable import PhotonsCore
 @testable import PhotonsPanorama
 
 final class IQ4LCCTests: XCTestCase {
+    func testFivePortraitFramesRegisterAcrossTheHorizontalAxis() throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_IIQ_STITCH"] else {
+            throw XCTSkip("Set PHOTONS_TEST_IIQ_STITCH to the P0001633–1637 folder")
+        }
+        let directory = URL(fileURLWithPath: path)
+        let urls = (1633...1637).map { directory.appendingPathComponent("P000\($0).IIQ") }
+        let cache = IIQImageCache.shared
+        let library = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        cache.activate(library: library)
+        defer { cache.activate(library: library.appendingPathComponent("next")) }
+        for url in urls { cache.register(url, library: library) }
+
+        let engine = PanoramaEngine()
+        let plan = try engine.analyze(urls: urls)
+        XCTAssertTrue(plan.isRegistered)
+        XCTAssertNotNil(plan.preview)
+        XCTAssertEqual(plan.sources.count, 5)
+        for source in plan.sources {
+            XCTAssertEqual(source.orientation, 8)
+            XCTAssertEqual(source.size, CGSize(width: 10652, height: 14204))
+        }
+        // This sequence pans across the scene. Sideways pixels fitted into the same
+        // portrait rectangles would move vertically instead.
+        XCTAssertGreaterThan(plan.size.width, 19000)
+        XCTAssertEqual(plan.size.height, 14204, accuracy: 300)
+        let restored = try PanoramaSnapshot(plan: plan).plan()
+        let output = try engine.renderComposite(restored, outputLongEdge: 1200)
+        XCTAssertEqual(output.extent.width, 1200, accuracy: 1)
+        XCTAssertEqual(output.extent.height, 1200 * plan.size.height / plan.size.width, accuracy: 1)
+        XCTAssertNotNil(engine.context.createCGImage(output, from: output.extent))
+        print("IQ4 portrait stitch", plan.size, plan.origins, output.extent.size)
+    }
+
+    func testPortraitOrientationSurvivesDevelopmentAndPlateConversion() throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_IIQ_PORTRAIT"] else {
+            throw XCTSkip("Set PHOTONS_TEST_IIQ_PORTRAIT to P0001633.IIQ")
+        }
+        let url = URL(fileURLWithPath: path)
+        let source = try PanoramaSource(url: url)
+        XCTAssertEqual(source.orientation, 8)
+        XCTAssertEqual(source.size, CGSize(width: 10652, height: 14204))
+        XCTAssertEqual(source.sensor?.width, 40)
+        XCTAssertEqual(source.sensor?.height, 53.4)
+
+        let cache = IIQImageCache.shared
+        let library = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        cache.activate(library: library)
+        defer { cache.activate(library: library.appendingPathComponent("next")) }
+        cache.register(url, library: library)
+        // Check the actual RAW output before the stitcher fits it to the planned rectangle.
+        let filter = try XCTUnwrap(RAWDecoder.developmentFilter(for: url))
+        XCTAssertEqual(filter.orientation.rawValue, 8)
+        XCTAssertEqual(filter.outputImage?.extent.size, source.size)
+        XCTAssertEqual(try ImageSourceDecoder.size(at: url), ImageSize(width: 10652, height: 14204))
+        let raw = try LCCCameraPipeline.read(source, maxDimension: 512)
+        XCTAssertEqual(raw.orientation, source.orientation)
+        let preview = LCCCameraPipeline.cameraImage(raw)
+        XCTAssertGreaterThan(preview.extent.height, preview.extent.width)
+        try source.withPlateSource { plate in
+            XCTAssertEqual(plate.orientation, source.orientation)
+            XCTAssertEqual(plate.size, source.size)
+        }
+    }
+
     private func sample() throws -> URL {
         guard let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_IIQ"] else {
             throw XCTSkip("Set PHOTONS_TEST_IIQ to P0007775.IIQ")

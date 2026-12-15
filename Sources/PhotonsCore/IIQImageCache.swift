@@ -101,7 +101,17 @@ public final class IIQImageCache: @unchecked Sendable {
                     let attr = try fm.attributesOfItem(atPath: source.path)
                     let identity = "\(source.standardizedFileURL.path)|\(attr[.systemFileNumber] ?? "")|\(attr[.size] ?? "")|\((attr[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
                     let dng = folder.appendingPathComponent(digest(identity) + ".dng")
-                    if !fm.fileExists(atPath: dng.path) { try IIQBayer.convert(source, to: dng) }
+                    if fm.fileExists(atPath: dng.path) {
+                        // Older conversions may have lost the IIQ rotation. Replace only
+                        // stale entries, leaving any mapping held by a live render intact.
+                        if let value = RAWDecoder.imageIOOrientation(of: source), ImageOrientation(exif: value) != nil,
+                           RAWDecoder.imageIOOrientation(of: dng) != value {
+                            try fm.removeItem(at: dng)
+                            try IIQBayer.convert(source, to: dng)
+                        }
+                    } else {
+                        try IIQBayer.convert(source, to: dng)
+                    }
                     return try body(dng)
                 }
             }
