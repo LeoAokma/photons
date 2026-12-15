@@ -33,12 +33,16 @@ public struct LCCCreationFrame: Identifiable, @unchecked Sendable {
         iso=(e[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
         exposureSeconds=(e[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue
         capturedAt=e[kCGImagePropertyExifDateTimeOriginal as String] as? String
-        var options:[CFString:Any]=[kCGImageSourceCreateThumbnailFromImageAlways:true,
-            kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:320]
-        #if os(macOS)
-        if IIQBayer.accepts(url) { options[kCGImageSourceCreateThumbnailFromImageAlways] = false }
-        #endif
-        thumbnail=imageSource.flatMap { CGImageSourceCreateThumbnailAtIndex($0,0,options as CFDictionary) }
+        thumbnail = imageSource.flatMap { imageSource in
+            #if os(macOS)
+            if IIQBayer.accepts(url) {
+                return RAWDecoder.imageIOPreview(url, maxPixelSize: 320, source: imageSource)?.image
+            }
+            #endif
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 320]
+            return CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary)
+        }
         jpeg=thumbnail.flatMap { LCCProfileBuilder.jpeg($0) }
     }
 }

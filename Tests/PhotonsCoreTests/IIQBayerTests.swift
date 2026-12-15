@@ -4,6 +4,31 @@ import XCTest
 @testable import PhotonsCore
 
 final class IIQBayerTests: XCTestCase {
+    func testOnlyUprightIIQPreviewsSkipTheQuarterTurn() {
+        let iiq = URL(fileURLWithPath: "portrait.IIQ")
+        let dng = URL(fileURLWithPath: "portrait.dng")
+        let portrait = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 3, height: 4))
+        let landscape = portrait.oriented(.left)
+        for turn in [ImageOrientation.left, .right] {
+            XCTAssertEqual(RAWDecoder.uprightPreview(portrait, url: iiq, orientation: turn).extent.size, portrait.extent.size)
+            XCTAssertEqual(RAWDecoder.uprightPreview(landscape, url: iiq, orientation: turn).extent.size, portrait.extent.size)
+            XCTAssertEqual(RAWDecoder.uprightPreview(portrait, url: dng, orientation: turn).extent.size, landscape.extent.size)
+        }
+    }
+
+    func testPortraitPreviewStrategiesKeepTheCameraRotation() throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_IIQ_PORTRAIT"] else {
+            throw XCTSkip("Set PHOTONS_TEST_IIQ_PORTRAIT to P0001633.IIQ")
+        }
+        let url = URL(fileURLWithPath: path)
+        let decoder = try RAWDecoder()
+        for strategy in PreviewStrategy.allCases {
+            let preview = try XCTUnwrap(decoder.preview(url, maxPixelSize: 512, strategy: strategy))
+            XCTAssertEqual(preview.orientation, .left)
+            XCTAssertEqual(preview.pixelSize, CGSize(width: 384, height: 512))
+        }
+    }
+
     func testOrientationOnlyChangesTheInlineShort() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

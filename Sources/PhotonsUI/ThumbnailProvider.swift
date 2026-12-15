@@ -482,17 +482,17 @@ public final class ThumbnailProvider: @unchecked Sendable {
     /// 308 — the key the three browsers share. Same document rules as `hdKey`; a different family.
     public static func hdJPEGKey(for asset: Asset, document: EditModel? = nil) -> ThumbKey {
         .hdJPEG(contentHash: asset.contentHash,
-                document: document ?? ThumbnailProvider.document(from: asset))
+                document: document ?? ThumbnailProvider.document(from: asset), sourceExtension: asset.ext)
     }
 
-    /// A neutral IIQ browser cell can display the camera JPEG without unpacking 150 MP.
+    /// A neutral IIQ browser cell can display the embedded preview without unpacking 150 MP.
     /// A live or saved edit still gets its normal document-keyed preview.
     public static func browserKey(for asset: Asset, document: EditModel? = nil) -> ThumbKey {
         #if os(macOS)
         if asset.ext.lowercased() == "iiq" {
             var edit = document ?? Self.document(from: asset)
             edit.resolvedDecoderVersion = nil
-            if edit == .neutral { return .preview(contentHash: asset.contentHash, tier: .t512) }
+            if edit == .neutral { return .preview(for: asset, tier: .t512) }
         }
         #endif
         return hdJPEGKey(for: asset, document: document)
@@ -567,7 +567,7 @@ public final class ThumbnailProvider: @unchecked Sendable {
             if let reason = plan.skipReason {
                 note { $0.skipReasons[reason, default: 0] += 1 }
             }
-            key = ThumbKey.preview(contentHash: asset.contentHash, tier: plan.tier)
+            key = ThumbKey.preview(for: asset, tier: plan.tier)
         }
 
         // 1. memory. Synchronous, so a cell that scrolls back into view draws in the same frame.
@@ -652,7 +652,7 @@ public final class ThumbnailProvider: @unchecked Sendable {
         // place (`LoupeController.upgradeStandIn`).
         let requested = ThumbnailProvider.effectiveTier(requested: .t1024, ext: asset.ext).tier
         for tier in [requested, .t512, .t256] where tier.rank <= requested.rank {
-            let preview = ThumbKey.preview(contentHash: asset.contentHash, tier: tier)
+            let preview = ThumbKey.preview(for: asset, tier: tier)
             if let cached = placeholderImage(for: preview.digest) { return cached }
             if cache.exists(preview), let data = cache.data(for: preview) {
                 guard let decoded = ThumbnailCache.decode(data),

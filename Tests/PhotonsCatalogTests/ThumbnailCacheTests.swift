@@ -45,6 +45,24 @@ final class ThumbnailCacheTests: XCTestCase {
 
     // MARK: ① key stability
 
+    func testIIQPreviewRevisionSeparatesOldPixelsAndRetainsContentOwnership() throws {
+        let cache = try ThumbnailCache(root: root)
+        let content = hash("b")
+        let old = ThumbKey.preview(contentHash: content, tier: .t512)
+        let current = ThumbKey.preview(contentHash: content, tier: .t512, sourceExtension: "IIQ")
+        XCTAssertNotEqual(old.digest, current.digest)
+        XCTAssertEqual(current.contentHash, old.contentHash)
+        XCTAssertEqual(old, .preview(contentHash: content, tier: .t512, sourceExtension: "dng"))
+        XCTAssertEqual(ThumbKey.hdJPEG(contentHash: content, document: .neutral, sourceExtension: "dng"),
+                       .hdJPEG(contentHash: content, document: .neutral))
+        try write(old, to: cache)
+        XCTAssertFalse(cache.exists(current))
+        try write(current, to: cache)
+        XCTAssertEqual(cache.removeAll(contentHash: content), 2)
+        XCTAssertFalse(cache.exists(old))
+        XCTAssertFalse(cache.exists(current))
+    }
+
     func testCachedDigestsAndHistogramNamesMatchLegacyHexEncoding() {
         func original(_ text: String) -> String {
             SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()

@@ -34,9 +34,8 @@ public struct PreviewOutcome: Sendable {
     /// Pixels of the embedded preview *before* scaling — this is the "禁止放大" budget.
     /// Measured: CR3 8192×5464, RAF 4416×2944, ARW 1616×1080, RW2 1920×1280 (§11.2).
     public let sourcePixelSize: CGSize
-    /// EXIF orientation that was applied while rendering, parsed by the same reader the decode path
-    /// uses (`RAWDecoder.sourceOrientation(of:)`). Both strategies return an **upright** bitmap, so
-    /// this is provenance — the same value `LinearImage.orientation` carries for this file.
+    /// Original EXIF orientation for provenance. Both preview strategies return upright pixels,
+    /// including when the camera already applied the rotation to its embedded preview.
     public let orientation: ImageOrientation
 
     public var longEdge: Int { Int(max(pixelSize.width, pixelSize.height)) }
@@ -103,9 +102,7 @@ extension RAWDecoder {
         // for a 1/4-scale decode.
         guard let ci = filter.previewImage else { return nil }
         let orientation = sourceOrientation(of: url)
-        // `previewImage` is the JPEG bytes as stored, transform not applied (§11.2) — so the
-        // orientation is ours to apply, with the same value the decode path records.
-        let oriented = ci.oriented(forExifOrientation: Int32(orientation.rawValue))
+        let oriented = uprightPreview(ci, url: url, orientation: orientation)
         guard let outcome = render(oriented, orientation: orientation, maxPixelSize: maxPixelSize) else {
             return nil
         }
@@ -114,8 +111,8 @@ extension RAWDecoder {
                               orientation: orientation)
     }
 
-    private static func imageIOPreview(_ url: URL, maxPixelSize: Int) -> PreviewOutcome? {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    package static func imageIOPreview(_ url: URL, maxPixelSize: Int, source: CGImageSource? = nil) -> PreviewOutcome? {
+        guard let src = source ?? CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             // The load-bearing line: `false` means "use the embedded thumbnail, do NOT decode the
             // image to synthesise one". With `true`, ImageIO would happily do a full RAW decode
@@ -134,7 +131,7 @@ extension RAWDecoder {
         }
         // Re-render through sRGB so an AdobeRGB embedded thumbnail does not shift the whole grid.
         let orientation = sourceOrientation(of: url)
-        let ci = CIImage(cgImage: cg).oriented(forExifOrientation: Int32(orientation.rawValue))
+        let ci = uprightPreview(CIImage(cgImage: cg), url: url, orientation: orientation)
         let srcSize = CGSize(width: cg.width, height: cg.height)
         let scaled = fit(ci, maxPixelSize: maxPixelSize)
         guard let out = previewContext.createCGImage(scaled.image, from: scaled.rect,
@@ -146,6 +143,17 @@ extension RAWDecoder {
     }
 
     // MARK: - geometry
+
+    static func uprightPreview(_ image: CIImage, url: URL, orientation: ImageOrientation) -> CIImage {
+        #if os(macOS)
+        // IQ4 embeds a 480 × 640 upright preview for a 14204 × 10652 portrait RAW.
+        // An IIQ preview still in landscape sensor order needs the usual quarter turn.
+        if orientation.exchangesDimensions, image.extent.height > image.extent.width, IIQBayer.accepts(url) {
+            return image
+        }
+        #endif
+        return image.oriented(forExifOrientation: Int32(orientation.rawValue))
+    }
 
     private struct Rendered {
         let image: CGImage

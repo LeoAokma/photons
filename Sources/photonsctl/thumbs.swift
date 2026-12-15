@@ -320,14 +320,13 @@ func cmdThumbs(_ a: Args) throws {
     /// §0 resolution order for `auto`: a `graph` file that already exists wins; otherwise start from
     /// the placeholder and escalate only if the policy refuses the tier.
     func keyFor(_ asset: Asset) -> ThumbKey {
-        let graphKey = ThumbKey.graph(contentHash: asset.contentHash, tier: tier,
-                                      developJSON: asset.developJson)
+        let graphKey = ThumbKey.graph(for: asset, tier: tier)
         switch strategy {
         case .graph: return graphKey
         case .preview, .filter, .thumbnail:
-            return .preview(contentHash: asset.contentHash, tier: tier)
+            return .preview(for: asset, tier: tier)
         case .auto:
-            return cache.peek(graphKey) ? graphKey : .preview(contentHash: asset.contentHash, tier: tier)
+            return cache.peek(graphKey) ? graphKey : .preview(for: asset, tier: tier)
         }
     }
 
@@ -335,10 +334,9 @@ func cmdThumbs(_ a: Args) throws {
         for asset in assets {
             try? FileManager.default.removeItem(at: cache.url(for: keyFor(asset)))
             try? FileManager.default.removeItem(
-                at: cache.url(for: .preview(contentHash: asset.contentHash, tier: tier)))
+                at: cache.url(for: .preview(for: asset, tier: tier)))
             try? FileManager.default.removeItem(
-                at: cache.url(for: .graph(contentHash: asset.contentHash, tier: tier,
-                                          developJSON: asset.developJson)))
+                at: cache.url(for: .graph(for: asset, tier: tier)))
         }
     }
 
@@ -389,8 +387,7 @@ func cmdThumbs(_ a: Args) throws {
     var escalated: [(asset: Asset, spec: ThumbRequestSpec)] = []
     if strategy.usesGraph {
         for item in specs {
-            let graphKey = ThumbKey.graph(contentHash: item.asset.contentHash, tier: tier,
-                                          developJSON: item.asset.developJson)
+            let graphKey = ThumbKey.graph(for: item.asset, tier: tier)
             guard let result = resultByAsset[item.asset.contentHash], result.origin == .failed,
                   graphKey != item.spec.key,
                   (result.error ?? "").contains("needs graph") else { continue }

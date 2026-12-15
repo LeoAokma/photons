@@ -14,6 +14,17 @@ final class IQ4LibraryTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_IIQ"] else {
             throw XCTSkip("Set PHOTONS_TEST_IIQ to P0007775.IIQ")
         }
+        try await checkLibrary(path: path, orientation: 1, exportedSize: ImageSize(width: 2048, height: 1536))
+    }
+
+    func testPortraitImportBrowseEditExportAndSwitchLibraries() async throws {
+        guard let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_IIQ_PORTRAIT"] else {
+            throw XCTSkip("Set PHOTONS_TEST_IIQ_PORTRAIT to P0001633.IIQ")
+        }
+        try await checkLibrary(path: path, orientation: 8, exportedSize: ImageSize(width: 1536, height: 2048))
+    }
+
+    private func checkLibrary(path: String, orientation: Int, exportedSize: ImageSize) async throws {
         _ = NSApplication.shared
         let fm = FileManager.default
         let original = URL(fileURLWithPath: path)
@@ -37,6 +48,7 @@ final class IQ4LibraryTests: XCTestCase {
         let asset = try XCTUnwrap(session.anchorAsset)
         XCTAssertEqual(asset.width, 14204)
         XCTAssertEqual(asset.height, 10652)
+        XCTAssertEqual(session.sourceOrientation(of: asset.id)?.rawValue, orientation)
         let source = try XCTUnwrap(session.fileURL(for: asset))
         XCTAssertEqual(source.standardizedFileURL, original.standardizedFileURL)
         let cache = IIQImageCache.shared
@@ -44,11 +56,16 @@ final class IQ4LibraryTests: XCTestCase {
             (fm.enumerator(at: cache.root, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
                 .filter { $0.pathExtension == "dng" }
         }
-        let browser = ThumbnailProvider.shared(for: try XCTUnwrap(session.thumbnailCache))
+        let thumbnails = try XCTUnwrap(session.thumbnailCache)
+        let browser = ThumbnailProvider.shared(for: thumbnails)
         let key = ThumbnailProvider.browserKey(for: asset, document: session.edit)
-        XCTAssertEqual(key, .preview(contentHash: asset.contentHash, tier: .t512))
+        XCTAssertEqual(key, .preview(for: asset, tier: .t512))
+        XCTAssertNotEqual(key.digest, ThumbKey.preview(contentHash: asset.contentHash, tier: .t512).digest)
         let preview = try browser.produce(key, source: source)
-        XCTAssertFalse(preview.data.isEmpty)
+        try thumbnails.store(preview.data, for: key)
+        let placeholder = try XCTUnwrap(browser.cachedCanvasPlaceholder(for: asset, document: session.edit))
+        XCTAssertEqual(placeholder.width, exportedSize.width / 4)
+        XCTAssertEqual(placeholder.height, exportedSize.height / 4)
         XCTAssertTrue(dngs().isEmpty, "import and neutral browser must not unpack")
         let decoder = try RAWDecoder()
         let decoded = try decoder.decode(source, options: DecodeOptions(scale: 0.125))
@@ -58,7 +75,14 @@ final class IQ4LibraryTests: XCTestCase {
         XCTAssertTrue(session.commitEdit(label: "IQ4 +1 EV"))
         let after = try XCTUnwrap(graph.render(session.edit).display).sha256()
         XCTAssertNotEqual(before, after)
-        XCTAssertTrue(ThumbnailProvider.browserKey(for: asset, document: session.edit).spec.isHDFamily)
+        let editedKey = ThumbnailProvider.browserKey(for: asset, document: session.edit)
+        XCTAssertTrue(editedKey.spec.isHDFamily)
+        XCTAssertNotEqual(editedKey.digest, ThumbKey.hdJPEG(contentHash: asset.contentHash, document: session.edit).digest)
+        browser.rememberDocument(session.edit, for: editedKey.digest)
+        let edited = try browser.produce(editedKey, source: source)
+        let hd = try XCTUnwrap(ThumbnailCache.decode(edited.data))
+        XCTAssertEqual(Double(hd.width) / Double(hd.height),
+                       Double(exportedSize.width) / Double(exportedSize.height), accuracy: 0.002)
         let dng = try XCTUnwrap(dngs().first)
         let created = try fm.attributesOfItem(atPath: dng.path)[.creationDate] as? Date
         let preset = ExportPreset(format: .jpeg, longEdge: 2048, quality: 0.9, bitDepth: 8, colorSpace: .sRGB)
@@ -67,7 +91,7 @@ final class IQ4LibraryTests: XCTestCase {
             try UIExportRenderer.render(item: item, preset: preset, native: nil)
         }
         let output = try XCTUnwrap(report.written.first?.fileURL, "\(report.failures)")
-        XCTAssertEqual(try ImageSourceDecoder.size(at: output), ImageSize(width: 2048, height: 1536))
+        XCTAssertEqual(try ImageSourceDecoder.size(at: output), exportedSize)
         XCTAssertEqual(dngs(), [dng])
         try session.open(library)
         XCTAssertThrowsError(try session.open(work.appendingPathComponent("absent.photonslibrary")))

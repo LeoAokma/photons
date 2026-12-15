@@ -137,8 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             out("shared provider    missing (grid \(grid.thumbnailProviderForSmoke == nil ? "nil" : "ok"), list \(pane.thumbnailProviderForSmoke == nil ? "nil" : "ok"))")
         }
         for (i, asset) in session.assets.prefix(3).enumerated() {
-            let listKey = ThumbKey.preview(contentHash: asset.contentHash, tier: pane.currentThumbnailTier)
-            let gridKey = ThumbKey.preview(contentHash: asset.contentHash, tier: grid.currentThumbnailTier)
+            let listKey = ThumbKey.preview(for: asset, tier: pane.currentThumbnailTier)
+            let gridKey = ThumbKey.preview(for: asset, tier: grid.currentThumbnailTier)
             let onDisk = { (key: ThumbKey) in
                 session.thumbnailCache.map { FileManager.default.fileExists(atPath: $0.url(for: key).path) } ?? false
             }
