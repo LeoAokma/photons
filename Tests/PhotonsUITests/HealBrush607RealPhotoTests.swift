@@ -25,6 +25,16 @@ import PhotonsCore
 /// old arm is the 1792 kernel (a later build reads 4–5). The 3 px-cap-relative ring is printed as
 /// `cap_new/cap_old` for diagnosis only. ② is the shipped 1-px gradient ratio at the rim.
 ///
+/// 616 — the truth criterion is `toneErr`: each arm's mean display luma inside `t ≤ 0.85` against
+/// the unblemished `clean` frame's mean inside the same disc. Cells where `607c`'s ring `jump` is
+/// tiny because the clean frame itself has an inside/outside gradient (e.g. flat r=0.025,
+/// `clean_jump ≈ −8`) are rewarded for a cancellation, which `toneErr` exposes.
+///
+///   · `a` — per cell `toneErr_new ≤ toneErr_607c + 2.0` codes;
+///   · `b` — six-cell mean `toneErr_new ≤ 0.85 × toneErr_607c`;
+///   · `c` — reverse gate: with `HealHarmonic615.disabled = true` the new arm equals `607c`, so
+///     `mean(toneErr_disabled) > 0.85 × mean(toneErr_607c)` is explicitly red.
+///
 /// Gate: `PHOTONS_TEST_RAW` unset ⇒ `XCTSkip`, so a checkout without the user's RAW stays green.
 final class HealBrush607RealPhotoTests: XCTestCase {
 
@@ -71,6 +81,45 @@ final class HealBrush607RealPhotoTests: XCTestCase {
         if let frequency { options.healFrequencySeparation = frequency }
         let out = try XCTUnwrap(graph.render(doc, options: options).display)
         return (out.rgba, out.width, out.height)
+    }
+
+    /// Mean display luma (in 8-bit codes) inside `t ≤ 0.85` of the spot centre.
+    private func interiorMean(_ frame: ([Float16], Int, Int), center: NormalizedPoint,
+                              radius: Double) -> Double {
+        let (p, w, h) = frame
+        let r = radius * Double(min(w, h))
+        let cx = center.x * Double(w), cy = center.y * Double(h)
+        var sum = 0.0, n = 0.0
+        for y in 2..<(h - 2) {
+            for x in 2..<(w - 2) {
+                let dx = Double(x) + 0.5 - cx, dy = Double(y) + 0.5 - cy
+                let t = (dx * dx + dy * dy).squareRoot() / r
+                guard t <= 0.85 else { continue }
+                sum += Self.luma(p, w, x, y) * 255
+                n += 1
+            }
+        }
+        return sum / max(n, 1)
+    }
+
+    /// The clean frame's own signed seam gradient (`t ∈ [0.77, 0.92]` minus `t ∈ [1.05, 1.15]`,
+    /// display codes). Used to explain cells where 607c's near-zero `jump` is a cancellation.
+    private func cleanJump(_ frame: ([Float16], Int, Int), center: NormalizedPoint,
+                           radius: Double) -> Double {
+        let (p, w, h) = frame
+        let r = radius * Double(min(w, h))
+        let cx = center.x * Double(w), cy = center.y * Double(h)
+        var boundary = 0.0, boundaryN = 0.0, outer = 0.0, outerN = 0.0
+        for y in 2..<(h - 2) {
+            for x in 2..<(w - 2) {
+                let dx = Double(x) + 0.5 - cx, dy = Double(y) + 0.5 - cy
+                let t = (dx * dx + dy * dy).squareRoot() / r
+                let v = Self.luma(p, w, x, y) * 255
+                if t >= 1.05, t <= 1.15 { outer += v; outerN += 1 }
+                if t >= 0.77, t <= 0.92 { boundary += v; boundaryN += 1 }
+            }
+        }
+        return boundary / max(boundaryN, 1) - outer / max(outerN, 1)
     }
 
     /// ① the boundary ring's mean against the ring just outside the spot, on a geometry-fixed ruler;
@@ -133,13 +182,21 @@ final class HealBrush607RealPhotoTests: XCTestCase {
         var newJumps: [Double] = []
         var old607cJumps: [Double] = []
         var disabledJumps: [Double] = []
+        var newTones: [Double] = []
+        var old607cTones: [Double] = []
+        var disabledTones: [Double] = []
         var newSmallerThan607c = 0
         defer { HealHarmonic615.disabled = false }
         HealHarmonic615.disabled = false
+        // The unblemished photo rendered through the same display pipeline is the truth reference.
+        let cleanGraph = try RenderGraph(input: RenderInput(image: image, identity: "607-real2-clean"))
+        let cleanFrame = try render(cleanGraph, EditModel.neutral)
         for (name, center) in areas {
             for radius in radii {
                 let frame = blemished(image, center: center, radius: radius)
                 let graph = try RenderGraph(input: RenderInput(image: frame, identity: "607-real2"))
+                let cleanMean = interiorMean(cleanFrame, center: center, radius: radius)
+                let cleanJ = cleanJump(cleanFrame, center: center, radius: radius)
                 let oldSearch = HealSpot.searchSource(in: frame, center: center,
                                                       radius: radius, options: oldOptions)
                 let newSearch = HealSpot.searchSource(in: frame, center: center,
@@ -155,11 +212,14 @@ final class HealBrush607RealPhotoTests: XCTestCase {
                 let oldNumbers = numbers(try render(graph, document(oldSearch.offset, id: "h-old"),
                                                     legacy: true),
                                          center: center, radius: radius)
-                let newNumbers = numbers(try render(graph, document(newSearch.offset, id: "h-new")),
-                                         center: center, radius: radius)
-                let old607cNumbers = numbers(try render(graph, document(newSearch.offset, id: "h-607c"),
-                                                        legacy607c: true),
-                                             center: center, radius: radius)
+                let newFrame = try render(graph, document(newSearch.offset, id: "h-new"))
+                let newNumbers = numbers(newFrame, center: center, radius: radius)
+                let newTone = abs(interiorMean(newFrame, center: center, radius: radius) - cleanMean)
+                let old607cFrame = try render(graph, document(newSearch.offset, id: "h-607c"),
+                                               legacy607c: true)
+                let old607cNumbers = numbers(old607cFrame, center: center, radius: radius)
+                let old607cTone = abs(interiorMean(old607cFrame, center: center, radius: radius)
+                                      - cleanMean)
                 let oldKernelNewSource = numbers(try render(graph, document(newSearch.offset, id: "h-on"),
                                                             legacy: true),
                                                  center: center, radius: radius)
@@ -168,26 +228,33 @@ final class HealBrush607RealPhotoTests: XCTestCase {
                 let newOff = numbers(try render(graph, document(newSearch.offset, id: "h-off"),
                                                 frequency: false),
                                      center: center, radius: radius)
-                var disabledNumbers: (jump: Double, gradient: Double, capJump: Double)
+                var disabledFrame: ([Float16], Int, Int)
                 do {
                     HealHarmonic615.disabled = true
                     defer { HealHarmonic615.disabled = false }
-                    disabledNumbers = numbers(try render(graph, document(newSearch.offset, id: "h-disabled")),
-                                              center: center, radius: radius)
+                    disabledFrame = try render(graph, document(newSearch.offset, id: "h-disabled"))
                 }
+                let disabledNumbers = numbers(disabledFrame, center: center, radius: radius)
+                let disabledTone = abs(interiorMean(disabledFrame, center: center, radius: radius)
+                                       - cleanMean)
                 cells += 1
                 newJumps.append(newNumbers.jump)
                 old607cJumps.append(old607cNumbers.jump)
                 disabledJumps.append(disabledNumbers.jump)
+                newTones.append(newTone)
+                old607cTones.append(old607cTone)
+                disabledTones.append(disabledTone)
                 if newNumbers.jump < old607cNumbers.jump { newSmallerThan607c += 1 }
                 if newNumbers.jump <= oldNumbers.jump * 0.5 { passes += 1 }
                 print(String(format: "607 REAL2 %@ r=%.3f jump_new=%.2f jump_607c=%.2f "
                              + "jump_old=%.2f g95_new=%.2fx g95_607c=%.2fx g95_old=%.2fx "
+                             + "clean_jump=%.2f tone_new=%.2f tone_607c=%.2f "
                              + "cap_new=%.2f cap_old=%.2f cross(ok_ns=%.2f nk_os=%.2f) "
                              + "off=%.2f cap_off=%.2f off_old=(%.3f,%.3f) off_new=(%.3f,%.3f)",
                              name, radius,
                              newNumbers.jump, old607cNumbers.jump, oldNumbers.jump,
                              newNumbers.gradient, old607cNumbers.gradient, oldNumbers.gradient,
+                             cleanJ, newTone, old607cTone,
                              newNumbers.capJump, oldNumbers.capJump,
                              oldKernelNewSource.jump, newKernelOldSource.jump,
                              newOff.jump, newOff.capJump,
@@ -198,9 +265,9 @@ final class HealBrush607RealPhotoTests: XCTestCase {
                                          "\(name) r=\(radius)：① 不得比旧值更差")
                 XCTAssertLessThanOrEqual(newNumbers.gradient, 1.2,
                                          "\(name) r=\(radius)：② 环内梯度 95 分位必须 ≤ 1.2× 周围")
-                // 616 — 每格不得比 607c 差超过 1 码（探针最坏格 tex r=0.05：+0.7 码）。
-                XCTAssertLessThanOrEqual(newNumbers.jump, old607cNumbers.jump + 1.0,
-                                         "\(name) r=\(radius)：616 不得比 607c 差超过 1 码")
+                // 616 — clean 帧真值：每格色调误差不得比 607c 差超过 2 码（探针最坏格 +1.34）。
+                XCTAssertLessThanOrEqual(newTone, old607cTone + 2.0,
+                                         "\(name) r=\(radius)：616 toneErr 不得比 607c 差超过 2 码")
                 // Reverse gate ③: the disabled gate must reproduce 607c exactly (the condition 2/3
                 // assertions below are therefore false under it).
                 XCTAssertEqual(disabledNumbers.jump, old607cNumbers.jump, accuracy: 1e-9,
@@ -234,9 +301,14 @@ final class HealBrush607RealPhotoTests: XCTestCase {
         let meanNew = newJumps.reduce(0, +) / Double(newJumps.count)
         let mean607c = old607cJumps.reduce(0, +) / Double(old607cJumps.count)
         let meanDisabled = disabledJumps.reduce(0, +) / Double(disabledJumps.count)
+        let meanToneNew = newTones.reduce(0, +) / Double(newTones.count)
+        let meanTone607c = old607cTones.reduce(0, +) / Double(old607cTones.count)
+        let meanToneDisabled = disabledTones.reduce(0, +) / Double(disabledTones.count)
         print(String(format: "616 REAL2 smaller=%d/%d mean_new=%.2f mean_607c=%.2f "
-                     + "mean_disabled=%.2f",
-                     newSmallerThan607c, cells, meanNew, mean607c, meanDisabled))
+                     + "mean_disabled=%.2f mean_tone_new=%.2f mean_tone_607c=%.2f "
+                     + "mean_tone_disabled=%.2f",
+                     newSmallerThan607c, cells, meanNew, mean607c, meanDisabled,
+                     meanToneNew, meanTone607c, meanToneDisabled))
         XCTAssertGreaterThanOrEqual(newSmallerThan607c, 4,
                                     "② 至少 4/6 格 jump_new < jump_607c")
         XCTAssertLessThanOrEqual(meanNew, mean607c * 0.75,
@@ -245,5 +317,11 @@ final class HealBrush607RealPhotoTests: XCTestCase {
         // > 0.75 × mean(607c), so condition ③ above cannot pass.
         XCTAssertGreaterThan(meanDisabled, mean607c * 0.75,
                              "反向门：关闭 616 膜后 mean(disabled) 必须 > 0.75×mean(607c)，条件 ③ 必红")
+        XCTAssertLessThanOrEqual(meanToneNew, meanTone607c * 0.85,
+                                 "④ 六格均值 toneErr_new ≤ 0.85 × toneErr_607c")
+        // Reverse gate ④, explicitly red without the membrane: mean(toneDisabled) ==
+        // mean(tone607c) is > 0.85 × meanTone607c, so condition ④ cannot pass.
+        XCTAssertGreaterThan(meanToneDisabled, meanTone607c * 0.85,
+                             "反向门：关闭 616 膜后 meanToneDisabled 必须 > 0.85×meanTone607c，条件 ④ 必红")
     }
 }
