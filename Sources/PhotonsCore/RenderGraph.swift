@@ -4146,14 +4146,13 @@ public final class RenderGraph {
         let w = texture.width, h = texture.height
         let tightRow = w * bytesPerPixel
         if texture.storageMode != .private {
-            var bytes = [UInt8](repeating: 0, count: tightRow * h)
-            bytes.withUnsafeMutableBytes { buf in
-                texture.getBytes(buf.baseAddress!,
+            return Array<UInt8>(unsafeUninitializedCapacity: tightRow * h) { buffer, initializedCount in
+                texture.getBytes(buffer.baseAddress!,
                                  bytesPerRow: tightRow,
                                  from: MTLRegionMake2D(0, 0, w, h),
                                  mipmapLevel: 0)
+                initializedCount = tightRow * h
             }
-            return bytes
         }
         let alignedRow = (tightRow + 255) & ~255
         guard let staging = device.makeBuffer(length: alignedRow * h, options: .storageModeShared),
@@ -4172,41 +4171,86 @@ public final class RenderGraph {
         cb.waitUntilCompleted()
         if let err = cb.error { throw RenderError.executeFailed(err.localizedDescription) }
         let source = staging.contents().assumingMemoryBound(to: UInt8.self)
-        var bytes = [UInt8](repeating: 0, count: tightRow * h)
-        bytes.withUnsafeMutableBytes { buffer in
-            let destination = buffer.baseAddress!.assumingMemoryBound(to: UInt8.self)
+        return Array<UInt8>(unsafeUninitializedCapacity: tightRow * h) { buffer, initializedCount in
+            let destination = buffer.baseAddress!
             for row in 0..<h {
                 memcpy(destination + row * tightRow, source + row * alignedRow, tightRow)
             }
+            initializedCount = tightRow * h
         }
-        return bytes
+    }
+
+    /// 626 — `rgba16Float` readback straight into `[Float16]`: no intermediate `[UInt8]`, no
+    /// per-element `Float16(bitPattern:)` pass. The texture's bytes *are* the half-float bits.
+    static func readHalfFloats(_ texture: MTLTexture) throws -> [Float16] {
+        guard texture.pixelFormat == .rgba16Float else {
+            throw RenderError.executeFailed(
+                "readback: unsupported decode for pixel format \(texture.pixelFormat.rawValue)")
+        }
+        let w = texture.width, h = texture.height
+        let count = w * h * 4
+        let bytesPerRow = w * 4 * MemoryLayout<Float16>.size
+        if texture.storageMode != .private {
+            return Array<Float16>(unsafeUninitializedCapacity: count) { buffer, initializedCount in
+                texture.getBytes(buffer.baseAddress!,
+                                 bytesPerRow: bytesPerRow,
+                                 from: MTLRegionMake2D(0, 0, w, h),
+                                 mipmapLevel: 0)
+                initializedCount = count
+            }
+        }
+        let alignedRow = (bytesPerRow + 255) & ~255
+        guard let queue = texture.device.makeCommandQueue(),
+              let staging = texture.device.makeBuffer(length: alignedRow * h,
+                                                      options: .storageModeShared),
+              let cb = queue.makeCommandBuffer(),
+              let blit = cb.makeBlitCommandEncoder() else {
+            throw RenderError.commandBufferFailed
+        }
+        blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0,
+                  sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                  sourceSize: MTLSize(width: w, height: h, depth: 1),
+                  to: staging, destinationOffset: 0,
+                  destinationBytesPerRow: alignedRow,
+                  destinationBytesPerImage: alignedRow * h)
+        blit.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        if let err = cb.error { throw RenderError.executeFailed(err.localizedDescription) }
+        let source = staging.contents().assumingMemoryBound(to: UInt8.self)
+        return Array<Float16>(unsafeUninitializedCapacity: count) { buffer, initializedCount in
+            let destination = UnsafeMutableRawPointer(buffer.baseAddress!)
+                .assumingMemoryBound(to: UInt8.self)
+            for row in 0..<h {
+                memcpy(destination + row * bytesPerRow, source + row * alignedRow, bytesPerRow)
+            }
+            initializedCount = count
+        }
     }
 
     private func readback(_ texture: MTLTexture, primaries: OutputPrimaries, bitDepth: Int) throws
         -> DisplayImage {
         let w = texture.width, h = texture.height
-        let bytes = try readTextureBytes(texture)
-        let pixelCount = w * h * 4
-        var rgba = [Float16](repeating: 0, count: pixelCount)
         switch texture.pixelFormat {
+        case .rgba16Float:
+            let rgba = try Self.readHalfFloats(texture)
+            return DisplayImage(width: w, height: h, rgba: rgba,
+                                primaries: primaries, bitDepth: bitDepth)
         case .rgba32Float:
+            let bytes = try readTextureBytes(texture)
+            let pixelCount = w * h * 4
+            var rgba = [Float16](repeating: 0, count: pixelCount)
             bytes.withUnsafeBytes { raw in
                 for i in 0..<pixelCount {
                     rgba[i] = Float16(raw.loadUnaligned(fromByteOffset: i * 4, as: Float.self))
                 }
             }
-        case .rgba16Float:
-            bytes.withUnsafeBytes { raw in
-                for i in 0..<pixelCount {
-                    let bits = raw.loadUnaligned(fromByteOffset: i * 2, as: UInt16.self)
-                    rgba[i] = Float16(bitPattern: bits)
-                }
-            }
+            return DisplayImage(width: w, height: h, rgba: rgba,
+                                primaries: primaries, bitDepth: bitDepth)
         default:
             throw RenderError.executeFailed(
                 "readback: unsupported decode for pixel format \(texture.pixelFormat.rawValue)")
         }
-        return DisplayImage(width: w, height: h, rgba: rgba, primaries: primaries, bitDepth: bitDepth)
     }
 
     /// The histogram's readback: half float out of a half-float texture is a **copy**, not a
