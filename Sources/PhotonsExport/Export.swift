@@ -274,30 +274,35 @@ public enum Exporter {
         let count = w * h * 4
 
         if bitDepth == 8 {
-            var bytes = [UInt8](repeating: 0, count: count)
-            if dither {
-                // 206 — TPDF (two independent uniforms, averaged) over `(x, y, channel)`. A hash,
-                // not a RNG: the same picture must export to the same bytes on every run. The
-                // amplitude is ±0.5 LSB, so the rounding boundary is crossed on purpose but the
-                // picture is never pushed more than one code.
-                for i in 0..<count {
-                    let pixel = i >> 2
-                    let x = pixel % w
-                    let y = pixel / w
-                    let channel = i & 3
-                    let u1 = ditherUniform(x: x, y: y, channel: channel, salt: 0xA511_E9B3)
-                    let u2 = ditherUniform(x: x, y: y, channel: channel, salt: 0x63D8_3595)
-                    let n = (u1 + u2) / 2
-                    let v = Double(min(max(Float(image.rgba[i]), 0), 1)) * 255 + n
-                    bytes[i] = UInt8(min(max(v, 0), 255).rounded())
-                }
-            } else {
-                // The pre-206 expression, kept verbatim so `dither8Bit = false` is byte-identical.
-                for i in 0..<count {
-                    bytes[i] = UInt8(min(max(Float(image.rgba[i]), 0), 1) * 255 + 0.5)
+            // 631 — write the codes straight into the single `Data` the provider owns; the old
+            // `[UInt8]` + `Data(bytes)` paid for a second full-frame copy (96 MB at 24 MP).
+            var data = Data(count: count)
+            data.withUnsafeMutableBytes { raw in
+                let bytes = raw.bindMemory(to: UInt8.self)
+                if dither {
+                    // 206 — TPDF (two independent uniforms, averaged) over `(x, y, channel)`. A hash,
+                    // not a RNG: the same picture must export to the same bytes on every run. The
+                    // amplitude is ±0.5 LSB, so the rounding boundary is crossed on purpose but the
+                    // picture is never pushed more than one code.
+                    for i in 0..<count {
+                        let pixel = i >> 2
+                        let x = pixel % w
+                        let y = pixel / w
+                        let channel = i & 3
+                        let u1 = ditherUniform(x: x, y: y, channel: channel, salt: 0xA511_E9B3)
+                        let u2 = ditherUniform(x: x, y: y, channel: channel, salt: 0x63D8_3595)
+                        let n = (u1 + u2) / 2
+                        let v = Double(min(max(Float(image.rgba[i]), 0), 1)) * 255 + n
+                        bytes[i] = UInt8(min(max(v, 0), 255).rounded())
+                    }
+                } else {
+                    // The pre-206 expression, kept verbatim so `dither8Bit = false` is byte-identical.
+                    for i in 0..<count {
+                        bytes[i] = UInt8(min(max(Float(image.rgba[i]), 0), 1) * 255 + 0.5)
+                    }
                 }
             }
-            guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+            guard let provider = CGDataProvider(data: data as CFData),
                   let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
                                    bytesPerRow: w * 4, space: space,
                                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
@@ -315,13 +320,18 @@ public enum Exporter {
         // sRGB space on this OS, and ImageIO's HEIC/AVIF writer reads back 10 bits either way.
         let storageDepth = bitDepth == 10 ? 16 : bitDepth
         let maxValue: Float = storageDepth == 16 ? 65535 : 255
-        var words = [UInt16](repeating: 0, count: count)
-        for i in 0..<count {
-            words[i] = UInt16(min(max(Float(image.rgba[i]), 0), 1) * maxValue + 0.5)
+        // 631 — one `Data` for the 16-bit words (little-endian on this host, matching byteOrder16Little);
+        // the old `[UInt16]` + `Data(buffer:)` copied the whole frame a second time.
+        var data = Data(count: count * 2)
+        data.withUnsafeMutableBytes { raw in
+            let words = raw.bindMemory(to: UInt16.self)
+            for i in 0..<count {
+                words[i] = UInt16(min(max(Float(image.rgba[i]), 0), 1) * maxValue + 0.5)
+            }
         }
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue
                                 | CGBitmapInfo.byteOrder16Little.rawValue)
-        guard let provider = CGDataProvider(data: Data(words.withUnsafeBufferPointer { Data(buffer: $0) }) as CFData),
+        guard let provider = CGDataProvider(data: data as CFData),
               let cg = CGImage(width: w, height: h, bitsPerComponent: storageDepth,
                                bitsPerPixel: storageDepth * 4,
                                bytesPerRow: w * 8, space: space, bitmapInfo: info,
