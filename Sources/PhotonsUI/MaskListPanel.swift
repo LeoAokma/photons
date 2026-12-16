@@ -224,6 +224,10 @@ public struct MaskListPanel: View {
         )
         .contentShape(Rectangle())
         .onTapGesture { session.selectMask(mask.id) }
+        .contextMenu {
+            Button(Loc.t("复制蒙版")) { _ = session.duplicateMask(mask.id) }
+            Button(Loc.t("删除蒙版"), role: .destructive) { session.deleteMask(mask.id) }
+        }
     }
 
     // MARK: mask-level parameters
