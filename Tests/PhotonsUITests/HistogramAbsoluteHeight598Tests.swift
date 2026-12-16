@@ -5,14 +5,18 @@ import PhotonsCore
 import PhotonsUI
 
 /// 598 — a histogram bin's height is an **absolute share of the sample**, not a fraction of the
-/// tallest bin. 614 reshaped that mapping to the owner's two-thirds contract: the lower 2/3 of
-/// the plot is linear in the pixel share, and only the upper 1/3 compresses exponentially.
-/// With `p_knee` the share at height 2/3:
+/// tallest bin. 614 reshaped that mapping into line below / logarithm above, with a hard corner at
+/// `p_knee`; 621 replaced that corner with a C1 smoothstep blend of the two log-slopes:
 ///
-///     h(0) = 0
-///     0 < p ≤ p_knee:   h = 0.01 + (2/3 − 0.01)·(p / p_knee)
-///     p_knee < p < 1:   h = 2/3  + (1/3)·log(p / p_knee) / log(1 / p_knee)
-///     p ≥ 1:            h = 1
+///     q = 2/3 − 0.01,  a = 2σ,  x = ln(p / p_knee),  x_end = ln(1 / p_knee)
+///     F(T) = ∫_0^T (3u² − 2u³)·e^{a·u} du,  K = F(1)
+///     C = 0.01 + q·e^σ − a·q·e^{−σ}·K,  B = (1 − C) / x_end
+///
+///     h(0) = 0;  h(p ≥ 1) = 1
+///     x ≤ −σ:     h = 0.01 + q·e^x
+///     −σ < x < σ: T = (x + σ) / a
+///                 h = 0.01 + q·e^x − a·q·e^{−σ}·F(T) + B·a·(T³ − T⁴/2)
+///     x ≥ σ:      h = C + B·x
 ///
 /// `p_knee` is the single calibration constant, fixed so the filename-first-16 demo SDR area
 /// median is 0.30 ± 0.02; the full library median is reported alongside it (`local/REPORT.md`).
@@ -41,112 +45,219 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
                                    totalSamples: totalSamples)
     }
 
-    // MARK: - ① 614: anchors
+    // MARK: - test-side closed forms (independent re-statement of the 621 contract)
 
-    /// `p = 0 → 0`, `p ≥ 1 → 1`, the `p → 0+` limit is `absoluteHeightMin`, and the two segments
-    /// meet at height 2/3:
-    ///
-    ///     h(p_knee) = 2/3   h(√p_knee) = 5/6   h(p_knee^(3/4)) = 3/4
-    ///
-    /// (from `p = p_knee·(1/p_knee)^(3h−2)`: `h = 3/4 ⇒ p = p_knee^(3/4)`). The four probe heights
-    /// (`0.5 / 2^-9 / 2^-5 / 0.001`) are printed for `local/REPORT.md`.
-    func testTheNewAnchors() {
+    private struct CurveConstants {
+        let knee: Double
+        let sigma: Double
+        let a: Double
+        let q: Double
+        let minimum: Double
+        let C: Double
+        let B: Double
+    }
+
+    private func mixAntiderivative(_ s: Double, a: Double) -> Double {
+        let a2 = a * a
+        let a3 = a2 * a
+        let a4 = a3 * a
+        return 3 * (s * s / a - 2 * s / a2 + 2 / a3)
+            - 2 * (s * s * s / a - 3 * s * s / a2 + 6 * s / a3 - 6 / a4)
+    }
+
+    private func curveConstants(knee: Double) -> CurveConstants {
+        let sigma = HistogramPlot.absoluteHeightMixHalfWidth
+        let a = 2 * sigma
+        let minimum = HistogramPlot.absoluteHeightMin
+        let q = HistogramPlot.absoluteHeightTop - minimum
+        let g0 = 6 / (a * a * a) + 12 / (a * a * a * a)
+        let F1 = exp(a) * mixAntiderivative(1, a: a) - g0
+        let C = minimum + q * exp(sigma) - a * q * exp(-sigma) * F1
+        let B = (1 - C) / log(1 / knee)
+        return CurveConstants(knee: knee, sigma: sigma, a: a, q: q, minimum: minimum,
+                              C: C, B: B)
+    }
+
+    private func mixFormula(x: Double, knee: Double) -> Double {
+        let c = curveConstants(knee: knee)
+        let a = c.a
+        let t = (x + c.sigma) / a
+        let g0 = 6 / (a * a * a) + 12 / (a * a * a * a)
+        let F = t == 0 ? 0 : exp(a * t) * mixAntiderivative(t, a: a) - g0
+        return c.minimum + c.q * exp(x)
+            - a * c.q * exp(-c.sigma) * F
+            + c.B * a * (t * t * t - t * t * t * t / 2)
+    }
+
+    private func simpsonFOne(a: Double, n: Int = 20_000) -> Double {
+        let h = 1.0 / Double(n)
+        var sum = 0.0
+        for i in 0...n {
+            let u = Double(i) * h
+            let weight: Double = i == 0 || i == n ? 1 : (i % 2 == 1 ? 4 : 2)
+            sum += weight * (3 * u * u - 2 * u * u * u) * exp(a * u)
+        }
+        return sum * h / 3.0
+    }
+
+    // MARK: - ① 621: anchors
+
+    func testTheBlendedCurveAnchors() {
         XCTAssertEqual(HistogramPlot.absoluteHeight(0), 0, accuracy: 1e-12)
         XCTAssertEqual(HistogramPlot.absoluteHeight(1), 1, accuracy: 1e-12)
         XCTAssertEqual(HistogramPlot.absoluteHeight(2), 1, accuracy: 1e-12)
 
         let knee = HistogramPlot.absoluteHeightKnee
+        let c = curveConstants(knee: knee)
+        let sigma = c.sigma
+
+        // Cross-check the closed-form integral against Simpson quadrature.
+        let g0 = 6 / (c.a * c.a * c.a) + 12 / (c.a * c.a * c.a * c.a)
+        let F1 = exp(c.a) * mixAntiderivative(1, a: c.a) - g0
+        XCTAssertEqual(F1, simpsonFOne(a: c.a), accuracy: 1e-10,
+                       "F(1) closed form must match numerical integration")
+
         let tiny = HistogramPlot.absoluteHeight(1e-6)
-        print(String(format: "614 ANCHOR p=1e-6  h=%.9f (min %.4f)", tiny,
+        print(String(format: "621 ANCHOR p=1e-6  h=%.9f (min %.4f)", tiny,
                      HistogramPlot.absoluteHeightMin))
         XCTAssertEqual(tiny, HistogramPlot.absoluteHeightMin, accuracy: 0.002,
                        "p → 0+ 极限应为 absoluteHeightMin")
 
-        let atKnee = HistogramPlot.absoluteHeight(knee)
-        let atRoot = HistogramPlot.absoluteHeight(sqrt(knee))
-        let atQuarter = HistogramPlot.absoluteHeight(pow(knee, 3.0 / 4.0))
-        print(String(format: "614 ANCHOR h(knee)=%.12f  h(sqrt knee)=%.12f  h(knee^3/4)=%.12f",
-                     atKnee, atRoot, atQuarter))
-        XCTAssertEqual(atKnee, 2.0 / 3.0, accuracy: 1e-9, "h(p_knee) = 2/3")
-        XCTAssertEqual(atRoot, 5.0 / 6.0, accuracy: 1e-9, "h(√p_knee) = 5/6")
-        XCTAssertEqual(atQuarter, 3.0 / 4.0, accuracy: 1e-9, "h(p_knee^(3/4)) = 3/4")
-        XCTAssertEqual(HistogramPlot.absoluteHeightTop, 2.0 / 3.0, accuracy: 1e-12)
+        let leftP = knee * exp(-sigma)
+        let leftExpected = c.minimum + c.q * exp(-sigma)
+        let leftActual = HistogramPlot.absoluteHeight(leftP)
+        print(String(format: "621 ANCHOR left edge p=%.9f  h=%.12f (expected %.12f)",
+                     leftP, leftActual, leftExpected))
+        XCTAssertEqual(leftActual, leftExpected, accuracy: 1e-9,
+                       "h(p_knee·e^{−σ}) = 0.01 + q·e^{−σ}")
+        XCTAssertEqual(leftExpected, 0.4502, accuracy: 0.001)
 
-        for p in [0.5, pow(2.0, -9.0), pow(2.0, -5.0), 0.001] as [Double] {
-            print(String(format: "614 PROBE p=%.9f  h=%.9f", p, HistogramPlot.absoluteHeight(p)))
+        let rightP = knee * exp(sigma)
+        let rightExpected = c.C + c.B * sigma
+        let rightActual = HistogramPlot.absoluteHeight(rightP)
+        print(String(format: "621 ANCHOR right edge p=%.9f  h=%.12f (expected %.12f)",
+                     rightP, rightActual, rightExpected))
+        XCTAssertEqual(rightActual, rightExpected, accuracy: 1e-9,
+                       "h(p_knee·e^{σ}) = C + B·σ")
+        XCTAssertEqual(rightExpected, 0.7042, accuracy: 0.001)
+
+        let probes = [1e-3, 2e-3, 4e-3, 8e-3, 1.6e-2, 3e-2, 0.1, 0.5]
+        for p in probes {
+            print(String(format: "621 PROBE p=%.9f  h=%.9f", p, HistogramPlot.absoluteHeight(p)))
         }
+        print(String(format: "621 ANCHOR h(knee)=%.12f  h(0.001)=%.9f  h(0.004)=%.9f",
+                     HistogramPlot.absoluteHeight(knee),
+                     HistogramPlot.absoluteHeight(0.001),
+                     HistogramPlot.absoluteHeight(0.004)))
 
+        XCTAssertEqual(HistogramPlot.absoluteHeightTop, 2.0 / 3.0, accuracy: 1e-12)
+        XCTAssertEqual(HistogramPlot.absoluteHeightMixHalfWidth, 0.4, accuracy: 1e-12)
         // The committed knee is the final scanned value from `local/REPORT.md`.
-        XCTAssertEqual(HistogramPlot.absoluteHeightKnee, 0.005, accuracy: 1e-12,
+        XCTAssertEqual(HistogramPlot.absoluteHeightKnee, 0.0085, accuracy: 1e-12,
                        "提交的 knee 必须等于 REPORT 扫描表的最终值")
         XCTAssertFalse(HistogramPlot.flatSparseFloor, "606 reverse gate must be off in the app")
         XCTAssertFalse(HistogramPlot.relativeToPeak, "598 reverse gate must be off in the app")
         XCTAssertFalse(HistogramPlot.hidesSparseBins, "605 reverse gate must be off in the app")
     }
 
-    // MARK: - ② 614: the lower two thirds are linear
+    // MARK: - ② 621: below the mix the curve is exactly linear
 
-    /// On `(0, knee)` the height is `0.01 + (2/3 − 0.01)·(p / knee)`. The "minimum" is the `p → 0+`
-    /// limit (0.01), not the `p == 0` empty-bin height (which stays 0 so the background has no
-    /// bottom line). `(h(p) − 0.01) / p` is the same slope for all points: equal `p` steps give
-    /// equal height steps.
-    func testBelowTwoThirdsIsLinear() {
+    func testBelowTheMixIsExactlyLinear() {
         let knee = HistogramPlot.absoluteHeightKnee
-        let top = 2.0 / 3.0
-        let minimum = 0.01
+        let c = curveConstants(knee: knee)
+        let upper = knee * exp(-c.sigma)
         var slope: Double?
         for i in 1...16 {
-            let p = knee * Double(i) / 17.0
+            let p = upper * Double(i) / 16.0
             let h = HistogramPlot.absoluteHeight(p)
-            let expected = minimum + (top - minimum) * (p / knee)
+            let expected = c.minimum + c.q * (p / knee)
             XCTAssertEqual(h, expected, accuracy: 1e-12, "linear at p = \(p)")
-            let s = (h - minimum) / p
+            let s = (h - c.minimum) / p
             if let slope {
                 XCTAssertEqual(s, slope, accuracy: 1e-9, "equal p step, equal h step at p = \(p)")
             } else {
                 slope = s
             }
+            XCTAssertEqual(s, c.q / knee, accuracy: 1e-9, "slope must be q / knee")
         }
-        print(String(format: "614 LINEAR 16 points in (0, knee), slope %.9f",
+        print(String(format: "621 LINEAR 16 points in (0, knee·e^-σ], slope %.9f",
                      slope ?? 0))
     }
 
-    // MARK: - ③ 614: the upper third is exponential
+    // MARK: - ③ 621: above the mix the curve is exactly exponential
 
-    /// Above 2/3, `p(h) = knee·(1/knee)^(3h−2)` inverts to `h`. A constant height step Δh multiplies
-    /// the required pixel share by the same factor `knee^(-3·Δh)`: for Δh = 1/12 that is
-    /// `knee^(-1/4)`, i.e. adding the same height to the bar always multiplies the pixel count by
-    /// the same number.
-    func testAboveTwoThirdsIsExponential() {
+    func testAboveTheMixIsExactlyExponential() {
         let knee = HistogramPlot.absoluteHeightKnee
-        for h in [2.0 / 3.0 + 0.02, 0.7, 0.75, 0.8, 0.9, 0.98] {
-            let p = knee * pow(1.0 / knee, 3.0 * h - 2.0)
+        let c = curveConstants(knee: knee)
+        let start = knee * exp(c.sigma)
+
+        for h in [0.72, 0.75, 0.80, 0.85, 0.90, 0.95, 0.99] {
+            let p = knee * exp((h - c.C) / c.B)
+            XCTAssertGreaterThanOrEqual(p, start, "probe h=\(h) must sit above the mix")
             let back = HistogramPlot.absoluteHeight(p)
             XCTAssertEqual(back, h, accuracy: 1e-9, "p(h) inversion at h = \(h)")
         }
 
-        let heights = (0...4).map { 2.0 / 3.0 + Double($0) / 12.0 }
-        let shares = heights.map { h in knee * pow(1.0 / knee, 3.0 * h - 2.0) }
-        let expectedRatio = pow(knee, -3.0 / 12.0)
-        print(String(format: "614 EXP step 1/12 ratio %.9f (knee^-1/4 %.9f)",
-                     shares[1] / shares[0], expectedRatio))
+        let step = 0.05
+        let heights = (0...4).map { 0.75 + Double($0) * step }
+        let shares = heights.map { h in knee * exp((h - c.C) / c.B) }
+        let expectedRatio = exp(step / c.B)
+        print(String(format: "621 EXP step %.3f ratio %.9f (exp(Δh/B) %.9f)",
+                     step, shares[1] / shares[0], expectedRatio))
         for i in 0..<(shares.count - 1) {
             XCTAssertEqual(shares[i + 1] / shares[i], expectedRatio, accuracy: 1e-9,
                            "equal height step must multiply the share by one constant")
         }
     }
 
-    // MARK: - ④ 614: monotone over the whole drawn domain
+    // MARK: - ④ 621: smooth C1 junctions, monotone over the whole drawn domain
 
-    /// 400 logarithmically spaced samples from 1e-6 to 1. Heights must be non-decreasing, never
-    /// exceed 1, and stay free of a visible seam at the knee. The `p = 0 → first non-zero` step is
-    /// deliberately excluded: an empty bin is not drawn at all.
-    ///
-    /// **The step bound is 0.03.** One log-grid step multiplies `p` by `10^(6/399) ≈ 1.0352`; on the
-    /// linear segment the largest step is therefore at most
-    /// `0.6567 × (1.0352 − 1) ≈ 0.0232`, so 0.03 still catches a real seam at the knee rather than
-    /// loosening the guard.
-    func testMonotoneOnTheWholeDomain() {
+    func testTheMixIsSmoothAndCentered() {
+        let knee = HistogramPlot.absoluteHeightKnee
+        let c = curveConstants(knee: knee)
+        let sigma = c.sigma
+        let delta = 0.01
+
+        func hx(_ x: Double) -> Double {
+            HistogramPlot.absoluteHeight(knee * exp(x))
+        }
+
+        // Left junction x = −σ: linear segment meets the mix.
+        let leftSlope = (hx(-sigma) - hx(-sigma - delta)) / delta
+        let leftMixSlope = (hx(-sigma + delta) - hx(-sigma)) / delta
+        let leftRel = abs(leftMixSlope - leftSlope) / max(abs(leftSlope), abs(leftMixSlope))
+        // Right junction x = +σ: the mix meets the exponential segment.
+        let rightMixSlope = (hx(sigma) - hx(sigma - delta)) / delta
+        let rightSlope = (hx(sigma + delta) - hx(sigma)) / delta
+        let rightRel = abs(rightSlope - rightMixSlope) / max(abs(rightSlope), abs(rightMixSlope))
+        print(String(format: "621 SMOOTH left slopes %.9f vs %.9f (rel %.4f)  "
+                     + "right slopes %.9f vs %.9f (rel %.4f)",
+                     leftSlope, leftMixSlope, leftRel,
+                     rightSlope, rightMixSlope, rightRel))
+        XCTAssertLessThanOrEqual(leftRel, 0.02, "x = −σ 左右斜率不一致")
+        XCTAssertLessThanOrEqual(rightRel, 0.02, "x = +σ 左右斜率不一致")
+
+        // Value continuity: each segment's formula agrees with `absoluteHeight` at both junctions.
+        let leftP = knee * exp(-sigma)
+        let linearAtLeft = c.minimum + c.q * exp(-sigma)
+        do {
+            let actual = HistogramPlot.absoluteHeight(leftP)
+            let mix = mixFormula(x: -sigma, knee: knee)
+            XCTAssertEqual(actual, linearAtLeft, accuracy: 1e-9, "linear value at x = −σ")
+            XCTAssertEqual(mix, linearAtLeft, accuracy: 1e-9, "mix value at x = −σ")
+            XCTAssertEqual(actual, mix, accuracy: 1e-9, "continuity at x = −σ")
+        }
+        let rightP = knee * exp(sigma)
+        do {
+            let actual = HistogramPlot.absoluteHeight(rightP)
+            let expValue = c.C + c.B * sigma
+            let mix = mixFormula(x: sigma, knee: knee)
+            XCTAssertEqual(actual, expValue, accuracy: 1e-9, "exponential value at x = +σ")
+            XCTAssertEqual(mix, expValue, accuracy: 1e-9, "mix value at x = +σ")
+            XCTAssertEqual(actual, mix, accuracy: 1e-9, "continuity at x = +σ")
+        }
+
+        // 400 logarithmically spaced samples from 1e-6 to 1.
         let maxStep = 0.03
         var previous: Double?
         var maxJump = 0.0
@@ -163,14 +274,14 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
             XCTAssertLessThanOrEqual(height, 1.0, "height above the plot at p = \(p)")
             previous = height
         }
-        print(String(format: "614 MONOTONE 400 log points, max step %.6f (bound %.3f)",
+        print(String(format: "621 MONOTONE 400 log points, max step %.6f (bound %.3f)",
                      maxJump, maxStep))
     }
 
     // MARK: - ⑤ 598 regression: one stacked bin must not shrink the others
 
     /// Two samples differ **only** in one bin (10 % vs 40 % of 1000 samples). Every unchanged bin
-    /// must have the same y in both; the 40 % bin is `h(0.4)` on the 614 curve, not 1.0.
+    /// must have the same y in both; the 40 % bin is `h(0.4)` on the 621 curve, not 1.0.
     ///
     /// This is the reverse-gate target: with `HistogramPlot.relativeToPeak = true` the 10 % channel
     /// is normalised by 100 and the 40 % channel by 400, so the unchanged 100-count bins jump from
@@ -200,16 +311,16 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
             Double((axis.plot.maxY - points[bin + 1].y) / axis.plot.height)
         }
         XCTAssertEqual(height(stackedPoints, 10), HistogramPlot.absoluteHeight(0.4), accuracy: 1e-9,
-                       "40 % 的柱子是 614 的 h(0.4)，不是 1.0")
+                       "40 % 的柱子是 621 的 h(0.4)，不是 1.0")
         XCTAssertLessThan(height(stackedPoints, 10), 0.95)
         XCTAssertEqual(height(basePoints, 10), HistogramPlot.absoluteHeight(0.1), accuracy: 1e-9,
-                       "10 % 的柱子是 614 的 h(0.1)")
+                       "10 % 的柱子是 621 的 h(0.1)")
     }
 
-    // MARK: - ⑥ 606 reverse gate: put 605's flat floor + old log back
+    // MARK: - ⑥ reverse gates: 605 flat floor/log and pre-605 cutoff
 
     /// The app never sets `flatSparseFloor`. `true` must restore 605 exactly (flat 0.03 floor, old
-    /// `1 + 0.10·log2 p`), which makes ① and ② fail by construction.
+    /// `1 + 0.10·log2 p`), which makes the 621 anchor/linear/exponential tests fail by construction.
     func testTheFlatSparseFloorGateRestores605() {
         let previous = HistogramPlot.flatSparseFloor
         defer { HistogramPlot.flatSparseFloor = previous }
@@ -217,9 +328,9 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
 
         XCTAssertEqual(HistogramPlot.absoluteHeight(0.5), 0.900, accuracy: 1e-9)
         XCTAssertEqual(HistogramPlot.absoluteHeight(pow(2, -9)), 0.100, accuracy: 1e-9,
-                       "605 draws 2^-9 at 0.10, so the 614 anchor test would be red")
+                       "605 draws 2^-9 at 0.10, so the 621 anchor test would be red")
         XCTAssertEqual(HistogramPlot.absoluteHeight(0.0005), 0.030, accuracy: 1e-12,
-                       "605's flat floor, so the 614 linear-segment test would be red")
+                       "605's flat floor, so the 621 linear-segment test would be red")
         XCTAssertEqual(HistogramPlot.absoluteHeight(0), 0, accuracy: 1e-12)
     }
 
@@ -255,11 +366,11 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
 
     // MARK: - ⑦ area on real pictures (demo library)
 
-    /// The 614 area measurement, printed so the report can quote it: the 606 before-reference line
-    /// (hard-coded, print only), then a knee scan through the real Swift curve
-    /// (`HistogramPlot.area(_:knee:)`), then the committed curve. `N = 256` SDR columns, the same
-    /// denominator the old 598 test used (the tail is empty for nearly every still).
-    func testTheAreaAfter614Rescaling() throws {
+    /// The 621 area measurement, printed so the report can quote it: a knee scan through the real
+    /// Swift curve (`HistogramPlot.height(_:knee:)`), then the committed curve. `N = 256` SDR
+    /// columns, the same denominator the old 598 test used (the tail is empty for nearly every
+    /// still). The demo library is live, so the medians are asserted as ranges, not pinned values.
+    func testTheAreaAfter621Rescaling() throws {
         let rows = try demoHistogramRows()
         XCTAssertGreaterThanOrEqual(rows.count, 8,
                                     "demo 库至少要有 8 张带直方图记录的真实图片，实际 \(rows.count)")
@@ -273,7 +384,7 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(table.count, 8, "可解码的直方图记录不足 8 张")
         guard table.count >= 8 else { return }
-        print("614 AREA rows \(table.count)")
+        print("621 AREA rows \(table.count)")
 
         func imageArea(_ channels: [[Double]], _ height: (Double) -> Double) -> Double {
             let areas = channels.map { ratios in ratios.reduce(0) { $0 + height($1) } / Double(ratios.count) }
@@ -281,17 +392,26 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
         }
 
         let first16 = Array(table.prefix(16))
-        print("606 AREA reference (print only): 281-median 0.3355  first16-median 0.3089")
 
         // At least five knee candidates. The scan uses the real Swift curve, not a fit.
-        for knee in [0.004, 0.005, 0.006, 0.007, 0.008] {
+        for knee in [0.006, 0.007, 0.008, 0.0085, 0.009, 0.010] {
             let all = median(table.map { imageArea($0.channels) { HistogramPlot.height($0, knee: knee) } })
             let m16 = median(first16.map { imageArea($0.channels) { HistogramPlot.height($0, knee: knee) } })
-            print(String(format: "614 AREA knee %.4f  all-median %.4f  first16-median %.4f  "
-                         + "h(0.001) %.6f  h(2^-5) %.6f  h(0.5) %.6f",
-                         knee, all, m16, HistogramPlot.height(0.001, knee: knee),
-                         HistogramPlot.height(pow(2, -5), knee: knee),
-                         HistogramPlot.height(0.5, knee: knee)))
+            var nonzero = 0
+            var inBand = 0
+            for row in table {
+                for ratios in row.channels {
+                    for p in ratios where p > 0 {
+                        nonzero += 1
+                        let h = HistogramPlot.height(p, knee: knee)
+                        if h >= 0.60 && h < 0.70 { inBand += 1 }
+                    }
+                }
+            }
+            let mass = nonzero > 0 ? Double(inBand) / Double(nonzero) : 0
+            print(String(format: "621 AREA knee %.4f  all-median %.4f  first16-median %.4f  "
+                         + "mass[0.60,0.70) %.4f  h(knee) %.6f",
+                         knee, all, m16, mass, HistogramPlot.height(knee, knee: knee)))
         }
 
         // Also exercise the array-based area helper directly.
@@ -301,19 +421,19 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
         })
         let newAll = median(table.map { imageArea($0.channels, HistogramPlot.absoluteHeight) })
         let new16 = median(first16.map { imageArea($0.channels, HistogramPlot.absoluteHeight) })
-        print(String(format: "614 AREA committed knee %.4f  all-median %.4f  first16-median %.4f  "
+        print(String(format: "621 AREA committed knee %.4f  all-median %.4f  first16-median %.4f  "
                      + "(array area %.4f)",
                      HistogramPlot.absoluteHeightKnee, newAll, new16, directAll))
         for row in table {
             let new = imageArea(row.channels, HistogramPlot.absoluteHeight)
-            print(String(format: "614 AREA %-30@ %.4f", row.name as NSString, new))
+            print(String(format: "621 AREA %-30@ %.4f", row.name as NSString, new))
         }
 
         XCTAssertEqual(newAll, directAll, accuracy: 1e-12)
-        XCTAssertEqual(newAll, 0.3606, accuracy: 0.02,
-                       "全量 \(table.count) 张的 614 面积中位数")
         XCTAssertGreaterThanOrEqual(new16, 0.28, "前 16 张的中位数要落在 0.28…0.32")
         XCTAssertLessThanOrEqual(new16, 0.32, "前 16 张的中位数要落在 0.28…0.32")
+        XCTAssertGreaterThanOrEqual(newAll, 0.25, "全量中位数要落在 0.25…0.35")
+        XCTAssertLessThanOrEqual(newAll, 0.35, "全量中位数要落在 0.25…0.35")
     }
 
     // MARK: - demo library access
@@ -324,7 +444,9 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
     }
 
     /// One newest `asset_histograms` row per live asset, read with the `sqlite3` tool the other
-    /// library-reading suites already use (no write, no migration, no `Catalog` handle).
+    /// library-reading suites already use (no write, no migration, no `Catalog` handle). Both v1
+    /// and v2 blobs share the same layout (`4-byte metaLength + plist + 8 × 256 Int32 LE`), so the
+    /// query accepts every live version.
     private func demoHistogramRows() throws -> [StoredRow] {
         let library = NSString(string: "~/Documents/photons-demo.photonslibrary/library.db")
             .expandingTildeInPath
@@ -335,7 +457,7 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
         SELECT a.filename, hex(h.bins) FROM asset_histograms h
           JOIN assets a ON a.id = h.asset_id
          WHERE h.rowid = (SELECT MAX(rowid) FROM asset_histograms x WHERE x.asset_id = h.asset_id)
-           AND a.deleted = 0 AND h.storage_version = 1
+           AND a.deleted = 0
          ORDER BY a.filename;
         """
         let process = Process()

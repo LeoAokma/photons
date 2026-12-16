@@ -22,40 +22,48 @@ import PhotonsCore
 //     segment — there is no floor to defend any more.
 //   · **4 stops** from `Histogram.maxStops` — the owner's range rule (2^4 = 16× white). The precision
 //     bump lives inside those 4 stops (64 bins/stop instead of 8), not in a longer tail.
-//   · **absolute height (598, reshaped by 614).** A bin's height is a function of the *share of the
-//     sample* it holds, not of the tallest bin in the measurement. A zero bin is not drawn; a
-//     non-zero bin starts at 0.01 (half a device pixel on HiDPI) and rises **linearly** with its
-//     share through the lower two thirds of the plot (the knee is the share whose height is 2/3),
-//     then compresses **exponentially** over the top third (equal height steps multiply the pixel
-//     share by a fixed factor) up to 1.00 at a share of 1. A clipped pile-up therefore cannot shrink
-//     the rest of the distribution — it only makes its own bin tall. The 446 shared-ceiling rule is
-//     what 598 replaced; `scalePeak` is kept for callers that still ask for the old normalisation.
+//   · **absolute height (598, reshaped by 614 and 621).** A bin's height is a function of the
+//     *share of the sample* it holds, not of the tallest bin in the measurement. A zero bin is not
+//     drawn; a non-zero bin starts at 0.01 (half a device pixel on HiDPI) and is almost linear over
+//     the lower two thirds, then compresses almost exponentially over the top third, up to 1.00 at
+//     a share of 1. The two ends are joined by a C1 blend of the log-slopes (621) so there is no
+//     kink or flat plateau near height 2/3. A clipped pile-up therefore cannot shrink the rest of
+//     the distribution — it only makes its own bin tall. The 446 shared-ceiling rule is what 598
+//     replaced; `scalePeak` is kept for callers that still ask for the old normalisation.
 
-// MARK: - 598/614: the absolute height rule (605/606: sparse bins stay visible)
+// MARK: - 598/614/621: the absolute height rule (605/606: sparse bins stay visible)
 
-/// The one place the histogram's vertical mapping is defined (598, 605, 606, 614).
+/// The one place the histogram's vertical mapping is defined (598, 605, 606, 614, 621).
 ///
 /// **Absolute, not relative.** A bin's height is derived from its share `p` of the measurement's
 /// samples, so moving mass into one bin cannot shorten the others.
 ///
-/// **Lower two thirds linear, upper third exponential (614).** The owner asked for height to stay
-/// close to linear while pixel counts are low — until the height reaches 2/3 — and only the top 1/3
-/// to compress exponentially. With `p_knee` the share that lands exactly at height 2/3:
+/// **Blended linear → exponential (621).** The 614 curve had a hard corner at `p_knee`: the slope
+/// `dh/dlnp` dropped ~10× on one side of the knee, piling up bins into a plateau just above height
+/// 2/3. 621 crosses the linear segment's log-slope with the exponential segment's constant slope
+/// using a smoothstep on `x = ln(p / p_knee)` over `x ∈ [−σ, σ]`, then integrates the result. With
+/// `q = 2/3 − 0.01`, `a = 2σ`, `x_end = ln(1 / p_knee)`, `F(T) = ∫_0^T (3u² − 2u³)·e^{a·u} du`,
+/// `K = F(1)`, `C = 0.01 + q·e^σ − a·q·e^{−σ}·K` and `B = (1 − C) / x_end`:
 ///
-///     h(0) = 0
-///     0 < p ≤ p_knee:   h = 0.01 + (2/3 − 0.01) · (p / p_knee)              // affine, slope (2/3 − 0.01)/p_knee
-///     p_knee < p < 1:   h = 2/3  + (1/3) · log(p / p_knee) / log(1 / p_knee)
-///     p ≥ 1:            h = 1
+///     h(0) = 0;  h(p ≥ 1) = 1
+///     x ≤ −σ:   h = 0.01 + q·e^x                         // pure linear: 0.01 + q·(p / p_knee)
+///     −σ < x < σ: T = (x + σ) / a                         // C1 smoothstep blend of the slopes
+///                 h = 0.01 + q·e^x − a·q·e^{−σ}·F(T) + B·a·(T³ − T⁴/2)
+///     x ≥ σ:    h = C + B·x                              // pure exponential: p(h) = p_knee·e^{(h−C)/B}
 ///
-/// so equal `p` steps give equal height steps below the knee, and equal height steps multiply `p`
-/// by a fixed factor above it (`h = 2/3 ⇔ p = p_knee`, `h = 5/6 ⇔ p = √p_knee`, `h = 1 ⇔ p = 1`;
-/// equivalently `p = p_knee · (1/p_knee)^(3h−2)`). A non-zero bin is never shorter than 0.01 (half a
-/// device pixel on a HiDPI screen); `p == 0` is still zero, so the empty background has no bottom
-/// line. Both segments meet continuously and strictly monotonically at `p_knee`, and `h ≤ 1`.
+/// The mix interval spans `x ∈ [−0.4, 0.4]` (`p` ratio ≈ 2.2×) and its height endpoints are
+/// `h(p_knee·e^{−σ}) ≈ 0.4502` and `h(p_knee·e^{σ}) ≈ 0.7042`: below 0.45 the mapping is exactly
+/// linear, above 0.704 exactly exponential, and the middle (which contains 2/3) is the blend. The
+/// three pieces are continuous and C1 at both edges, strictly monotone, and `h ≤ 1`.
+/// `absoluteHeightTop = 2/3` is the height of the *linear continuation* at `p = p_knee`.
 ///
-/// **`p_knee` is the single calibration constant.** Calibrated on the 272-row demo library:
-/// `p_knee = 0.005` puts the filename-first-16 SDR area median at 0.3076 (target 0.30 ± 0.02),
-/// with the full-library median at 0.3606 (scan in `local/REPORT.md`).
+/// A non-zero bin is never shorter than 0.01 (half a device pixel on a HiDPI screen); `p == 0` is
+/// still zero, so the empty background has no bottom line.
+///
+/// **`p_knee` is the single calibration constant** (`σ = 0.4` is a fixed design constant).
+/// Calibrated on the current demo library (33 rows): `p_knee = 0.0085` puts the filename-first-16
+/// SDR area median at 0.2971 (target 0.30 ± 0.02) and the full-library median at 0.2912; the
+/// committed scan is in `local/REPORT.md`.
 ///
 /// **`relativeToPeak` is the reverse gate.** The app never sets it. `true` restores the pre-598
 /// normalisation (divide by the tallest bin) so the acceptance suite can prove the absolute mapping
@@ -81,14 +89,19 @@ public enum HistogramPlot {
     /// screen. It is the start of the linear segment, not a flat clamp.
     public static let absoluteHeightMin: Double = 0.01
 
-    /// The height where the linear lower segment meets the exponential upper one (614): the owner's
-    /// 2/3 of the plot.
+    /// The height of the linear continuation at `p = p_knee` (621; `2/3` of the plot). The actual
+    /// curve at `p_knee` is the blend's answer (≈ 0.627), not this value.
     public static let absoluteHeightTop: Double = 2.0 / 3.0
 
-    /// The share `p` that lands at `absoluteHeightTop` (614): the single calibration constant.
-    /// `0.005` puts the demo library's filename-first-16 SDR area median at 0.3076 (target
-    /// 0.30 ± 0.02), full-library (272 rows) median 0.3606; the scan is in `local/REPORT.md`.
-    public static let absoluteHeightKnee: Double = 0.005
+    /// Half-width `σ` of the smoothstep blend in `ln p` units (621): the mix spans
+    /// `x = ln(p / p_knee) ∈ [−0.4, 0.4]`, joining height ≈ 0.4502 to height ≈ 0.7042.
+    public static let absoluteHeightMixHalfWidth: Double = 0.4
+
+    /// The share `p` at the centre of the blend (621): the single calibration constant.
+    /// `0.0085` puts the current demo library's filename-first-16 SDR area median at 0.2971
+    /// (target 0.30 ± 0.02), full-library (33 rows) median 0.2912; the scan is in
+    /// `local/REPORT.md`.
+    public static let absoluteHeightKnee: Double = 0.0085
 
     /// `h(p)` — the fraction of the plot a bin holding `ratio` of the sample's pixels should fill.
     ///
@@ -104,18 +117,63 @@ public enum HistogramPlot {
         return height(ratio, knee: absoluteHeightKnee)
     }
 
-    // MARK: 614 — the two-segment base curve (knee-parameterised for calibration)
+    // MARK: 621 — the blended base curve (knee-parameterised for calibration)
 
-    /// The 614 curve with an explicit knee (`p` at height 2/3), used by the calibration scan and by
-    /// `absoluteHeight` with the committed `absoluteHeightKnee`.
+    /// Antiderivative factor `G(s)` of the smoothstep-weighted exponential (621).
+    private static func mixG(_ s: Double) -> Double {
+        let a = 2 * absoluteHeightMixHalfWidth
+        let a2 = a * a
+        let a3 = a2 * a
+        let a4 = a3 * a
+        return 3 * (s * s / a - 2 * s / a2 + 2 / a3)
+            - 2 * (s * s * s / a - 3 * s * s / a2 + 6 * s / a3 - 6 / a4)
+    }
+
+    /// `G(0)` for `F(T) = e^{aT}·G(T) − G(0)`.
+    private static var mixG0: Double {
+        let a = 2 * absoluteHeightMixHalfWidth
+        let a2 = a * a
+        let a3 = a2 * a
+        let a4 = a3 * a
+        return 6 / a3 + 12 / a4
+    }
+
+    /// `F(T) = ∫_0^T (3u² − 2u³)·e^{a·u} du`, closed form and exact at `T = 0`.
+    private static func mixF(_ T: Double) -> Double {
+        if T == 0 { return 0 }
+        let a = 2 * absoluteHeightMixHalfWidth
+        return exp(a * T) * mixG(T) - mixG0
+    }
+
+    /// `C = 0.01 + q·e^σ − a·q·e^{−σ}·F(1)`: the intercept of the exponential segment.
+    private static var mixC: Double {
+        let sigma = absoluteHeightMixHalfWidth
+        let a = 2 * sigma
+        let q = absoluteHeightTop - absoluteHeightMin
+        return absoluteHeightMin + q * exp(sigma) - a * q * exp(-sigma) * mixF(1)
+    }
+
+    /// The 621 curve with an explicit knee (`p_knee`, blend centre), used by the calibration scan
+    /// and by `absoluteHeight` with the committed `absoluteHeightKnee`.
     public static func height(_ ratio: Double, knee: Double) -> Double {
         guard ratio > 0 else { return 0 }
         guard ratio < 1 else { return 1 }
-        if ratio <= knee {
-            return absoluteHeightMin + (absoluteHeightTop - absoluteHeightMin) * (ratio / knee)
+        let sigma = absoluteHeightMixHalfWidth
+        let a = 2 * sigma
+        let q = absoluteHeightTop - absoluteHeightMin
+        let x = log(ratio / knee)
+        if x <= -sigma {
+            return absoluteHeightMin + q * exp(x)
         }
-        return absoluteHeightTop
-            + (1 - absoluteHeightTop) * log(ratio / knee) / log(1 / knee)
+        let c = mixC
+        let b = (1 - c) / log(1 / knee)
+        if x >= sigma {
+            return c + b * x
+        }
+        let t = (x + sigma) / a
+        return absoluteHeightMin + q * exp(x)
+            - a * q * exp(-sigma) * mixF(t)
+            + b * a * (t * t * t - t * t * t * t / 2)
     }
 
     /// The plot's area for a set of bin ratios: `Σ h(p_i) / N`, where `N` is the number of columns
@@ -126,7 +184,7 @@ public enum HistogramPlot {
         return ratios.reduce(0) { $0 + absoluteHeight($1) } / Double(ratios.count)
     }
 
-    /// The same SDR area over an explicit knee, used only by the 614 calibration scan.
+    /// The same SDR area over an explicit knee, used only by the 621 calibration scan.
     public static func area(_ ratios: [Double], knee: Double) -> Double {
         guard !ratios.isEmpty else { return 0 }
         return ratios.reduce(0) { $0 + height($1, knee: knee) } / Double(ratios.count)
