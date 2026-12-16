@@ -247,9 +247,9 @@ public struct RenderOptions: Sendable {
     public var healFullCanvasDispatch: Bool
 
     /// **Tests only.** Override the compile-time heal algorithm (`RenderGraph.healFrequencySeparation`):
-    /// `nil` uses the constant, `true` runs the frequency-separation path, `false` the pre-257 plane.
-    /// The A/B tests render the same document both ways, so the old path's numbers are measured, not
-    /// hardcoded. Never part of a key.
+    /// `nil` uses the constant, `true` runs the heal path, `false` the pre-257 plane. The A/B tests
+    /// render the same document both ways, so the old path's numbers are measured, not hardcoded.
+    /// Never part of a key.
     public var healFrequencySeparation: Bool?
 
     /// **Tests only.** Run S1.9 with the exact `1792ae6a` arithmetic — the true old baseline: an
@@ -259,6 +259,14 @@ public struct RenderOptions: Sendable {
     /// rather than against a later build wearing the old name. Never set by the app, never part of a
     /// key.
     public var healLegacy1792: Bool
+
+    /// **Tests only (607c).** Run S1.9 with the exact `607c` heal arithmetic: the outside-only
+    /// blurred boundary ring, the `n ≤ 2` harmonic and the 3 px-capped feather ramp (the Legacy
+    /// branch preserved behind `HealParamsU.d.z`). The default `false` runs the 616 exact membrane
+    /// (bilinear ring, 16 harmonics, hard edge). `HealBrush607RealPhotoTests` renders both arms on
+    /// the same document, and `HealHarmonic615.disabled` forces this flag on as the reverse gate.
+    /// Never set by the app, never part of a key.
+    public var healLegacy607c: Bool
 
     /// **Tests only.** Read the 1 × 1 airlight texture back to the CPU after the frame, into
     /// `RenderGraph.lastDehazeAirlight` (117's acceptance needs to compare the estimated `A` with the
@@ -334,6 +342,7 @@ public struct RenderOptions: Sendable {
                 healFullCanvasDispatch: Bool = false,
                 healFrequencySeparation: Bool? = nil,
                 healLegacy1792: Bool = false,
+                healLegacy607c: Bool = false,
                 probesDehazeAirlight: Bool = false,
                 legacyDehazePerChannel: Bool = false,
                 legacyDehazeBlockVeil: Bool = false,
@@ -360,6 +369,7 @@ public struct RenderOptions: Sendable {
         self.healFullCanvasDispatch = healFullCanvasDispatch
         self.healFrequencySeparation = healFrequencySeparation
         self.healLegacy1792 = healLegacy1792
+        self.healLegacy607c = healLegacy607c
         self.probesDehazeAirlight = probesDehazeAirlight
         self.legacyDehazePerChannel = legacyDehazePerChannel
         self.legacyDehazeBlockVeil = legacyDehazeBlockVeil
@@ -1186,11 +1196,16 @@ private struct HealParamsU {
     // 257 frequency separation: on (1/0), gaussian sigma (source px), lowpass origin.xy. All zero
     // when the switch is off, which is the pre-257 uniform byte for byte.
     var c: SIMD4<Float>
-    // 607c: x = frequency separation (1) / plane (0); y = the test-only 1792ae6a arithmetic.
+    // 607c / 616: x = frequency separation / heal (1) vs plane (0); y = the test-only 1792ae6a
+    // arithmetic; z = the test-only 607c arithmetic (outside-only blurred ring, n ≤ 2, 3 px cap);
+    // w = 0. The 616 membrane is x = 1, y = 0, z = 0.
     var d: SIMD4<Float>
 }
 
-/// The fitted boundary correction, one record per spot (`HealStatU` in the kernel).
+/// The fitted boundary correction, one record per spot (`HealStatU` in the kernel), unchanged for
+/// the 1792 / 607c / redeye paths. The 616 membrane reads its 16 harmonics from the separate 100-
+/// float-per-spot `coef` buffer (`c·33 + 0` = a0, `+ 2n−1` = a_n, `+ 2n` = b_n); `d0.w` still
+/// carries the 607c detail gain to both heals.
 private struct HealStatU {
     var c0: SIMD4<Float>   // R: a0, a1, b1, 0
     var c1: SIMD4<Float>   // G
@@ -1199,6 +1214,14 @@ private struct HealStatU {
     var d0: SIMD4<Float>   // R
     var d1: SIMD4<Float>   // G
     var d2: SIMD4<Float>   // B
+}
+
+/// 616 — the reverse gate for the exact-membrane heal. `true` forces the preserved 607c arithmetic
+/// (blurred boundary ring, n ≤ 2, 3 px-capped feather) through `RenderOptions.healLegacy607c` in
+/// `encodeHeal`, so `HealBrush607RealPhotoTests` and `HealHarmonic615Tests` can show the new
+/// acceptance assertions going red rather than claiming they would. The app never touches it.
+public enum HealHarmonic615 {
+    nonisolated(unsafe) public static var disabled = false
 }
 
 /// Mirror of `Kernels/histogram_sample.metal`, byte for byte: the picture's rect inside the frame
@@ -4211,15 +4234,18 @@ public final class RenderGraph {
 
     // MARK: - S1.9 — 修复 / 克隆 (078 P0-1, 249 source space)
 
-    /// 257 — the compile-time heal algorithm. `true` runs the LightCraft-style **frequency split**
-    /// (`Kernels/s1_9_heal.metal`, and the MIT note there): the source's detail (scale-matched to its
-    /// surroundings) plus the target ring's smooth n ≤ 2 low frequency. `false` keeps the pre-257
-    /// plane-only correction. One place, so a test can A/B the two paths through
-    /// `RenderOptions.healFrequencySeparation` without a second copy of the decision.
+    /// 257 — the compile-time heal algorithm. `true` runs the heal path (`Kernels/s1_9_heal.metal`):
+    /// the source's detail (scale-matched to its surroundings by 607c's detail gain) plus the
+    /// destination ring's smooth boundary membrane. `false` keeps the pre-257 plane-only correction.
+    /// One place, so a test can A/B the two paths through `RenderOptions.healFrequencySeparation`
+    /// without a second copy of the decision.
     ///
-    /// 607c — this ships **on**: the frequency split plus LightCraft V14's blurred boundary values
-    /// and detail gain is what removes a textured blemish's visible trace, and the six-cell real
-    /// photo gate in `HealBrush607RealPhotoTests` measures it against the true `1792ae6a` baseline.
+    /// 607c — this ships **on**, and 616 keeps the frequency split while replacing its `n ≤ 2`
+    /// truncated fit with the **exact harmonic membrane**: the boundary ring `d_k = bilinear(dst) −
+    /// bilinear(src)` is expanded in 16 DFT harmonics (`a0`, `a_n`, `b_n`) in the `coef` buffer and
+    /// evaluated as the Poisson integral's truncated Taylor series inside the disk; the heal blend is
+    /// a hard edge (no 3 px feather ramp). The preserved 607c arithmetic (outside-only blurred ring,
+    /// `n ≤ 2`, 3 px cap) is the `HealParamsU.d.z` / `RenderOptions.healLegacy607c` legacy arm.
     public static let healFrequencySeparation = true
 
     /// The spot list as the kernel reads it, in **S1 source pixels** (249).
@@ -4320,10 +4346,13 @@ public final class RenderGraph {
         // the same path even if the compile-time default is on.
         let legacy = options.healLegacy1792 || !frequencyFlag
         let frequency = frequencyFlag && !legacy
+        // 616 — the reverse gate (`HealHarmonic615.disabled`) and the explicit test flag both force
+        // the preserved 607c arithmetic. A 1792 request wins: the 607c flag is off under it.
+        let legacy607c = !legacy && (options.healLegacy607c || HealHarmonic615.disabled)
         var params = HealParamsU(a: SIMD4(0, 0, Float(canvas.width), Float(canvas.height)),
                                  b: SIMD4(Float(spots.count), boundary, 0, 0),
                                  c: SIMD4(0, 0, 0, 0),
-                                 d: SIMD4(frequency ? 1 : 0, legacy ? 1 : 0, 0, 0))
+                                 d: SIMD4(frequency ? 1 : 0, legacy ? 1 : 0, legacy607c ? 1 : 0, 0))
         let apply = try kernels.pipeline(file: "s1_9_heal", function: "s1_9_heal_apply")
         guard !spots.isEmpty else {
             // Not reachable through `pipeline(hasHeal:)` — a stage with no spot does not exist — but a
@@ -4342,6 +4371,15 @@ public final class RenderGraph {
                                                 options: .storageModeShared) else {
             throw RenderError.commandBufferFailed
         }
+        // 616 — the exact membrane's 16-harmonic coefficients: 100 floats per spot (3 channels ×
+        // [a0 + 16 × (a_n, b_n)] + one pad), written by `s1_9_heal_stats` and read by the 616
+        // branch of `s1_9_heal_apply`. The legacy paths never read it.
+        let coefStride = 100
+        let coefBytes = MemoryLayout<Float>.stride
+        guard let coefBuffer = device.makeBuffer(length: coefStride * coefBytes * spots.count,
+                                                options: .storageModeShared) else {
+            throw RenderError.commandBufferFailed
+        }
         // 1 — the boundary ring. Semantics unchanged: one thread per spot, fixed angle order.
         let stats = try kernels.pipeline(file: "s1_9_heal", function: "s1_9_heal_stats")
         var spotArray = spots
@@ -4352,6 +4390,7 @@ public final class RenderGraph {
         e0.setBytes(&spotArray, length: MemoryLayout<HealSpotU>.stride * spots.count, index: 0)
         e0.setBytes(&params, length: MemoryLayout<HealParamsU>.stride, index: 1)
         e0.setBuffer(statBuffer, offset: 0, index: 2)
+        e0.setBuffer(coefBuffer, offset: 0, index: 3)
         let tw = min(stats.threadExecutionWidth, spots.count)
         e0.dispatchThreadgroups(MTLSize(width: (spots.count + tw - 1) / tw, height: 1, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: tw, height: 1, depth: 1))
@@ -4372,6 +4411,7 @@ public final class RenderGraph {
             e1.setBytes(&spotArray, length: MemoryLayout<HealSpotU>.stride * spots.count, index: 0)
             e1.setBytes(&params, length: MemoryLayout<HealParamsU>.stride, index: 1)
             e1.setBuffer(statBuffer, offset: 0, index: 2)
+            e1.setBuffer(coefBuffer, offset: 0, index: 3)
             dispatch(e1, apply, canvas)
             e1.endEncoding()
             return
@@ -4403,6 +4443,7 @@ public final class RenderGraph {
                 e.setBytes(&spotArray, length: MemoryLayout<HealSpotU>.stride * spots.count, index: 0)
                 e.setBytes(&p, length: MemoryLayout<HealParamsU>.stride, index: 1)
                 e.setBuffer(statBuffer, offset: 0, index: 2)
+                e.setBuffer(coefBuffer, offset: 0, index: 3)
                 dispatchThreads(e, apply, box.size)
                 e.endEncoding()
             }
@@ -4435,6 +4476,7 @@ public final class RenderGraph {
             e.setBytes(&one, length: MemoryLayout<HealSpotU>.stride, index: 0)
             e.setBytes(&p, length: MemoryLayout<HealParamsU>.stride, index: 1)
             e.setBuffer(statBuffer, offset: i * stride, index: 2)
+            e.setBuffer(coefBuffer, offset: i * coefStride * coefBytes, index: 3)
             dispatchThreads(e, apply, box.size)
             e.endEncoding()
             try blit(cb, from: scratchTexture, to: out,

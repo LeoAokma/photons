@@ -47,112 +47,92 @@ using namespace metal;
 // source that is itself red. Non-red pixels inside the disk get `w = 0`, which is what keeps the
 // skin around a pupil byte-identical. The same redness definition lives in `RedEye.swift`.
 //
-// `P` is the boundary correction, and it is this build's version of Lightroom's Poisson step:
+// `P` is the boundary correction — the 616 **exact harmonic membrane**, our form of the Poisson
+// step used by the healing brushes this pass is modelled on:
 //
-// ### What Poisson would do, and what this does instead
+//   · T. Georgiev, *Photoshop Healing Brush* (the difference-membrane idea);
+//   · GIMP 3 `app/paint/gimpheal.c` (`gimp_heal_laplace_loop`: `diff = dst − src`, Laplace on
+//     the mask, Dirichlet boundary = outside neighbours, red-black SOR, `MAX_ITER = 500`);
+//   · darktable `src/common/heal.c` (`dt_heal`, same GIMP-lineage membrane, `max_iter = 1000`);
+//   · Pérez, Gangnet & Blake 2003 (Poisson gradient-domain editing, the continuous operator);
+//   · LightCraft V14 `crates/pipeline/src/spots/pinned.rs` (MIT: the detail-gain split this kernel
+//     keeps from 607c).
 //
-// The exact operation is "find the image whose Laplacian equals the source's inside Ω and whose
-// values match the destination's on ∂Ω" — solving Δf = Δs on Ω with f|∂Ω = d|∂Ω. The membrane (the
-// correction) is then the harmonic function with boundary values `d − s`:
+// ### The membrane: exact Poisson integral truncated at 16 harmonics
+//
+// The operation is: find the image whose Laplacian equals the source's inside Ω and whose values
+// match the destination's on ∂Ω — Δf = Δs on Ω with f|∂Ω = d|∂Ω. The membrane is the harmonic
+// correction with boundary values `d − s`:
 //
 //     Δm = 0 on Ω,   m|∂Ω = (d − s)|∂Ω,   f = s + m.
 //
-// On a disk, the exact solution of the Dirichlet problem is a **Poisson integral** (a full circle of
-// boundary values, every one of them weighted by the Poisson kernel). Solving it needs a solve, and
-// a solve needs iterations or a spectral basis — which is not what an L-sized task should put in a
-// per-frame pass.
+// On a disk the exact Dirichlet solution is the **Poisson integral** of the rim values. Expanding
+// the rim in Fourier series, `m(r, θ) = a₀ + Σ_{n≥1} rⁿ (aₙ cos nθ + bₙ sin nθ)`, because the
+// Poisson kernel's own Taylor series is `P(r, θ−φ) = 1 + 2Σ rⁿ cos n(θ−φ)`. With complex
+// `z = (u, v) = (q − c)/R` this pass keeps **n = 1…16**:
 //
-// This is the **second-order truncation** of that integral (607 — was first-order before). Expand
-// the boundary data in Fourier series on the rim, `d − s = a₀ + Σ (aₙ cos nθ + bₙ sin nθ)`, and the
-// harmonic extension of each term inside the disk is `rⁿ` times the same angular function (the
-// Poisson kernel's own Taylor series: `P(r, θ−φ) = 1 + 2Σ rⁿ cos n(θ−φ)`). So
+//     P(u, v) = a₀ + Σ_{n=1..16} [ aₙ Re(zⁿ) + bₙ Im(zⁿ) ],      |z| = t ≤ 1.
 //
-//     m(r, θ) = a₀ + Σ rⁿ (aₙ cos nθ + bₙ sin nθ),
+// The dropped tail is `|error| ≤ Σ_{n>16} tⁿ √(aₙ²+bₙ²)`. For a rim whose variation is `V`, each
+// coefficient is ≤ `2V/π`, so the truncation is bounded by `(2V/π)·t¹⁷/(1−t)` — at `t ≤ 0.85`
+// below ~0.01·V, and even at the rim it is only the 17th harmonic's own amplitude. The boundary
+// data is sampled at `N = 256` angles `θₖ = 2π(k+½)/256`, `qₖ = c + R(cosθₖ, sinθₖ)`, with the
+// **same bilinear sampler on both sides**:
 //
-// and this pass keeps **n ≤ 2**:
+//     dₖ = bilinear(src, qₖ) − bilinear(src, qₖ + offset)
 //
-//     m(u, v) = a₀ + a₁·u + b₁·v + a₂·(u² − v²) + b₂·(2uv)     (u, v) = (q − c)/R,  |(u,v)| ≤ 1
+// (no half-pixel bias on either side), and its DFT is
 //
-// which is an affine **plane** plus the rim's second harmonic: the boundary's mean, its gradient and
-// its cos 2θ / sin 2θ content. The dropped terms are the rim's third and higher harmonics, scaled by
-// `rⁿ`:
+//     a₀ = (1/N) Σₖ dₖ
+//     aₙ = (2/N) Σₖ dₖ cos(nθₖ),   bₙ = (2/N) Σₖ dₖ sin(nθₖ),   n = 1…16,
 //
-//     |error| ≤ Σ_{n≥3} rⁿ √(aₙ² + bₙ²) ≤ r³ · max|d − s| · (2/π)  (Cauchy–Schwarz on the series)
+// per channel. `cos nθ / sin nθ` is accumulated by the fixed recurrence from `cos θ, sin θ`, in a
+// fixed `k` order by one thread per spot — **no atomics**, so two renders produce the same bytes.
+// The coefficients live in a separate 100-float-per-spot `coef` buffer: `c·33 + 0 = a₀`,
+// `+ 2n−1 = aₙ`, `+ 2n = bₙ` (c = 0,1,2; index 99 is padding). `boundaryMatch == 0` writes every
+// coefficient — including `a₀` — as zero.
 //
-// i.e. **the correction is exact for a quadratic light difference** and wrong by at most `r³` times
-// the rim's third-order curvature content. The 607 real-photo fixture is where this matters: the
-// first-order fit left a visible tone step on a curved falloff (`HealBrush607RealPhotoTests`), and
-// the second harmonic is the smallest term that follows it.
+// ### 607c — the LightCraft (MIT) detail split
 //
-// ### Where the coefficients come from
-//
-// They are a **least-squares fit of `d − s` over the rim ring**, not a single mean. Sampling the ring
-// at `N = 256` equally spaced angles makes the normal equations of the fit
-// `[1, u, v, u²−v², 2uv]` collapse to a diagonal (`Σ1 = Σu = Σv = Σ(u²−v²) = Σ(2uv) = 0`,
-// `Σu² = Σv² = N/2`, `Σ(u²−v²)² = Σ(2uv)² = N/2`), so the fit has a closed form:
-//
-//     a₀ = (1/N) Σₖ (dₖ − sₖ)
-//     a₁ = (2/N) Σₖ (dₖ − sₖ)·uₖ
-//     b₁ = (2/N) Σₖ (dₖ − sₖ)·vₖ
-//     a₂ = (2/N) Σₖ (dₖ − sₖ)·(uₖ² − vₖ²)
-//     b₂ = (2/N) Σₖ (dₖ − sₖ)·(2uₖvₖ)
-//
-// One reduce over 256 texels per spot per channel, done once per frame by `s1_9_heal_stats` into a
-// 6×float4 record (`HealStatU`), and read by every pixel of the apply pass. **No atomics, no
-// order-dependent accumulation**: the ring is walked in a fixed order by one thread, so two renders
-// of the same document produce the same bytes (the determinism contract every stage here has).
-//
-// ## 607c — the LightCraft (MIT) frequency split
-//
-// `lightcraft/crates/pipeline/src/spots/pinned.rs` (V14) keeps the **source's detail** and takes the
-// **destination's tone** from the spot's edge. This pass does the same split in the form the existing
-// kernel can afford:
+// `LightCraft V14` keeps the **source's detail** and takes the **destination's tone** from the
+// spot's edge. This pass keeps that half of 607c:
 //
 //     out = source + (gain − 1)·(source − blur(source)) + P(q)
 //
-// `P` is the smooth low-frequency carrier (the n ≤ 2 boundary harmonic above), and `gain` is the
-// per-spot scale of the source's fine detail. Two details are the reference's own:
+// `gain` (`HealStatU.d0.w`) is the median `|log L − blur(log L)|` in the annulus `1.15r…2.35r`
+// (72 samples) around the spot divided by the same inside the source (`0.2r…0.85r`), clamped to
+// `[0.5, 2]`. Both sides use texel reads so pixel noise cannot invent a gain on a flat field. A
+// source whose grain is stronger or weaker than its surroundings would otherwise land as a flat
+// block.
 //
-// ① **the boundary values are a light blur** (σ = 1.5 px) of the **outside only** — a normalized
-//    convolution of `target − source`. Blurring symmetrically would average the blemish into its own
-//    boundary for a small spot (σ = 1.5 px is a fifth of a 7-px radius), which is the visible tone
-//    error this fix exists to remove.
-// ② **detail gain** (`HealStatU.d0.w`): the median `|log L − blur(log L)|` in the annulus
-//    `1.05r…2r` outside the spot over the same inside the source, clamped to `[0.5, 2]`. A source
-//    whose grain is stronger or weaker than its new surroundings lands as a flat block without it.
-//    Both sides are measured with texel reads (not the bilinear sampler) so pixel noise cannot invent
-//    a gain on a flat field.
+// What 616 drops from 607c is its **boundary blur and n ≤ 2 fit**: the rim is now raw bilinear
+// values on both sides and the DFT above carries the full 16-harmonic membrane. The old 607c
+// arithmetic (outside-only σ = 1.5 px blurred ring of `dst − src`, closed-form least-squares
+// `[1, u, v, u²−v², 2uv]`, `HealStatU` fields, and its cap) is preserved behind
+// `HealParamsU.d.z` / `RenderOptions.healLegacy607c` (and forced by `HealHarmonic615.disabled`).
 //
-// The exact membrane fill is a per-frame Poisson solve; the n ≤ 2 harmonic is this build's
-// truncation of it, measured as enough for the `cos⁴` falloff in `HealBoundaryTests`.
+// ## The blend — hard edge for 616, old ramps preserved
 //
-// ## The blend
+// `t = |q − c| / R`, and for the 616 heal path
 //
-// `t = |q − c| / R`, and
-//
-//     band = min(feather, 3 px / R)
+//     band = 0   (a hard edge; a test-only feather > 1 still restores feather − 1)
 //     w    = opacity · (1 − smoothstep(1 − band, 1, t))     0 ≤ t < 1;  else 0
 //
-// so `w = 1` for `t ≤ 1 − band` (full coverage) and `w = 0` **at the rim** — the destination is
-// untouched on ∂Ω by construction, which is what keeps the seam C⁰ even when the correction is
-// imperfect. `feather = 0` is the hard edge: `w = 1` everywhere inside, `w = 0` outside, and then
-// the rim's continuity is the correction's own doing — which is why `HealTests` measures the
-// boundary jump with `feather = 0`: with a feather the measurement would be a tautology about the
-// ramp instead of a claim about the arithmetic.
+// Why hard edge: with the exact membrane the rim's continuity is the correction's own doing, the
+// source already matches the boundary by `P(∂Ω) = d − s`, and a feather ramp **mixes the blemish
+// back in**: on the 607c real-photo fixture the 3 px cap put ~0.8→0.16 of the 0.9r blemish into the
+// measurement ring and was the main term of the 3.4-code jump (the 616 membrane at hard edge reads
+// ~1.7 codes). `feather = 0` therefore is the shipped edge, and `HealTests` measures the boundary
+// jump with it — the arithmetic, not a ramp that fades to zero, is what closes the seam.
 //
-// **607 — the 3 px cap.** `feather` is a fraction of the radius, and the shipped 0.35 turned into a
-// 35 %-of-the-spot transition. On a spot only a little larger than the blemish, that left the
-// blemish itself visible inside the ramp (「修复后还是能明显看出来」). The cap keeps a short seam
-// transition (C⁰ at the rim, and wide enough for the bilinear sampler) while the full-strength copy
-// reaches the blemish. A spot smaller than ~9 px keeps its document feather — `3 px / R` is already
-// larger than 0.35 there. `feather = 0` stays the hard edge, and a test-only `feather > 1` spelling
-// restores the pre-607 wide ramp (the reverse gate).
+// The legacy paths keep their exact old formulas, byte for byte:
 //
-// **607c — the true old baseline.** `HealParamsU.d.y` (set when the frequency split is off, or by
-// the test-only `RenderOptions.healLegacy1792`) runs the exact `1792ae6a` arithmetic: `band =
-// feather` (no 3 px cap), `n ≤ 1` (the n = 2 fields are zero), no detail gain. The six-cell
-// `HealBrush607RealPhotoTests` renders its old arm through this branch, so the comparison is against
-// the old kernel rather than a later build wearing its name.
+//   · **607c** (`HealParamsU.d.z = 1`): the outside-only blurred ring, the n ≤ 2 fit in
+//     `HealStatU`, and `band = feather > 1 ? feather − 1 : min(feather, 3 px / R)`.
+//   · **1792ae6a** (`HealParamsU.d.y = 1`, set when the frequency split is off or by
+//     `RenderOptions.healLegacy1792`): the raw texel-read ring, `n ≤ 1` plane (n = 2 fields zero),
+//     no detail gain, and `band = feather` (no 3 px cap).
+//   · **redeye**: the old `a0…b2` formula with `HealParamsU.d.z` irrelevant and the old band.
 //
 // `clone` with `feather = 0` copies the source **verbatim** (`w = 1` ⇒ `out = src`, no `mix`
 // arithmetic at all — `mix` with a weight of exactly 1 is `x + (y − x)` and that is not always `y`
@@ -190,13 +170,15 @@ struct HealParamsU {
     // 257 C0: frequencySeparation (1/0), gaussian sigma (source px), lowpassOrigin.xy. Zero in the
     // pre-257 path, which is that path's uniform byte for byte.
     float4 c;
-    // 607c: x = frequency separation (1) / pre-607c plane (0); y = the **test-only** 1792ae6a
-    // arithmetic (n ≤ 1, raw feather, no frequency split); zw unused.
+    // 607c / 616: x = frequency separation / heal (1) vs plane (0); y = the test-only 1792ae6a
+    // arithmetic (n ≤ 1, raw feather, no frequency split); z = the test-only 607c arithmetic
+    // (outside-only blurred ring, n ≤ 2, 3 px cap); w = 0. 616 membrane = (x=1, y=0, z=0).
     float4 d;
 };
 
-/// The fitted correction, one record per spot. `cN` = (a₀, a₁, b₁, 0) for channel N (R, G, B);
-/// `dN` = (a₂, b₂, 0, gain), the 607 second-harmonic terms and the 607c detail gain.
+/// The fitted correction, one record per spot (unchanged for 1792 / 607c / redeye). `cN` =
+/// (a₀, a₁, b₁, 0) for channel N (R, G, B); `dN` = (a₂, b₂, 0, gain), the 607 second-harmonic
+/// terms and the 607c detail gain. The 616 membrane reads its 16 harmonics from `coef`.
 struct HealStatU {
     float4 c0;
     float4 c1;
@@ -207,6 +189,8 @@ struct HealStatU {
 };
 
 constant int kRingSamples = 256;
+constant int kHealHarmonics = 16;
+constant int kCoefStride = 100;
 
 constexpr sampler kHealSampler(coord::normalized, filter::linear, address::clamp_to_edge);
 
@@ -329,6 +313,7 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
                             constant HealSpotU *spots [[buffer(0)]],
                             constant HealParamsU &p [[buffer(1)]],
                             device HealStatU *stats [[buffer(2)]],
+                            device float *coef [[buffer(3)]],
                             uint sid [[thread_position_in_grid]]) {
     if (int(sid) >= int(p.b.x)) { return; }
     HealSpotU s = spots[sid];
@@ -341,6 +326,95 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
     // A clone copies the source verbatim; the frequency split (blurred ring + detail gain) is only
     // read by the heal/redeye apply, so a clone spot does not pay for it.
     bool frequency = p.d.x > 0.5 && !legacy && s.b.w < 0.5;
+    bool legacy607c = p.d.z > 0.5;
+    // 616 — the default heal path: frequency on, not the 1792 plane, not the 607c legacy, heal mode
+    // only (clone / redeye keep their old arithmetic).
+    bool membrane = frequency && !legacy607c;
+
+    if (membrane) {
+        // 616 — raw bilinear ring on both sides + full 16-harmonic DFT (fixed order, no atomics).
+        thread float3 sumC[16];
+        thread float3 sumS[16];
+        for (int n = 0; n < 16; ++n) {
+            sumC[n] = float3(0.0);
+            sumS[n] = float3(0.0);
+        }
+        float3 sum0 = float3(0.0);
+        for (int k = 0; k < kRingSamples; ++k) {
+            float th = 6.283185307179586 * (float(k) + 0.5) / float(kRingSamples);
+            float2 u = float2(cos(th), sin(th));
+            float2 q = c + r * u;
+            // 616 — no +0.5 on either side: both are pixel-centre coordinates through the bilinear
+            // sampler `kHealSampler`.
+            float3 d = samp.sample(kHealSampler, q / size).rgb
+                      - samp.sample(kHealSampler, (q + offset) / size).rgb;
+            sum0 += d;
+            float cn = 1.0;
+            float sn = 0.0;
+            for (int n = 0; n < kHealHarmonics; ++n) {
+                float nextC = cn * u.x - sn * u.y;
+                float nextS = sn * u.x + cn * u.y;
+                cn = nextC;
+                sn = nextS;
+                sumC[n] += d * cn;
+                sumS[n] += d * sn;
+            }
+        }
+        float3 a0 = sum0 * (1.0 / float(kRingSamples));
+        float scale = 2.0 / float(kRingSamples);
+        bool matched = p.b.y >= 0.5;
+        device float *base = coef + sid * kCoefStride;
+        base[0] = matched ? a0.r : 0.0;
+        base[33] = matched ? a0.g : 0.0;
+        base[66] = matched ? a0.b : 0.0;
+        for (int n = 1; n <= kHealHarmonics; ++n) {
+            int ia = 2 * n - 1;
+            int ib = 2 * n;
+            base[ia] = matched ? sumC[n - 1].r * scale : 0.0;
+            base[ib] = matched ? sumS[n - 1].r * scale : 0.0;
+            base[33 + ia] = matched ? sumC[n - 1].g * scale : 0.0;
+            base[33 + ib] = matched ? sumS[n - 1].g * scale : 0.0;
+            base[66 + ia] = matched ? sumC[n - 1].b * scale : 0.0;
+            base[66 + ib] = matched ? sumS[n - 1].b * scale : 0.0;
+        }
+        base[99] = 0.0;
+
+        // 607c ② — the detail gain, unchanged formula (texel reads, median ratio, clamp [0.5, 2]).
+        float gain = 1.0;
+        const int kDetailSamples = 72;
+        thread float around[kDetailSamples];
+        thread float within[kDetailSamples];
+        int na = 0;
+        for (int ring = 0; ring < 3; ++ring) {
+            float rr = r * (1.15 + 0.4 * float(ring));
+            for (int a = 0; a < 24; ++a) {
+                float th = 6.283185307179586 * (float(a) + 0.5) / 24.0;
+                float2 q = c + rr * float2(cos(th), sin(th));
+                around[na++] = heal_fine_read(src, size, q);
+            }
+        }
+        int nw = 0;
+        for (int ring = 0; ring < 3; ++ring) {
+            float rr = r * (0.2 + 0.325 * float(ring));
+            for (int a = 0; a < 24; ++a) {
+                float th = 6.283185307179586 * (float(a) + 0.5) / 24.0;
+                float2 q = c + rr * float2(cos(th), sin(th)) + offset;
+                within[nw++] = heal_fine_read(src, size, q);
+            }
+        }
+        float mt = heal_median(around, na);
+        float ms = heal_median(within, nw);
+        if (mt > 0.0 && ms > 0.0) { gain = clamp(mt / ms, 0.5, 2.0); }
+        HealStatU outM;
+        outM.c0 = float4(0.0);
+        outM.c1 = float4(0.0);
+        outM.c2 = float4(0.0);
+        outM.d0 = float4(0.0, 0.0, 0.0, gain);
+        outM.d1 = float4(0.0);
+        outM.d2 = float4(0.0);
+        stats[sid] = outM;
+        return;
+    }
 
     float3 sum = float3(0.0);      // Σ d
     float3 sumU = float3(0.0);     // Σ d·u
@@ -440,6 +514,7 @@ kernel void s1_9_heal_apply(texture2d<float, access::read> src [[texture(0)]],
                             constant HealSpotU *spots [[buffer(0)]],
                             constant HealParamsU &p [[buffer(1)]],
                             constant HealStatU *stats [[buffer(2)]],
+                            device const float *coef [[buffer(3)]],
                             uint2 gid0 [[thread_position_in_grid]]) {
     // 257 C2 — the only change to this kernel's coordinates: a per-spot dispatch starts at the
     // spot's bbox corner. The whole-source dispatch passes (0, 0), so every line below is the
@@ -463,12 +538,18 @@ kernel void s1_9_heal_apply(texture2d<float, access::read> src [[texture(0)]],
         float t = length(rel) / r;
         if (t >= 1.0) { continue; }
 
-        // 607 — the 3 px cap, except under the test-only 1792ae6a arithmetic (`p.d.y`), where the
-        // document feather is the ramp itself and the pre-607 wide transition must really return.
+        // 616 — the exact membrane's hard edge (only a test-only feather > 1 still widens it). The
+        // 607 3 px cap and the 1792 raw feather are preserved for the legacy paths.
         float feather = spot.a.w;
-        float band = p.d.y > 0.5
-            ? feather
-            : (feather > 1.0 ? feather - 1.0 : min(feather, 3.0 / r));
+        bool membrane = p.d.x > 0.5 && p.d.y < 0.5 && p.d.z < 0.5 && spot.b.w < 0.5;
+        float band;
+        if (p.d.y > 0.5) {
+            band = feather;
+        } else if (membrane) {
+            band = feather > 1.0 ? feather - 1.0 : 0.0;
+        } else {
+            band = feather > 1.0 ? feather - 1.0 : min(feather, 3.0 / r);
+        }
         float w = spot.b.z * (1.0 - heal_smoothstep(1.0 - band, 1.0, t));
         if (w <= 0.0) { continue; }
         // 229 — red-eye is a **gated heal**: the disk decides *how much* of the repair can reach a
@@ -507,19 +588,39 @@ kernel void s1_9_heal_apply(texture2d<float, access::read> src [[texture(0)]],
                     s4 += (gain - 1.0) * (s4 - base);
                 }
             }
-            // The smooth low frequency is the n ≤ 2 boundary harmonic (607), fitted on the blurred
-            // ring under 607c. (u, v) is the offset **inside the disk**, in radii, so the carrier
-            // reproduces the rim's own mean, gradient and cos 2θ / sin 2θ content where the blend
-            // hands over. The 1792ae6a test path writes zeros for the n = 2 fields, which is exactly
-            // that commit's `[1, u, v]` plane.
-            float2 uv = rel / r;
-            float2 uv2 = float2(uv.x * uv.x - uv.y * uv.y, 2.0 * uv.x * uv.y);
-            s4.r += st.c0.x + st.c0.y * uv.x + st.c0.z * uv.y
-                  + st.d0.x * uv2.x + st.d0.y * uv2.y;
-            s4.g += st.c1.x + st.c1.y * uv.x + st.c1.z * uv.y
-                  + st.d1.x * uv2.x + st.d1.y * uv2.y;
-            s4.b += st.c2.x + st.c2.y * uv.x + st.c2.z * uv.y
-                  + st.d2.x * uv2.x + st.d2.y * uv2.y;
+            if (membrane) {
+                // 616 — the exact harmonic membrane truncated at n = 16, evaluated from `coef` by
+                // the complex recurrence z^n = z^{n−1}·z with z = (rel.x + i·rel.y)/r. Fixed
+                // coefficient order; `s * kCoefStride` indexes the per-spot record.
+                int base = s * kCoefStride;
+                float2 uv = rel / r;
+                float pr = 1.0;
+                float pi = 0.0;
+                float3 P = float3(coef[base], coef[base + 33], coef[base + 66]);
+                for (int n = 1; n <= kHealHarmonics; ++n) {
+                    float nr = pr * uv.x - pi * uv.y;
+                    float ni = pr * uv.y + pi * uv.x;
+                    pr = nr;
+                    pi = ni;
+                    int ia = base + 2 * n - 1;
+                    int ib = base + 2 * n;
+                    P.r += coef[ia] * pr + coef[ib] * pi;
+                    P.g += coef[ia + 33] * pr + coef[ib + 33] * pi;
+                    P.b += coef[ia + 66] * pr + coef[ib + 66] * pi;
+                }
+                s4 += P;
+            } else {
+                // Legacy 607 / 607c / 1792 / redeye — the n ≤ 2 boundary harmonic from `HealStatU`,
+                // unchanged byte for byte. (u, v) is the offset inside the disk in radii.
+                float2 uv = rel / r;
+                float2 uv2 = float2(uv.x * uv.x - uv.y * uv.y, 2.0 * uv.x * uv.y);
+                s4.r += st.c0.x + st.c0.y * uv.x + st.c0.z * uv.y
+                      + st.d0.x * uv2.x + st.d0.y * uv2.y;
+                s4.g += st.c1.x + st.c1.y * uv.x + st.c1.z * uv.y
+                      + st.d1.x * uv2.x + st.d1.y * uv2.y;
+                s4.b += st.c2.x + st.c2.y * uv.x + st.c2.z * uv.y
+                      + st.d2.x * uv2.x + st.d2.y * uv2.y;
+            }
         }
 
         if (redeye) {
