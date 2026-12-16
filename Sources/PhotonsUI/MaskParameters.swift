@@ -832,18 +832,20 @@ extension CatalogSession {
         }
     }
 
-    /// Rename. One snapshot, and **no** render: `name` is in no key (`Masks.swift`: "Free text.
-    /// Deliberately **not** in any key: renaming must not invalidate a render").
+    /// Rename. **Metadata only** — no render and, since 622, **no history row**.
     ///
-    /// `EditHistory.commit` still records it, because `isSemanticallyIdentical` compares the masks by
-    /// value — name included — and only the *dirty groups* look at key material. That is why a
-    /// rename commits with an empty dirty set and gets the `.masks` label fallback: ⌘Z brings the old
-    /// name back, and the frame it redraws is bit-identical.
+    /// `name` is in no key (`Masks.swift`: "Free text. Deliberately **not** in any key: renaming must
+    /// not invalidate a render"). The rename rewrites the current snapshot in place through
+    /// `applyMetadataEdit` instead of committing: pressing ⌘Z steps back over the edit before the
+    /// rename, rather than spending an undo step on a name nobody sees in the pixels.
     @discardableResult
     public func renameMask(_ id: String, to name: String) -> Bool {
         let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
         guard !trimmed.isEmpty else { return false }
-        return writeMask(id, label: Loc.t("重命名蒙版"), commit: true) { $0.name = trimmed }
+        return applyMetadataEdit { model in
+            guard let index = model.masks.firstIndex(where: { $0.id == id }) else { return }
+            model.masks[index].name = trimmed
+        }
     }
 
     /// Move a mask one slot up (`-1`) or down (`+1`) in the list.

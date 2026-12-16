@@ -280,6 +280,13 @@ public struct EditHistory: Sendable, Equatable, Codable {
         snapshots[cursor].edit.resolvedDecoderVersion = spelling
     }
 
+    /// 622 — rewrite the current snapshot's document in place (metadata-only change such as a
+    /// mask rename). Adds no row and never moves the cursor; no-op on an empty stack.
+    public mutating func replaceCurrent(edit: EditModel) {
+        guard snapshots.indices.contains(cursor) else { return }
+        snapshots[cursor].edit = edit
+    }
+
     public func snapshot(at index: Int) -> Snapshot? {
         snapshots.indices.contains(index) ? snapshots[index] : nil
     }
