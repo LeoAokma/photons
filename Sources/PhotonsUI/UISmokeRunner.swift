@@ -3156,7 +3156,7 @@ public final class UISmokeRunner {
 
         session.setMaskAdjustment(mask.id, .exposure, 2, commit: true)
 
-        // MARK: 12.6 rename — no render, but one snapshot (and why)
+        // MARK: 12.6 rename — no render, and since 622 no history row either
 
         let depthBeforeRename = session.history.count
         let hashBeforeRename = shot()?.displayHash
@@ -3166,14 +3166,14 @@ public final class UISmokeRunner {
         let keysAfter = current()
         let hashAfterRename = shot()?.displayHash
         let docAfterRename = documentHash(session.edit)
-        log("mask rename             \(renamed ? "“高光主体”" : "失败") · 像素 hash \(hashBeforeRename?.prefix(8) ?? "nil")… → \(hashAfterRename?.prefix(8) ?? "nil")… · key 变了吗 \(keysBefore?.selectionKey != keysAfter?.selectionKey || keysBefore?.applyKey != keysAfter?.applyKey) · 文档 hash 变了吗 \(docBeforeRename != docAfterRename) · history \(depthBeforeRename) → \(session.history.count)")
-        check("改名“高光主体”：像素 hash 不变、selectionKey/applyKey 都不变（Core: name 不在任何键里），文档 hash 变（JSON 里有名字），history +1 —— 这一条历史不重渲任何像素，因为 isSemanticallyIdentical 按值比 masks、名字在内",
+        log("mask rename             \(renamed ? "“高光主体”" : "失败") · 像素 hash \(hashBeforeRename?.prefix(8) ?? "nil")… → \(hashAfterRename?.prefix(8) ?? "nil")… · key 变了吗 \(keysBefore?.selectionKey != keysAfter?.selectionKey || keysBefore?.applyKey != keysAfter?.applyKey) · 文档 hash 变了吗 \(docBeforeRename != docAfterRename) · history \(depthBeforeRename) → \(session.history.count)（622：改名是元数据，不压行）")
+        check("改名“高光主体”：像素 hash 不变、selectionKey/applyKey 都不变（Core: name 不在任何键里），文档 hash 变（JSON 里有名字），history 不变（622：旧判据是 history +1，改名走 replaceCurrent 原地改写当前快照，⌘Z 不再为名字单独占一步）",
               renamed && keysAfter?.name == "高光主体"
               && hashAfterRename != nil && hashAfterRename == hashBeforeRename
               && keysBefore?.selectionKey == keysAfter?.selectionKey
               && keysBefore?.applyKey == keysAfter?.applyKey
               && docAfterRename != docBeforeRename
-              && session.history.count == depthBeforeRename + 1)
+              && session.history.count == depthBeforeRename)
 
         // MARK: 12.7 ▲▼ — the list order moves, the key material does not
 
