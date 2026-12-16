@@ -343,6 +343,8 @@ final class HealPlacement610Tests: XCTestCase {
         let graph = try RenderGraph(input: RenderInput(image: h.image, identity: "610-zoom-area"))
         h.session.healTool = true
         h.session.healMode = .clone
+        // 615 — clone picks its source first; seed a picked source so the next click lands a spot.
+        h.session.healCloneSource = NormalizedPoint(0.62, 0.42)
         h.session.autoHealSource = false
         h.session.setHealRadiusPoints(24, reselectSource: false)
 

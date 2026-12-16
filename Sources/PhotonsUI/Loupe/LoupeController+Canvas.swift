@@ -1536,6 +1536,9 @@ extension LoupeController {
     /// overlay strokes. A pure rotation/mirror/turn leaves that polygon a circle; a keystone, shear
     /// or aspect makes it the ellipse the pixels actually follow.
     func refreshHealRing() {
+        // 615 — the clone-source marker is independent of the pointer: it shows the picked source
+        // while the clone brush is armed, and hides as soon as that state changes.
+        refreshCloneSourceMarker()
         // 587 — `viewPoint → canvasPoint` is the event's `convert(_:from: nil)`, already applied when
         // `pointerMoved(to:)` stored `pointerCanvasPoint`: both sides are view points, y **down**.
         // `BrushRingView` shares that same flipped space (its own layers contribute no flip), so the
@@ -1567,6 +1570,54 @@ extension LoupeController {
         canvasView.brushRing.show(center: point,
                                   diameter: CGFloat(nominalDiameter),
                                   polygon: polygon)
+    }
+
+    /// 615 — draw the hand-picked clone source: a dashed, unfilled source ring at the clone point,
+    /// radius = the next stroke's preset, mapped through the same S0 source-circle walk as the
+    /// hover ring (`HealSourceMapping.ringPolygonInViewPoints`). Hidden unless the clone brush is
+    /// armed, a source has been picked and the manual-source gate is on.
+    private func refreshCloneSourceMarker() {
+        guard HealClone615.usesManualSource,
+              let session,
+              session.healTool,
+              session.healToolMode == .heal,
+              session.healMode == .clone,
+              let cloneSource = session.healCloneSource,
+              let mapping = healSourceMapping() else {
+            canvasView.brushRing.hideCloneMarker()
+            return
+        }
+        let turns = session.edit.geometry.quarterTurns
+        let turned = HealSpot.turnedPoint(fromSource: cloneSource, quarterTurns: turns)
+        guard let center = mapping.viewPoint(forTurnedSourcePoint: turned) else {
+            canvasView.brushRing.hideCloneMarker()
+            return
+        }
+        let polygon = mapping.ringPolygonInViewPoints(center: turned,
+                                                       radius: session.healPresetRadius)
+        guard polygon.count >= 3 else {
+            canvasView.brushRing.hideCloneMarker()
+            return
+        }
+        canvasView.brushRing.showCloneMarker(center: center, polygon: polygon)
+    }
+
+    /// 615 — test readback: is the clone-source marker currently drawn?
+    public var cloneSourceMarkerIsVisible: Bool {
+        refreshCloneSourceMarker()
+        return canvasView.brushRing.isCloneMarkerVisible
+    }
+
+    /// 615 — test readback: the clone-source marker's centre in view points.
+    public var cloneSourceMarkerCenter: CGPoint {
+        refreshCloneSourceMarker()
+        return canvasView.brushRing.cloneMarkerCenter
+    }
+
+    /// 615 — test readback: the clone-source ring's polygon in view points.
+    public var cloneSourceMarkerPolygon: [CGPoint] {
+        refreshCloneSourceMarker()
+        return canvasView.brushRing.cloneMarkerPolygon
     }
 
     /// The card's 0.5…8 pt slider → short-edge units through the **live projection**, so 3 pt is
@@ -1883,6 +1934,9 @@ extension LoupeController {
     /// `refreshMaskHandles` (a document or drag change). No timer of its own — the picture already has
     /// one, and a second timeline would drift against it.
     func syncMaskOverlays(progress: Double? = nil) {
+        // 615 — the clone-source marker is a source-space overlay: it follows the same camera
+        // callback (zoom, pan, projection changes) as the mask chrome.
+        refreshCloneSourceMarker()
         guard masksWorkspaceActive else {
             maskOverlayHiddenSkips += 1
             hideMaskOverlays()

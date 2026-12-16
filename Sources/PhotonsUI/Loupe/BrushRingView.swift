@@ -268,8 +268,12 @@ public final class BrushRingView: NSView {
 
     private let outer = CAShapeLayer()
     private let inner = CAShapeLayer()
+    /// 615 — the clone brush's picked source point: dashed, unfilled, independent of the pointer.
+    private let cloneMarkerLayer = CAShapeLayer()
     private var storedCenter: CGPoint = .zero
     private var storedDiameter: CGFloat = 0
+    private var storedCloneCenter: CGPoint = .zero
+    private var storedClonePolygon: [CGPoint] = []
     /// 611 — the image of the source circle under S0, in view points. `nil` is the legacy screen
     /// circle (kept for callers/tests that ask for one); the heal tool always supplies this.
     private var storedPolygon: [CGPoint]?
@@ -299,8 +303,17 @@ public final class BrushRingView: NSView {
         inner.contentsScale = window?.backingScaleFactor ?? 2
         inner.isHidden = true
 
+        cloneMarkerLayer.fillColor = nil
+        cloneMarkerLayer.strokeColor = BrushRing.color.withAlphaComponent(0.95).cgColor
+        cloneMarkerLayer.lineWidth = BrushRing.lineWidth
+        cloneMarkerLayer.lineDashPattern = [4, 3]
+        cloneMarkerLayer.lineCap = .round
+        cloneMarkerLayer.contentsScale = window?.backingScaleFactor ?? 2
+        cloneMarkerLayer.isHidden = true
+
         layer?.addSublayer(outer)
         layer?.addSublayer(inner)
+        layer?.addSublayer(cloneMarkerLayer)
     }
 
     public required init?(coder: NSCoder) { fatalError("no nibs in this app") }
@@ -352,10 +365,21 @@ public final class BrushRingView: NSView {
     /// test from the polygon rather than stored, because the reported `healRingDiameter` is the
     /// nominal card diameter, not a shape reading.
 
-    public var isRingVisible: Bool { !isHidden && ringDiameter > 0 }
+    public var isRingVisible: Bool { !isHidden && !outer.isHidden && ringDiameter > 0 }
 
     /// 611 — the drawn shape in view points (empty when the legacy screen circle is drawn).
     public var ringPolygon: [CGPoint] { storedPolygon ?? [] }
+
+    /// 615 — the clone-source marker's readback: visible only while a picked source is being drawn.
+    public var isCloneMarkerVisible: Bool {
+        !cloneMarkerLayer.isHidden && storedClonePolygon.count >= 3
+    }
+
+    /// 615 — the clone-source marker's centre in view points (y down, the canvas' own space).
+    public var cloneMarkerCenter: CGPoint { storedCloneCenter }
+
+    /// 615 — the clone-source ring's polygon in view points.
+    public var cloneMarkerPolygon: [CGPoint] { storedClonePolygon }
 
     public func show(center: CGPoint, diameter: CGFloat, polygon: [CGPoint]? = nil) {
         guard center.x.isFinite, center.y.isFinite,
@@ -382,11 +406,37 @@ public final class BrushRingView: NSView {
     public func hide() {
         storedDiameter = 0
         storedPolygon = nil
-        isHidden = true
         outer.isHidden = true
         inner.isHidden = true
         outer.path = nil
         inner.path = nil
+        if cloneMarkerLayer.isHidden { isHidden = true }
+    }
+
+    /// 615 — draw the picked clone source as a dashed, unfilled ring through `polygon`. The marker is
+    /// independent of the hover ring and the pointer: while a clone source is picked it stays on
+    /// screen at its mapped source point, and it never takes a click.
+    public func showCloneMarker(center: CGPoint, polygon: [CGPoint]) {
+        guard center.x.isFinite, center.y.isFinite, polygon.count >= 3,
+              polygon.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else {
+            hideCloneMarker()
+            return
+        }
+        storedCloneCenter = center
+        storedClonePolygon = polygon
+        syncLayerGeometry()
+        cloneMarkerLayer.path = closedPath(polygon)
+        cloneMarkerLayer.isHidden = false
+        isHidden = false
+    }
+
+    /// 615 — remove the clone-source marker without disturbing the hover ring.
+    public func hideCloneMarker() {
+        storedCloneCenter = .zero
+        storedClonePolygon = []
+        cloneMarkerLayer.path = nil
+        cloneMarkerLayer.isHidden = true
+        if outer.isHidden && inner.isHidden { isHidden = true }
     }
 
     public override func layout() {
@@ -412,11 +462,14 @@ public final class BrushRingView: NSView {
         layer?.isGeometryFlipped = false
         outer.isGeometryFlipped = false
         inner.isGeometryFlipped = false
+        cloneMarkerLayer.isGeometryFlipped = false
         let scale = window?.backingScaleFactor ?? 2
         outer.contentsScale = scale
         inner.contentsScale = scale
+        cloneMarkerLayer.contentsScale = scale
         outer.frame = bounds
         inner.frame = bounds
+        cloneMarkerLayer.frame = bounds
     }
 
     private func updatePaths() {
