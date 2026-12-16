@@ -584,6 +584,10 @@ public enum RenderKeyChain {
         /// seeded by S1 exactly as before. 483 moved this link from below S3.9 to just above S1.5.
         public var sharpen: String?
         public var vignette: String
+        /// 630 — `H(curve-or-dehaze key | "vignette" | vignetteMaterial)`: the key S3c's cache entry
+        /// uses, seeded by the upstream linear tail it actually executes on. `vignette` below keeps
+        /// its old spelling for grain/display seeds and pinned vectors.
+        public var vignetteInput: String
         /// `H(vignetteKey | "grain" | grainMaterial)`; `nil` when the grain amount is 0, in which case
         /// S3.7 does not exist for this render at all (2026-10-28) and `display` is seeded by
         /// `vignette` exactly as before.
@@ -736,6 +740,14 @@ public enum RenderKeyChain {
             dehaze = link
             toneMapSeed = link
         }
+        // 630 — S3c runs before S2 (`… curve → dehaze → vignette → toneMap`), so its cache key has
+        // to be seeded by the linear tail it actually reads, not by the S3 stages that run after it.
+        // Captured before the vignette material is folded into `toneMapSeed` below, with the same
+        // construction that fold uses; `vignette` itself keeps its old spelling for display/grain.
+        let vignetteInput = KeyBuilder(KeyBuilder.digest(of: toneMapSeed))
+            .add("vignette")
+            .add(mat(.vignette))
+            .canonical
         // 116/329 — **the vignette runs before S2, so its material has to reach S2's seed.**
         //
         // 116 moved the vignette into the linear chain (`RenderStage.order`: … curve → dehaze →
@@ -901,7 +913,8 @@ public enum RenderKeyChain {
                      localColor: localColor,
                      hsl: hsl, pointColour: pointColour, grade: grade, detailFX: detailFX,
                      sharpen: sharpen,
-                     vignette: vignette, grain: grain, display: displayKey.canonical)
+                     vignette: vignette, vignetteInput: vignetteInput,
+                     grain: grain, display: displayKey.canonical)
     }
 
     public static func keys(_ links: Links, identity: String) -> StageKeys {
@@ -924,6 +937,7 @@ public enum RenderKeyChain {
                   detailFX: links.detailFX.map(KeyBuilder.digest(of:)),
                   sharpen: links.sharpen.map(KeyBuilder.digest(of:)),
                   vignette: KeyBuilder.digest(of: links.vignette),
+                  vignetteInput: KeyBuilder.digest(of: links.vignetteInput),
                   grain: links.grain.map(KeyBuilder.digest(of:)),
                   display: KeyBuilder.digest(of: links.display))
     }
@@ -985,6 +999,10 @@ public struct StageKeys: Sendable, Equatable {
     /// (185), in which case the stage does not exist for this render.
     public var sharpen: String?
     public var vignette: String
+    /// 630 — the key S3c's cache entry actually uses: `H(curve-or-dehaze key | "vignette" |
+    /// vignetteMaterial)`, independent of the S3 stages that run after it. `vignette` above keeps
+    /// its old value for the display/grain seeds and pinned key vectors.
+    public var vignetteInput: String
     /// `H(vignetteKey | "grain" | grainMaterial)`; `nil` when the grain amount is 0 (2026-10-28), in
     /// which case the stage does not exist for this render.
     public var grain: String?
@@ -998,7 +1016,7 @@ public struct StageKeys: Sendable, Equatable {
                 hsl: String? = nil,
                 pointColour: String? = nil,
                 grade: String? = nil, detailFX: String? = nil, sharpen: String? = nil,
-                vignette: String, grain: String? = nil, display: String) {
+                vignette: String, vignetteInput: String, grain: String? = nil, display: String) {
         self.inputIdentity = inputIdentity
         self.geometry = geometry
         self.sceneLinear = sceneLinear
@@ -1018,6 +1036,7 @@ public struct StageKeys: Sendable, Equatable {
         self.detailFX = detailFX
         self.sharpen = sharpen
         self.vignette = vignette
+        self.vignetteInput = vignetteInput
         self.grain = grain
         self.display = display
     }
@@ -1056,7 +1075,7 @@ public struct StageKeys: Sendable, Equatable {
         case .grade: return grade ?? ""
         case .detailFX: return detailFX ?? ""
         case .sharpen: return sharpen ?? ""
-        case .vignette: return vignette
+        case .vignette: return vignetteInput
         case .grain: return grain ?? ""
         case .display: return display
         }
