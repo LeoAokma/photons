@@ -307,12 +307,15 @@ public enum BatchExporter {
             }
 
             // 180 — 水印画在最终像素上（编码前）。HDR 增益图导出只画在 SDR 基础图上：
-            // `Watermark.apply` 只改 `rgba`，`linear` 原样透传，所以增益图（linear/base 的比值）
+            // `Watermark.apply` 默认只改 `rgba`，`linear` 原样透传，所以增益图（linear/base 的比值）
             // 在水印像素上是 0 增益 ⇒ 水印待在 SDR 电平里，不会跑到 HDR 头部空间。
+            // 619 — PQ/HLG 编码只读 `linear`，所以这两种 HDR 还要把同一张掩膜混进 linear 的
+            // RGB（目标是线性 1.0 = SDR 白），否则水印完全不可见。
             if let plan = Watermark.plan(for: image.size, text: preset.watermarkText,
                                          position: preset.watermarkPosition,
                                          opacity: preset.watermarkOpacity) {
-                image = Watermark.apply(image, plan)
+                let blendLinear = preset.hdrKind == .pq || preset.hdrKind == .hlg
+                image = Watermark.apply(image, plan, blendLinear: blendLinear)
             }
 
             // 4. a name nobody else in this batch (or, under `rename`, on disk) already owns.
@@ -648,8 +651,15 @@ public enum Watermark {
                              allowedRect: allowed, opacity: opacity, position: position)
     }
 
-    /// 只改 RGB（白色字按 coverage × opacity 混合），alpha / `linear` / `primaries` / `bitDepth` 原样。
-    public static func apply(_ image: DisplayImage, _ plan: WatermarkPlan) -> DisplayImage {
+    /// 只改 RGB（白色字按 coverage × opacity 混合），alpha / `primaries` / `bitDepth` 原样。
+    ///
+    /// `blendLinear == false`（默认）时 `linear` 原样透传，是 180 的增益图契约（只画 SDR 基底）。
+    /// `blendLinear == true`（619，PQ/HLG 导出）时同一张掩膜 / coverage / opacity 也混进
+    /// `linear.rgba` 的 RGB，目标是线性 1.0（SDR 白，与 `HLGCurve.referenceWhiteNits = 203`
+    /// 的约定一致）；alpha 不动，textRect 之外逐位不变。`linear` 为 nil 或尺寸不一致时退回只画
+    /// `rgba`，不崩不抛。
+    public static func apply(_ image: DisplayImage, _ plan: WatermarkPlan,
+                             blendLinear: Bool = false) -> DisplayImage {
         let w = image.width, h = image.height
         let textW = Int(plan.textRect.width)
         let textH = Int(plan.textRect.height)
@@ -685,6 +695,15 @@ public enum Watermark {
         guard drew else { return image }
 
         var out = image.rgba
+        // 619 — only blend the linear companion when asked, it exists and matches the canvas.
+        // A mismatched companion is left untouched (the rgba path still runs).
+        var linearTarget: LinearPixels?
+        if blendLinear, let linear = image.linear,
+           linear.width == w, linear.height == h,
+           linear.rgba.count == w * h * 4 {
+            linearTarget = linear
+        }
+        var linearOut = linearTarget?.rgba
         let x0 = Int(plan.textRect.minX)
         let y0 = Int(plan.textRect.minY)
         let opacity = plan.opacity / 100
@@ -704,10 +723,26 @@ public enum Watermark {
                     let mixed = v * (1 - a) + a    // 白字
                     out[o + c] = Float16(min(max(mixed, 0), 1))
                 }
+                if linearOut != nil {
+                    for c in 0..<3 {
+                        // 线性域的白字是 1.0（SDR 白），保留 linear 可能高于 1 的 HDR 余量。
+                        let v = Double(Float(linearOut![o + c]))
+                        linearOut![o + c] = Float16(max(v * (1 - a) + a, 0))
+                    }
+                }
             }
         }
+        // Keep the original companion object when it was not touched, so the default path
+        // (including its byte identity) never rebuilds `linear`.
+        let newLinear: LinearPixels?
+        if let target = linearTarget, let blended = linearOut {
+            newLinear = LinearPixels(width: target.width, height: target.height,
+                                     rgba: blended, primaries: target.primaries)
+        } else {
+            newLinear = image.linear
+        }
         return DisplayImage(width: w, height: h, rgba: out, primaries: image.primaries,
-                            bitDepth: image.bitDepth, linear: image.linear)
+                            bitDepth: image.bitDepth, linear: newLinear)
     }
 
     /// 测试要看字形（豆腐块检测、ink bbox），所以这两条留 internal 而不是 private。
