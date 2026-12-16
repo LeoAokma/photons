@@ -17,6 +17,16 @@ import PhotonsCore
 //      trackpad drag over a 200 pt stroke is 200 events and ~20 points, and the difference is a
 //      200-point JSON blob per stroke versus a 20-point one.
 
+/// 615 — reverse gate for the clone brush's manual source pick.
+///
+/// Shipped value is `true`: selecting 克隆 requires one non-placing canvas click to pick the clone
+/// source, and every later click clones from that point. A test flips it to `false` to restore the
+/// pre-615 behaviour (a clone click lands immediately with automatic/default source) and prove the
+/// new flow is load-bearing; never false in the app.
+public enum HealClone615 {
+    nonisolated(unsafe) public static var usesManualSource = true
+}
+
 // MARK: - 修复画笔 (078 P0-1)
 //
 // The smallest panel that can drive S1.9, and no more: arm the tool, click the canvas, and a spot
@@ -51,6 +61,27 @@ extension CatalogSession {
         }
         guard sourcePoint.x >= 0, sourcePoint.x <= 1,
               sourcePoint.y >= 0, sourcePoint.y <= 1 else { return nil }
+        // 615 — the clone brush picks its source by hand: the first click on the canvas chooses the
+        // clone source (no spot, no history, no search), and every later click lands a `.clone` spot
+        // whose source offset points back at that same picked point. The reverse gate restores the
+        // pre-615 behaviour (immediate placement with automatic/default source).
+        if healToolMode == .heal, healMode == .clone, HealClone615.usesManualSource {
+            guard let cloneSource = healCloneSource else {
+                healCloneSource = sourcePoint
+                return nil
+            }
+            let cloneRadius = cappedHealRadius(radius ?? healPresetRadius)
+            let offset = HealSpot.cloneSourceOffset(clone: cloneSource, center: sourcePoint,
+                                                     sourceSize: maskSourceSize)
+            let spot = HealSpot(center: sourcePoint, radius: cloneRadius,
+                                sourceOffset: offset, mode: .clone)
+            var landed: HealSpot?
+            applyEdit { landed = $0.addHealSpot(spot) }
+            guard let landed else { return nil }
+            commitEdit(label: Loc.t("修复"), coalesce: false)
+            selectedHealSpotID = landed.id
+            return landed
+        }
         // 607 — the preset is in view points; `healPresetRadius` converts it through the live
         // `LoupeFraming` projection, so the same preset draws the same circle at every zoom.
         // 610 — and the document-side 150 px cap is the last word, for an explicit `radius:` too:

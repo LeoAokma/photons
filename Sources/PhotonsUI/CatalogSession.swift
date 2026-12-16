@@ -800,7 +800,12 @@ public final class CatalogSession {
     public private(set) var selectedMaskID: String?
 
     /// What a drag on the canvas means. `.off` = pan, which is the pre-mask behaviour.
-    public var maskTool: MaskTool = .off
+    public var maskTool: MaskTool = .off {
+        didSet {
+            // 615 — switching to a mask tool abandons any hand-picked clone source.
+            if maskTool != .off { healCloneSource = nil }
+        }
+    }
 
     /// Brush diameter in **short-edge units** (0.12 = 12 % of the short edge of the photo). Each
     /// stroke stores its own radius, so changing this never changes a stroke already painted.
@@ -1003,13 +1008,42 @@ public final class CatalogSession {
     /// Mode of the next spot.
     public var healMode: HealMode = .heal
 
+    /// 615 — the clone brush's hand-picked source point, in **S1 raw** normalized coordinates (the
+    /// same space as `HealSpot.center`, so a 90° turn does not move it). View state only: never in
+    /// the document, history or cache key. The first canvas click in clone mode sets it without
+    /// placing a spot; every later click uses it as the source of a `.clone` spot.
+    public var healCloneSource: NormalizedPoint?
+
+    /// 615 — drop the picked clone source so the next clone click picks it again. Pure view state:
+    /// no document edit and no history row.
+    public func reselectHealCloneSource() {
+        healCloneSource = nil
+    }
+
+    /// 615 — the card's 修复 / 克隆 picker writes here. Picking a brush always starts a fresh pick:
+    /// the clone source must be chosen after selecting the clone brush (「选择后先选取克隆点」).
+    public func selectHealBrush(_ mode: HealMode) {
+        healMode = mode
+        healCloneSource = nil
+    }
+
+    /// 615 — the clone brush is armed and waiting for its source point.
+    public var isPickingCloneSource: Bool {
+        healTool && healToolMode == .heal && healMode == .clone && healCloneSource == nil
+    }
+
     // MARK: view state — 229 红眼
     //
     // Same rule as the heal view state above: none of this is in the document, a snapshot or a
     // cache key. The spots themselves are.
 
     /// 修复 / 红眼 — what the next canvas click means.
-    public var healToolMode: HealToolMode = .heal
+    public var healToolMode: HealToolMode = .heal {
+        didSet {
+            // 615 — switching to 红眼 abandons any hand-picked clone source.
+            if healToolMode == .redeye { healCloneSource = nil }
+        }
+    }
 
     /// The red-eye search radius, in **view points** (the card's 0.5…8 pt slider). The controller
     /// converts it to short-edge units with the live projection, so it means the same distance on
