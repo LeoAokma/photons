@@ -16,6 +16,7 @@ import GRDB
 /// | v8 | `assets.stack_kind` — `plain` / `denoise` (487) |
 /// | v9 | `asset_histograms` — durable per-asset histogram bins (534) |
 /// | v10 | assets(quick_hash, size, mtime) 索引（617） |
+/// | v11 | 清孤儿 asset_histograms（628） |
 ///
 /// **Naming deviation, deliberate:** the task that introduced v3 calls the stack table
 /// `edit_history(asset_id, seq, label, develop_json, created_at)`. v1 already created exactly that
@@ -25,7 +26,7 @@ import GRDB
 /// write timestamp and a place to park blobs that will not decode.
 public enum Schema {
     /// Bump on every additive migration; `PRAGMA user_version` follows it.
-    public static let version = 10
+    public static let version = 11
     /// Version of the identity-hash recipe. Bump when `content_hash` changes meaning.
     public static let uniqueHashVersion = 1
 
@@ -55,6 +56,7 @@ public enum Schema {
         Step(name: "v8") { db in try addStackKindColumnIfAbsent(db) },
         Step(name: "v9") { db in try db.execute(sql: v9) },
         Step(name: "v10") { db in try db.execute(sql: v10) },
+        Step(name: "v11") { db in try db.execute(sql: v11) },
     ]
 
     static var migrator: DatabaseMigrator {
@@ -465,5 +467,14 @@ public enum Schema {
     /// scan. **Replayable**: `IF NOT EXISTS` makes a lost `user_version` stamp rerun as a no-op.
     private static let v10 = """
     CREATE INDEX IF NOT EXISTS idx_assets_quick ON assets(quick_hash, size, mtime);
+    """
+
+    // MARK: - v11
+
+    /// Sweep histogram rows whose asset is gone (628). `asset_histograms` has no foreign key on
+    /// purpose (v9), so deletions before this step left unreachable rows behind. Idempotent: replaying
+    /// on a healthy library deletes nothing.
+    private static let v11 = """
+    DELETE FROM asset_histograms WHERE asset_id NOT IN (SELECT id FROM assets);
     """
 }
