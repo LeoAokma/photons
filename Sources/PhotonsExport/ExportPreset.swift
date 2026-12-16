@@ -838,13 +838,15 @@ public enum ExportSizing {
 
 // MARK: - naming
 
-/// Filename templates. Four tokens, no expressions: `{name}` (source basename), `{date}`
-/// (`yyyyMMdd`, UTC, empty when the catalog has no capture time), `{seq}` (1-based, 4 digits) and
-/// `{rating}` (0–5). An unknown `{token}` is left verbatim — silently deleting it would turn
-/// `{camera}_{name}` into two files called `_L1030402`.
+/// Filename templates. Seven tokens, no expressions: `{name}` (source basename), `{date}`
+/// (`yyyyMMdd`, UTC, empty when the catalog has no capture time), `{seq}` (1-based, 4 digits),
+/// `{rating}` (0–5), `{camera}` (the model part of the catalog's `make|model` key), `{localdate}`
+/// (`yyyyMMdd`, local timezone, empty without a capture date) and `{time}` (`HHmmss`, local
+/// timezone, empty without a capture date). An unknown `{token}` is left verbatim — silently
+/// deleting it would turn `{camera}_{name}` into two files called `_L1030402`.
 public enum ExportNaming {
 
-    public static let knownTokens = ["name", "date", "seq", "rating"]
+    public static let knownTokens = ["name", "date", "seq", "rating", "camera", "localdate", "time"]
 
     public static func baseName(template: String, item: ExportItem, sequence: Int) -> String {
         var out = ""
@@ -858,6 +860,9 @@ public enum ExportNaming {
                 case "date": out += dateStamp(item.captureDate)
                 case "seq": out += String(format: "%04d", sequence)
                 case "rating": out += String(item.rating)
+                case "camera": out += cameraShorthand(item.cameraKey)
+                case "localdate": out += localDateStamp(item.captureDate)
+                case "time": out += timeStamp(item.captureDate)
                 default: out += "{" + token + "}"
                 }
                 i = template.index(after: close)
@@ -875,6 +880,24 @@ public enum ExportNaming {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(secondsFromGMT: 0)
         f.dateFormat = "yyyyMMdd"
+        return f.string(from: date)
+    }
+
+    static func localDateStamp(_ date: Date?) -> String {
+        guard let date else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone.current
+        f.dateFormat = "yyyyMMdd"
+        return f.string(from: date)
+    }
+
+    static func timeStamp(_ date: Date?) -> String {
+        guard let date else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone.current
+        f.dateFormat = "HHmmss"
         return f.string(from: date)
     }
 
