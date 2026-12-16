@@ -1217,12 +1217,11 @@ public final class RAWDecoder {
         // pass it fed are both unnecessary. Measured on a 60 MP frame, the whole tail (readback +
         // conversion + row flip) went from 344–451 ms to 83 ms, byte for byte (every sample equal;
         // digests below `DecodeTests` unchanged).
-        var rgba = [Float16](repeating: 0, count: w * h * 4)
-        rgba.withUnsafeMutableBytes { buf in
-            texture.getBytes(buf.baseAddress!,
-                             bytesPerRow: w * 4 * MemoryLayout<Float16>.size,
-                             from: MTLRegionMake2D(0, 0, w, h),
-                             mipmapLevel: 0)
+        var rgba: [Float16]
+        do {
+            rgba = try HalfFloatReadback.read(texture)
+        } catch {
+            throw DecodeError.renderFailed
         }
         ph.readbackBytes = (CACurrentMediaTime() - cursor) * 1000
         cursor = CACurrentMediaTime()
