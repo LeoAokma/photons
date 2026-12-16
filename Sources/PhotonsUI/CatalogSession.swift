@@ -3828,6 +3828,28 @@ public final class CatalogSession {
         lastEditChangedAt = CFAbsoluteTimeGetCurrent()
     }
 
+    /// 622 — the one door for a **metadata-only** document edit (mask rename): no render, and no
+    /// history row. The live document and the current snapshot are rewritten in place instead of
+    /// committing; ⌘Z therefore undoes the edit *before* the rename, not the rename itself.
+    ///
+    /// `saveDevelop` requires `history.current == edit`, so `replaceCurrent` keeps the pair in step
+    /// before `persist()`. Returns false when nothing changed (or the pending history could not
+    /// be flushed).
+    @discardableResult
+    func applyMetadataEdit(_ mutate: (inout EditModel) -> Void) -> Bool {
+        guard flushPendingEditHistory() else { return false }
+        var next = edit
+        mutate(&next)
+        guard next != edit else { return false }
+        edit = next
+        history.replaceCurrent(edit: next)
+        editRevision &+= 1
+        lastEditChangedAt = CFAbsoluteTimeGetCurrent()
+        notifyEditObservers(assetID: editedAssetID)
+        persist()
+        return true
+    }
+
     /// Internal door for the mask extension in `MaskCanvasController.swift` (same module, and the
     /// selection is view state that only that file's API should move).
     func setSelectedMaskID(_ id: String?) {

@@ -28,6 +28,25 @@ import GRDB
 //     together or not at all; thumbnail files are derived data, so they are removed once the commit
 //     is durable (a failed file removal must never roll back a valid deletion).
 
+/// Shared `IN (?, …)` chunking for batch SQL. SQLite's default `SQLITE_MAX_VARIABLE_NUMBER` is
+/// 32766; a whole-selection ⌘A action over a larger library must still run instead of failing with
+/// "too many SQL variables". Chunks of 400 keep each statement far below the limit and match the
+/// size `setMissing` already used.
+enum SQLChunk {
+    static let size = 400
+
+    static func chunks<T>(_ items: [T]) -> [[T]] {
+        guard !items.isEmpty else { return [] }
+        return stride(from: 0, to: items.count, by: size).map {
+            Array(items[$0 ..< min($0 + size, items.count)])
+        }
+    }
+
+    static func marks(_ count: Int) -> String {
+        Array(repeating: "?", count: count).joined(separator: ",")
+    }
+}
+
 // MARK: - reports
 
 /// What one `refreshAvailability()` pass found.
@@ -202,11 +221,10 @@ extension Catalog {
     /// `setRating(_:forAssets:)` follows).
     private static func setMissing(_ missing: Bool, ids: [String], in db: Database) throws {
         guard !ids.isEmpty else { return }
-        for chunk in stride(from: 0, to: ids.count, by: 400).map({ Array(ids[$0 ..< min($0 + 400, ids.count)]) }) {
-            let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+        for chunk in SQLChunk.chunks(ids) {
             var args: [any DatabaseValueConvertible] = [missing]
             args.append(contentsOf: chunk)
-            try db.execute(sql: "UPDATE assets SET missing = ? WHERE id IN (\(marks))",
+            try db.execute(sql: "UPDATE assets SET missing = ? WHERE id IN (\(SQLChunk.marks(chunk.count)))",
                            arguments: StatementArguments(args))
         }
     }
@@ -345,10 +363,14 @@ extension Catalog {
 
         // Read the thumb keys before the rows go: after the delete there is nothing to derive them from.
         let doomed: [(contentHash: String, developJSON: String)] = try dbQueue.read { db in
-            try Row.fetchAll(db, sql: """
-                SELECT content_hash, develop_json FROM assets WHERE id IN (\(Self.marks(unique.count)))
-                """, arguments: StatementArguments(unique))
-                .map { ($0["content_hash"], $0["develop_json"]) }
+            var rows: [(contentHash: String, developJSON: String)] = []
+            for chunk in SQLChunk.chunks(unique) {
+                rows += try Row.fetchAll(db, sql: """
+                    SELECT content_hash, develop_json FROM assets WHERE id IN (\(SQLChunk.marks(chunk.count)))
+                    """, arguments: StatementArguments(chunk))
+                    .map { ($0["content_hash"], $0["develop_json"]) }
+            }
+            return rows
         }
 
         var report = DeleteReport()
@@ -443,19 +465,23 @@ extension Catalog {
     private static func count(_ table: String, assetIDs: [String], in db: Database,
                               keyColumn: String = "asset_id") throws -> Int {
         guard !assetIDs.isEmpty else { return 0 }
-        return try Int.fetchOne(db, sql: """
-            SELECT COUNT(*) FROM \(table) WHERE \(keyColumn) IN (\(marks(assetIDs.count)))
-            """, arguments: StatementArguments(assetIDs)) ?? 0
+        var total = 0
+        for chunk in SQLChunk.chunks(assetIDs) {
+            total += try Int.fetchOne(db, sql: """
+                SELECT COUNT(*) FROM \(table) WHERE \(keyColumn) IN (\(SQLChunk.marks(chunk.count)))
+                """, arguments: StatementArguments(chunk)) ?? 0
+        }
+        return total
     }
 
     private static func delete(_ table: String, assetIDs: [String], in db: Database,
                                keyColumn: String = "asset_id") throws -> Int {
-        try db.execute(sql: "DELETE FROM \(table) WHERE \(keyColumn) IN (\(marks(assetIDs.count)))",
-                       arguments: StatementArguments(assetIDs))
-        return db.changesCount
-    }
-
-    private static func marks(_ count: Int) -> String {
-        Array(repeating: "?", count: count).joined(separator: ",")
+        var total = 0
+        for chunk in SQLChunk.chunks(assetIDs) {
+            try db.execute(sql: "DELETE FROM \(table) WHERE \(keyColumn) IN (\(SQLChunk.marks(chunk.count)))",
+                           arguments: StatementArguments(chunk))
+            total += db.changesCount
+        }
+        return total
     }
 }
