@@ -4587,7 +4587,8 @@ public final class CatalogSession {
                 facts = DecoderVersionPreference.DocumentFacts(
                     available: c.supportedVersions.isEmpty ? facts.available : c.supportedVersions,
                     iso: facts.iso, cropFactor: facts.cropFactor,
-                    defaultVersion: facts.defaultVersion)
+                    defaultVersion: facts.defaultVersion,
+                    denoisedProduct: facts.denoisedProduct)
                 decoderFacts = facts
             }
             installResolvedDecoderVersion(c.effectiveVersion)
