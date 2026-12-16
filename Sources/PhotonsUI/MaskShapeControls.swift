@@ -381,6 +381,37 @@ extension CatalogSession {
         return mask
     }
 
+    /// Append one component to an existing mask, with the same defaults `addMask` would give it.
+    /// One new history row; returns the new component's index, or `nil` when the mask is missing or
+    /// already holds the component cap (8).
+    @discardableResult
+    public func addMaskComponent(_ maskID: String, kind: MaskCreationKind,
+                                 semanticKind: SemanticKind? = nil) -> Int? {
+        guard let mi = edit.masks.firstIndex(where: { $0.id == maskID }) else { return nil }
+        guard edit.masks[mi].components.count < 8 else { return nil }
+        let kindForSemantic = semanticKind ?? pendingSemanticKind
+        let component = MaskComponent(id: "c-\(UUID().uuidString)", op: .add, invert: false,
+                                      feather: defaultFeather(for: kind),
+                                      shape: defaultShape(for: kind, semanticKind: kindForSemantic))
+        applyEdit { $0.masks[mi].components.append(component) }
+        guard edit.masks.indices.contains(mi),
+              edit.masks[mi].components.last?.id == component.id else { return nil }
+        commitEdit(label: Loc.t("添加组件"), coalesce: false)
+        return edit.masks[mi].components.count - 1
+    }
+
+    /// Remove one component from a mask. Refuses the last remaining component (a mask with no
+    /// components renders nothing) and out-of-range indices; otherwise one history row.
+    @discardableResult
+    public func removeMaskComponent(_ maskID: String, at index: Int) -> Bool {
+        guard let mi = edit.masks.firstIndex(where: { $0.id == maskID }) else { return false }
+        guard edit.masks[mi].components.count > 1,
+              edit.masks[mi].components.indices.contains(index) else { return false }
+        applyEdit { $0.masks[mi].components.remove(at: index) }
+        commitEdit(label: Loc.t("删除组件"), coalesce: false)
+        return true
+    }
+
     /// The drag-created path: one mask, one snapshot, the geometry the hand drew.
     @discardableResult
     public func addShapeMask(_ kind: MaskCreationKind,
