@@ -375,6 +375,21 @@ public struct HealSpot: Sendable, Equatable, Codable, Hashable, Identifiable {
         NormalizedPoint(radius * 2, 0)
     }
 
+    /// 615 — the source offset of a clone spot whose source is a hand-picked point. `clone` and
+    /// `center` are both raw S1 normalized coordinates; the result is the S1 pixel delta divided by
+    /// the raw S1 short edge, the same unit `radius` and `sourceOffset` use (`HealSpot.sourceOffset`).
+    public static func cloneSourceOffset(clone: NormalizedPoint, center: NormalizedPoint,
+                                         sourceSize: ImageSize) -> NormalizedPoint {
+        let width = Double(sourceSize.width)
+        let height = Double(sourceSize.height)
+        let short = min(width, height)
+        guard width > 0, height > 0, short > 0, short.isFinite else {
+            return NormalizedPoint(0, 0)
+        }
+        return NormalizedPoint((clone.x - center.x) * width / short,
+                               (clone.y - center.y) * height / short)
+    }
+
     // MARK: - 249 · S1 source ⇄ turned source
     //
     // The geometry helpers speak the **turned** S1 frame (`CropGeometry.source`: the quarter turn is

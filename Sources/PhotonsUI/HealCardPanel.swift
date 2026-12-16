@@ -130,13 +130,20 @@ public struct HealCardPanel: View {
             if session.healToolMode == .redeye {
                 redEyeControls
             }
-            Toggle(Loc.t("自动取源"), isOn: Binding(get: { session.autoHealSource },
-                                            set: { session.autoHealSource = $0 }))
-                .toggleStyle(.checkbox)
-                .font(.system(size: 10))
-                .controlSize(.mini)
-                .accessibilityIdentifier("inspector.heal.autoSource")
-                .help(Loc.t("搜索缺陷周围 2–4 个半径的环形带，取边界最像的一块做源；关掉 = 老行为（右移一个半径）"))
+            // 615 — the clone brush does not search a source: the user picks it on the canvas first.
+            let cloneBrush = session.healToolMode == .heal && session.healMode == .clone
+            if cloneBrush {
+                cloneStatusRow
+            }
+            if !cloneBrush {
+                Toggle(Loc.t("自动取源"), isOn: Binding(get: { session.autoHealSource },
+                                                set: { session.autoHealSource = $0 }))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 10))
+                    .controlSize(.mini)
+                    .accessibilityIdentifier("inspector.heal.autoSource")
+                    .help(Loc.t("搜索缺陷周围 2–4 个半径的环形带，取边界最像的一块做源；关掉 = 老行为（右移一个半径）"))
+            }
             if let source = session.lastHealSource {
                 Text(healSourceStatus(source))
                     .font(.system(size: 9))
@@ -166,6 +173,8 @@ public struct HealCardPanel: View {
             } else {
                 session.healTool = true
                 session.healToolMode = mode
+                // 615 — re-arming the entry is a fresh start: any picked clone source is dropped.
+                session.reselectHealCloneSource()
                 // One canvas gesture at a time: arming the spot tool disarms the brush.
                 session.maskTool = .off
             }
@@ -244,6 +253,37 @@ public struct HealCardPanel: View {
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
                 .accessibilityIdentifier("inspector.redeye.hint")
+        }
+    }
+
+    /// 615 — the clone brush's status line and its 「重选克隆点」 reset. Hidden unless the 修复 entry
+    /// is armed on 克隆 (the caller gates it); the button only exists once a source has been picked.
+    @ViewBuilder
+    private var cloneStatusRow: some View {
+        let picked = session.healCloneSource != nil
+        let status = picked
+            ? Loc.t("克隆点已选 — 点击画布以克隆点为源修复")
+            : Loc.t("先在画布上点选克隆点")
+        HStack(spacing: 6) {
+            Text(status)
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+                .accessibilityIdentifier("inspector.heal.clone.status")
+                .background(alignment: .leading) {
+                    HealCloneProbeHost(identifier: "inspector.heal.clone.status", value: status)
+                        .frame(width: 1, height: 1)
+                }
+            if picked {
+                Spacer(minLength: 2)
+                Button(Loc.t("重选克隆点")) {
+                    session.reselectHealCloneSource()
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.mini)
+                .font(.system(size: 9))
+                .accessibilityIdentifier("inspector.heal.clone.reselect")
+                .background(HealCloneProbeHost(identifier: "inspector.heal.clone.reselect", value: ""))
+            }
         }
     }
 
@@ -339,13 +379,9 @@ public struct HealCardPanel: View {
     private var healModeBinding: Binding<HealMode> {
         Binding(get: { session.healMode },
                 set: { mode in
-                    session.healMode = mode
-                    // A mode picked in the panel applies to the spot the panel is pointed at too —
-                    // otherwise the segmented control would look like it did nothing on an existing
-                    // spot.
-                    if let id = session.selectedHealSpotID ?? session.edit.healSpots.last?.id {
-                        session.setHealMode(mode, for: id)
-                    }
+                    // 615 — picking a brush is a tool choice, not a rewrite of an existing spot: it
+                    // clears any picked clone source and lets the user pick a fresh one.
+                    session.selectHealBrush(mode)
                 })
     }
 }
@@ -414,5 +450,36 @@ struct HealToolProbeHost: NSViewRepresentable {
 
     func updateNSView(_ probe: HealToolProbe, context: Context) {
         probe.publish(mode: mode, isArmed: isArmed, identifier: identifier)
+    }
+}
+
+/// 615 — readback seam for the clone brush's status line and 「重选克隆点」 button: identifiers and
+/// the status text are otherwise invisible in the empty AX tree under `swift test`.
+public final class HealCloneProbe: NSView {
+    public private(set) var probeIdentifier: String = ""
+    public private(set) var value: String = ""
+
+    public override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    public override var isOpaque: Bool { false }
+
+    public func publish(identifier: String, value: String) {
+        self.probeIdentifier = identifier
+        self.value = value
+        setAccessibilityIdentifier(identifier)
+    }
+}
+
+struct HealCloneProbeHost: NSViewRepresentable {
+    var identifier: String
+    var value: String
+
+    func makeNSView(context: Context) -> HealCloneProbe {
+        let probe = HealCloneProbe()
+        probe.publish(identifier: identifier, value: value)
+        return probe
+    }
+
+    func updateNSView(_ probe: HealCloneProbe, context: Context) {
+        probe.publish(identifier: identifier, value: value)
     }
 }

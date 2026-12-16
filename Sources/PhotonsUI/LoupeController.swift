@@ -1565,6 +1565,9 @@ public final class LoupeController: NSViewController, HeadroomSource {
             _ = self?.session?.healRadius
             _ = self?.session?.healRadiusPoints
             _ = self?.session?.lastHealSizePoints
+            _ = self?.session?.healCloneSource
+            _ = self?.session?.healMode
+            _ = self?.session?.healToolMode
             _ = self?.session?.editRevision
         }, { [weak self] in
             self?.refreshHealRing()
@@ -3846,6 +3849,8 @@ public final class LoupeController: NSViewController, HeadroomSource {
         coverThePreviousPhotoIfNeeded(for: identity)
         guard identity != renderedPhoto else { return }
         renderedPhoto = identity
+        // 615 — a picked clone source belongs to the photo it was picked on.
+        session?.reselectHealCloneSource()
         // 491 — "already presented this key from the cache" is a fact about **this** photo's stay,
         // not about the session. Leaving it set when the photo changes made a return to a photo
         // that had been a cache hit skip the lookup entirely: the canvas cache held the frame and

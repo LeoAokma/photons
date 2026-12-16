@@ -985,3 +985,7 @@
 "成功 {0} 张" = "Imported {0}";
 "重复 {0} 张" = "Already in the library {0}";
 "失败 {0} 张" = "Failed {0}";
+
+"先在画布上点选克隆点" = "Click the canvas to pick a clone source first";
+"克隆点已选 — 点击画布以克隆点为源修复" = "Clone source picked — click the canvas to clone from it";
+"重选克隆点" = "Reselect clone source";
