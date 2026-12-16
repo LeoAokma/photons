@@ -560,13 +560,16 @@ extension Catalog {
     private func updateMetadata(set clause: String, value: (any DatabaseValueConvertible)?,
                                 ids: [String]) throws -> Int {
         guard !ids.isEmpty else { return 0 }
-        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
-        var args: [any DatabaseValueConvertible] = [value ?? DatabaseValue.null]
-        args.append(contentsOf: ids)
         return try dbQueue.write { db -> Int in
-            try db.execute(sql: "UPDATE assets SET \(clause) WHERE id IN (\(placeholders))",
-                           arguments: StatementArguments(args))
-            return db.changesCount
+            var changed = 0
+            for chunk in SQLChunk.chunks(ids) {
+                var args: [any DatabaseValueConvertible] = [value ?? DatabaseValue.null]
+                args.append(contentsOf: chunk)
+                try db.execute(sql: "UPDATE assets SET \(clause) WHERE id IN (\(SQLChunk.marks(chunk.count)))",
+                               arguments: StatementArguments(args))
+                changed += db.changesCount
+            }
+            return changed
         }
     }
 
@@ -590,8 +593,11 @@ extension Catalog {
         guard !assetIds.isEmpty else { return }
         let stamp = ISO8601.now()
         try dbQueue.write { db in
-            for id in assetIds {
-                try db.execute(sql: "UPDATE assets SET checked_at = ? WHERE id = ?", arguments: [stamp, id])
+            for chunk in SQLChunk.chunks(assetIds) {
+                var args: [any DatabaseValueConvertible] = [stamp]
+                args.append(contentsOf: chunk)
+                try db.execute(sql: "UPDATE assets SET checked_at = ? WHERE id IN (\(SQLChunk.marks(chunk.count)))",
+                               arguments: StatementArguments(args))
             }
         }
     }
