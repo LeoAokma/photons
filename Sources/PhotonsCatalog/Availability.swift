@@ -77,6 +77,7 @@ public struct DeleteReport: Sendable, Equatable {
     public var keywords = 0
     public var albumEntries = 0
     public var quarantine = 0
+    public var histograms = 0
     public var thumbnailFiles = 0
 
     public init() {}
@@ -383,6 +384,7 @@ extension Catalog {
             report.keywords = try Self.delete("photo_keywords", assetIDs: unique, in: db)
             report.albumEntries = try Self.delete("album_assets", assetIDs: unique, in: db)
             report.quarantine = try Self.delete("develop_quarantine", assetIDs: unique, in: db)
+            report.histograms = try Self.delete("asset_histograms", assetIDs: unique, in: db)
             report.assets = try Self.delete("assets", assetIDs: unique, in: db, keyColumn: "id")
         }
 
@@ -450,6 +452,7 @@ extension Catalog {
                 report.keywords = try Self.count("photo_keywords", assetIDs: ids, in: db)
                 report.albumEntries = try Self.count("album_assets", assetIDs: ids, in: db)
                 report.quarantine = try Self.delete("develop_quarantine", assetIDs: ids, in: db)
+                report.histograms = try Self.delete("asset_histograms", assetIDs: ids, in: db)
             }
             try db.execute(sql: "DELETE FROM source_roots WHERE id = ?", arguments: [id])
         }
