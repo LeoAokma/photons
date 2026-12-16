@@ -126,16 +126,17 @@ extension Catalog {
     /// 这些照片各自属于哪些相册（`asset_id → [album_id]`）。右键菜单用它决定「移出相册」列出谁。
     public func albumMemberships(assetIDs: [String]) throws -> [String: [String]] {
         guard !assetIDs.isEmpty else { return [:] }
-        let marks = Array(repeating: "?", count: assetIDs.count).joined(separator: ", ")
         return try dbQueue.read { db in
             var out: [String: [String]] = [:]
-            let rows = try Row.fetchAll(db, sql: """
-                SELECT aa.asset_id, aa.album_id FROM album_assets aa
-                WHERE aa.asset_id IN (\(marks))
-                ORDER BY aa.album_id
-                """, arguments: StatementArguments(assetIDs))
-            for row in rows {
-                out[row["asset_id"], default: []].append(row["album_id"])
+            for chunk in SQLChunk.chunks(assetIDs) {
+                let rows = try Row.fetchAll(db, sql: """
+                    SELECT aa.asset_id, aa.album_id FROM album_assets aa
+                    WHERE aa.asset_id IN (\(SQLChunk.marks(chunk.count)))
+                    ORDER BY aa.album_id
+                    """, arguments: StatementArguments(chunk))
+                for row in rows {
+                    out[row["asset_id"], default: []].append(row["album_id"])
+                }
             }
             return out
         }
@@ -239,9 +240,11 @@ extension Catalog {
         guard !unique.isEmpty else { return 0 }
         return try dbQueue.write { db in
             guard try Album.fetchOne(db, key: albumId) != nil else { throw AlbumError.noSuchAlbum(albumId) }
-            let marks = Array(repeating: "?", count: unique.count).joined(separator: ", ")
-            let live = Set(try String.fetchAll(db, sql: "SELECT id FROM assets WHERE id IN (\(marks))",
-                                              arguments: StatementArguments(unique)))
+            var live = Set<String>()
+            for chunk in SQLChunk.chunks(unique) {
+                live.formUnion(try String.fetchAll(db, sql: "SELECT id FROM assets WHERE id IN (\(SQLChunk.marks(chunk.count)))",
+                                                   arguments: StatementArguments(chunk)))
+            }
             // 保持调用方给的顺序（网格顺序），不是 `IN` 回表的顺序。
             let sorted = unique.filter { live.contains($0) }
             guard !sorted.isEmpty else { return 0 }
@@ -266,10 +269,13 @@ extension Catalog {
         guard !unique.isEmpty else { return 0 }
         return try dbQueue.write { db in
             guard try Album.fetchOne(db, key: albumId) != nil else { throw AlbumError.noSuchAlbum(albumId) }
-            let marks = Array(repeating: "?", count: unique.count).joined(separator: ", ")
-            try db.execute(sql: "DELETE FROM album_assets WHERE album_id = ? AND asset_id IN (\(marks))",
-                           arguments: StatementArguments([albumId] + unique))
-            return db.changesCount
+            var removed = 0
+            for chunk in SQLChunk.chunks(unique) {
+                try db.execute(sql: "DELETE FROM album_assets WHERE album_id = ? AND asset_id IN (\(SQLChunk.marks(chunk.count)))",
+                               arguments: StatementArguments([albumId] + chunk))
+                removed += db.changesCount
+            }
+            return removed
         }
     }
 
