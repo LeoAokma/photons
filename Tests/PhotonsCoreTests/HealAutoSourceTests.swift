@@ -330,6 +330,10 @@ final class HealAutoSourceTests: XCTestCase {
     /// the min-of-3 p50 at 7.82–8.04 ms, so the gate is 8.00 × 1.0375 = **8.30 ms**. 9.00 ms is the
     /// absolute ceiling — a real regression still goes red. The **median** must stay ≤ 10.4 ms
     /// (= 8.00 × 1.3) so "one lucky batch, two batches twice as slow" cannot sneak through the minimum.
+    ///
+    /// **# 632 判据变更:** 旧：每次运行都断墙钟；新：墙钟只在 `PHOTONS_BENCH=1` 下断言，默认路径只断
+    /// 确定性事实（偏移位模式、状态、examined/accepted）。原因：墙钟门在负载下必假红，同
+    /// `LocalColorStageTests` 先例（a wall-clock number is a note, not a test, unless asked）。
     func testDCost() {
         let width = 2000, height = 1500
         let radius = 0.02
@@ -339,6 +343,26 @@ final class HealAutoSourceTests: XCTestCase {
             return (v, v, v)
         }
         let center = NormalizedPoint(0.5, 0.5)
+
+        guard ProcessInfo.processInfo.environment["PHOTONS_BENCH"] == "1" else {
+            let probes = (0..<3).map { _ in
+                HealSpot.searchSource(in: image, center: center, radius: radius)
+            }
+            let first = probes[0]
+            print("D default probe: status=\(first.status.rawValue) "
+                  + "examined=\(first.examined) accepted=\(first.accepted) "
+                  + "offset=\(first.offset.x),\(first.offset.y)")
+            for probe in probes {
+                XCTAssertEqual(probe.offset.x.bitPattern, first.offset.x.bitPattern)
+                XCTAssertEqual(probe.offset.y.bitPattern, first.offset.y.bitPattern)
+                XCTAssertNotEqual(probe.status, .searchSkipped)
+                XCTAssertEqual(probe.examined, 336,
+                               "632: examined 只由几何/网格决定（8 环 × 24 角 / 候选网格，实测钉死）")
+            }
+            XCTAssertGreaterThan(first.accepted, 0)
+            return
+        }
+
         for _ in 0..<3 {
             _ = HealSpot.searchSource(in: image, center: center, radius: radius)
         }
