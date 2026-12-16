@@ -175,9 +175,10 @@ public final class ThumbnailProvider: @unchecked Sendable {
     }
 
     /// 006 §1 asks for a 32 MB window-sized LRU; the brief sets the floor at 512 images / 96 MB.
-    /// 223 raises the byte ceiling to 256 MB: a half-float display bitmap is 8 bytes per pixel, so
-    /// 200 grid cells at 326×242 are ~126 MB — an acceptance that says "the second switch decodes
-    /// nothing" cannot be met by a 96 MB cache that evicts a quarter of them.
+    /// 223 raises the byte ceiling to 256 MB. 620 — entries are now charged their real backing
+    /// bytes (`memoryCost(for:)`: 8-bit RGBA = 4 B/px, 16-bit float = 8 B/px), so 256 MB is a
+    /// real 256 MB budget rather than half of one: the old fixed 8 B/px cost meant 8-bit JPEG
+    /// 4 B/px bitmaps filled the cache at ~128 MB, halving the cells that fit.
     /// Both limits are enforced: `NSCache` evicts on whichever limit trips first.
     public static let memoryCountLimit = 512
     public static let memoryByteLimit = 256 * 1024 * 1024
@@ -206,6 +207,8 @@ public final class ThumbnailProvider: @unchecked Sendable {
     public let service: ThumbnailService
 
     private let memory = NSCache<NSString, ImageBox>()
+    /// 620 — test seam bookkeeping: what `remember` has charged to `memory`.
+    private var rememberedCostTotal = 0
     /// 218 — the last HD image delivered per content hash. A commit changes the key, so the new key
     /// is a miss by definition; this is what the cell draws while the rebuild runs ("先显示旧缩略图").
     /// Deliberately small: it is a placeholder cache, not a second thumbnail LRU.
@@ -421,12 +424,23 @@ public final class ThumbnailProvider: @unchecked Sendable {
         return recent.object(forKey: ThumbnailProvider.recentKey(contentHash, display: pixels))?.image
     }
 
-    private func remember(_ image: CGImage, for key: ThumbKey, display: ImageSize) {
-        // A float RGBA bitmap is 8 bytes per pixel; the old cost (4) under-counted the EDR form.
-        let cost = max(1, image.width * image.height * 8)
+    /// 620 — charge an image its real backing store: 8-bit RGBA = 4 B/px, 16-bit float = 8 B/px,
+    /// no fixed 8 B/px. `bytesPerRow` reflects the actual storage for both.
+    static func memoryCost(for image: CGImage) -> Int {
+        max(1, image.bytesPerRow * image.height)
+    }
+
+    // test seam
+    // NSCache exposes no `totalCost`; track what remember() has charged.
+    var memoryTotalCost: Int { lock.lock(); defer { lock.unlock() }; return rememberedCostTotal }
+
+    // test seam
+    func remember(_ image: CGImage, for key: ThumbKey, display: ImageSize) {
+        let cost = ThumbnailProvider.memoryCost(for: image)
         memory.setObject(ImageBox(image),
                          forKey: ThumbnailProvider.memoryKey(key, display: display), cost: cost)
         lock.lock()
+        rememberedCostTotal += cost
         rememberDisplaySize(display, for: key.digest)
         lock.unlock()
         if key.spec.isHDFamily {
