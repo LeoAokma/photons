@@ -320,6 +320,64 @@ public struct MaskListPanel: View {
                       ? Loc.t("只有一个组件时 Core 忽略 op（第一个组件的运算没有左值）——再加一个组件才生效")
                       : (mask.components.last?.op.help ?? ""))
             }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Text(Loc.t("组件"))
+                        .font(.system(size: 10, weight: .bold))
+                    Spacer(minLength: 4)
+                    Menu {
+                        ForEach(MaskCreationKind.allCases, id: \.rawValue) { kind in
+                            Button(kind.label) {
+                                session.addMaskComponent(mask.id, kind: kind, semanticKind: nil)
+                            }
+                        }
+                    } label: {
+                        Label(Loc.t("添加组件"), systemImage: "plus")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .controlSize(.mini)
+                    .help(Loc.t("给这张蒙版再加一个组件：并 / 减 / 交"))
+                }
+                ForEach(Array(mask.components.enumerated()), id: \.element.id) { index, component in
+                    HStack(spacing: 4) {
+                        let kind = MaskCreationKind.of(component.shape)
+                        Image(systemName: kind?.symbol ?? "square.dashed")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                        Text(kind?.label ?? Loc.t("组件"))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        if index > 0 {
+                            Picker("", selection: Binding(
+                                get: { component.op },
+                                set: { session.setMaskCombineOp(mask.id, component: index, $0) }
+                            )) {
+                                ForEach(CombineOp.allCases, id: \.rawValue) { op in
+                                    Text(op.displayName).tag(op)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                            .controlSize(.mini)
+                            .fixedSize()
+                            .help(component.op.help)
+                        }
+                        Button {
+                            session.removeMaskComponent(mask.id, at: index)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.mini)
+                        .disabled(mask.components.count <= 1)
+                        .help(Loc.t("删除组件"))
+                    }
+                }
+            }
         }
     }
 
