@@ -214,6 +214,26 @@ public enum BatchExporter {
                            warnings: [], error: nil, skipped: false, cancelled: true)
     }
 
+    /// Writes through a hidden sibling temp file; installs it at `finalURL` only when `body`
+    /// succeeds and the token is not cancelled. Returns false when cancelled (temp deleted, final
+    /// untouched — including `finalURL` existing from an earlier run). Temp is always cleaned up.
+    static func writeAtomically(to finalURL: URL, cancel: CancellationToken?,
+                                _ body: (URL) throws -> Void) throws -> Bool {
+        let fm = FileManager.default
+        let ext = finalURL.pathExtension
+        let tempName = ".photons-tmp-\(UUID().uuidString)" + (ext.isEmpty ? "" : "." + ext)
+        let tempURL = finalURL.deletingLastPathComponent().appendingPathComponent(tempName)
+        defer { try? fm.removeItem(at: tempURL) }
+        try body(tempURL)
+        if cancel?.isCancelled == true { return false }
+        if fm.fileExists(atPath: finalURL.path) {
+            _ = try fm.replaceItemAt(finalURL, withItemAt: tempURL)
+        } else {
+            try fm.moveItem(at: tempURL, to: finalURL)
+        }
+        return true
+    }
+
     // MARK: one image
 
     private static func exportOne(item: ExportItem,
@@ -358,7 +378,12 @@ public enum BatchExporter {
                                                  copyright: item.copyright,
                                                  embedXMP: embedsXMP,
                                                  ppi: preset.effectivePPI)
-            try Exporter.write(image, to: url, options: preset.exportOptions, metadata: metadata)
+            let wrote = try writeAtomically(to: url, cancel: cancel) { temp in
+                try Exporter.write(image, to: temp, options: preset.exportOptions, metadata: metadata)
+            }
+            if !wrote {
+                return cancelledOutcome(index: index, item: item)
+            }
             let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int ?? 0
 
             // 6. metadata, when the preset asked for it. A failed packet does not discard a written
