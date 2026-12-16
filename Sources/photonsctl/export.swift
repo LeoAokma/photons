@@ -93,7 +93,8 @@ func cmdExportBatch(_ a: Args) throws {
                                 captureDate: exportDate(asset.captureTime),
                                 rating: asset.rating,
                                 edit: try catalog.develop(forAsset: asset.id),
-                                sourceURL: url))
+                                sourceURL: url,
+                                cameraKey: asset.cameraKey))
     }
 
     let decodedSoFar = catalog.developDecodeFailures

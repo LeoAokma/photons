@@ -92,8 +92,19 @@ final class BatchExportTests: XCTestCase {
     func testNameTemplateLeavesUnknownTokensAndSanitisesSeparators() {
         // A token we do not know is a typo the user must see; a slash is a path the batch must not
         // follow.
-        let got = ExportNaming.baseName(template: "{camera}/{name} v2", item: item("A B"), sequence: 1)
-        XCTAssertEqual(got, "{camera}-A_B_v2")
+        let got = ExportNaming.baseName(template: "{unknown}/{name} v2", item: item("A B"), sequence: 1)
+        XCTAssertEqual(got, "{unknown}-A_B_v2")
+    }
+
+    func testNameTemplateExpandsCameraTokenNowThatItIsKnown() {
+        let withKey = ExportItem(id: "1", name: "A B", cameraKey: "leica|sl3")
+        XCTAssertEqual(ExportNaming.baseName(template: "{camera}/{name} v2",
+                                             item: withKey, sequence: 1),
+                       "sl3-A_B_v2")
+        let withoutKey = ExportItem(id: "2", name: "A B")
+        XCTAssertEqual(ExportNaming.baseName(template: "{camera}/{name} v2",
+                                             item: withoutKey, sequence: 1),
+                       "camera-A_B_v2")
     }
 
     func testEmptyDateTokenCollapsesInsteadOfInventingATimestamp() {

@@ -411,6 +411,23 @@ extension CatalogSession {
         return mask
     }
 
+    /// Duplicate one mask within the same document: fresh mask/component ids, same geometry and
+    /// adjustments, name + " 副本" (trimmed to 48), one history snapshot, the copy selected.
+    @discardableResult
+    public func duplicateMask(_ id: String) -> Mask? {
+        guard edit.masks.count < Mask.maxCount,
+              let source = edit.masks.first(where: { $0.id == id }) else { return nil }
+        let taken = Set(edit.masks.map(\.id))
+        var copy = MaskFrameTransfer.copied(source, from: nil, to: nil, takenIDs: taken)
+        copy.name = String((source.name + " 副本").prefix(48))
+        copy.isEnabled = source.isEnabled
+        applyEdit { $0.masks.append(copy) }
+        guard let appended = edit.masks.first(where: { $0.id == copy.id }) else { return nil }
+        commitEdit(label: Loc.t("复制蒙版"))
+        setSelectedMaskID(appended.id)
+        return appended
+    }
+
     /// Rewrite one component's shape. `commit == false` is the live-drag case (one snapshot per
     /// gesture, not per mouse move): the pixels follow the hand, the history does not.
     /// - Parameter coalesce: `false` for a **command** (双击复位 on a shape row); a canvas drag release
