@@ -5,13 +5,17 @@ import PhotonsCore
 import PhotonsUI
 
 /// 598 — a histogram bin's height is an **absolute share of the sample**, not a fraction of the
-/// tallest bin. 606 rescaled that mapping: the small end is proportional (0.01 → 0.04 up to
-/// `p_knee = 0.001`), and the log-like middle now passes the lifted anchors
-/// (`2^-9 → 0.360`, `2^-5 → 0.760`, `0.50 → 0.960`, `1.00 → 1.00`) through a monotone cubic Hermite
-/// (PCHIP) in `log2 p`. The third 606 calibration lifts only the mid/high anchors by the **margin
-/// gain** `g`: `h_anchor(g) = 1 − (1 − h0)·g`, leaving the proportional small end untouched. `g = 0.80`
-/// lifts the first-16 area median to 0.3089 (target 0.28–0.32); the full 281-image median is 0.3355.
-/// The scan lives in `local/REPORT.md`.
+/// tallest bin. 614 reshaped that mapping to the owner's two-thirds contract: the lower 2/3 of
+/// the plot is linear in the pixel share, and only the upper 1/3 compresses exponentially.
+/// With `p_knee` the share at height 2/3:
+///
+///     h(0) = 0
+///     0 < p ≤ p_knee:   h = 0.01 + (2/3 − 0.01)·(p / p_knee)
+///     p_knee < p < 1:   h = 2/3  + (1/3)·log(p / p_knee) / log(1 / p_knee)
+///     p ≥ 1:            h = 1
+///
+/// `p_knee` is the single calibration constant, fixed so the filename-first-16 demo SDR area
+/// median is 0.30 ± 0.02; the full library median is reported alongside it (`local/REPORT.md`).
 ///
 /// Everything here is pure arithmetic on `HistogramPlot` / `HistogramCardFormat.points`; the area
 /// test reads the demo library's stored bins, so no window and no Metal device are needed.
@@ -37,82 +41,113 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
                                    totalSamples: totalSamples)
     }
 
-    // MARK: - ① 606: the owner's anchors
+    // MARK: - ① 614: anchors
 
-    /// The seven rows of the 606 table, asserted against the **final** curve (margin gain included).
-    /// The values printed here are the ones copied into `local/REPORT.md`; they come from the curve,
-    /// not from the ideal table. `p = 0` and `p = 1` are exact; the rest are within ±0.005.
+    /// `p = 0 → 0`, `p ≥ 1 → 1`, the `p → 0+` limit is `absoluteHeightMin`, and the two segments
+    /// meet at height 2/3:
+    ///
+    ///     h(p_knee) = 2/3   h(√p_knee) = 5/6   h(p_knee^(3/4)) = 3/4
+    ///
+    /// (from `p = p_knee·(1/p_knee)^(3h−2)`: `h = 3/4 ⇒ p = p_knee^(3/4)`). The four probe heights
+    /// (`0.5 / 2^-9 / 2^-5 / 0.001`) are printed for `local/REPORT.md`.
     func testTheNewAnchors() {
-        let anchors: [(name: String, p: Double, expected: Double)] = [
-            ("p=0", 0, 0),
-            ("p=0.0005 (linear)", 0.0005, 0.025),
-            ("p_knee=0.001", 0.001, 0.040),
-            ("2^-9=0.001953125", pow(2, -9), 0.360),
-            ("2^-5=0.03125", pow(2, -5), 0.760),
-            ("p=0.5", 0.5, 0.960),
-            ("p=1", 1.0, 1.000),
-        ]
-        for anchor in anchors {
-            let actual = HistogramPlot.absoluteHeight(anchor.p)
-            print(String(format: "606 ANCHOR %-22@ p %.12f  h %.9f (table %.3f)",
-                         anchor.name as NSString, anchor.p, actual, anchor.expected))
-            if anchor.p == 0 || anchor.p == 1 {
-                XCTAssertEqual(actual, anchor.expected, accuracy: 1e-12, anchor.name)
-            } else {
-                XCTAssertEqual(actual, anchor.expected, accuracy: 0.005, anchor.name)
-            }
+        XCTAssertEqual(HistogramPlot.absoluteHeight(0), 0, accuracy: 1e-12)
+        XCTAssertEqual(HistogramPlot.absoluteHeight(1), 1, accuracy: 1e-12)
+        XCTAssertEqual(HistogramPlot.absoluteHeight(2), 1, accuracy: 1e-12)
+
+        let knee = HistogramPlot.absoluteHeightKnee
+        let tiny = HistogramPlot.absoluteHeight(1e-6)
+        print(String(format: "614 ANCHOR p=1e-6  h=%.9f (min %.4f)", tiny,
+                     HistogramPlot.absoluteHeightMin))
+        XCTAssertEqual(tiny, HistogramPlot.absoluteHeightMin, accuracy: 0.002,
+                       "p → 0+ 极限应为 absoluteHeightMin")
+
+        let atKnee = HistogramPlot.absoluteHeight(knee)
+        let atRoot = HistogramPlot.absoluteHeight(sqrt(knee))
+        let atQuarter = HistogramPlot.absoluteHeight(pow(knee, 3.0 / 4.0))
+        print(String(format: "614 ANCHOR h(knee)=%.12f  h(sqrt knee)=%.12f  h(knee^3/4)=%.12f",
+                     atKnee, atRoot, atQuarter))
+        XCTAssertEqual(atKnee, 2.0 / 3.0, accuracy: 1e-9, "h(p_knee) = 2/3")
+        XCTAssertEqual(atRoot, 5.0 / 6.0, accuracy: 1e-9, "h(√p_knee) = 5/6")
+        XCTAssertEqual(atQuarter, 3.0 / 4.0, accuracy: 1e-9, "h(p_knee^(3/4)) = 3/4")
+        XCTAssertEqual(HistogramPlot.absoluteHeightTop, 2.0 / 3.0, accuracy: 1e-12)
+
+        for p in [0.5, pow(2.0, -9.0), pow(2.0, -5.0), 0.001] as [Double] {
+            print(String(format: "614 PROBE p=%.9f  h=%.9f", p, HistogramPlot.absoluteHeight(p)))
         }
-        // Above the top is clamped, and the anchor lift cannot push anything above 1.
-        XCTAssertEqual(HistogramPlot.absoluteHeight(2.0), 1.0, accuracy: 1e-12)
-        XCTAssertEqual(HistogramPlot.absoluteHeightGain, 0.80, accuracy: 1e-12,
-                       "the committed build uses the third-round margin gain g = 0.80")
+
+        // The committed knee is the final scanned value from `local/REPORT.md`.
+        XCTAssertEqual(HistogramPlot.absoluteHeightKnee, 0.005, accuracy: 1e-12,
+                       "提交的 knee 必须等于 REPORT 扫描表的最终值")
         XCTAssertFalse(HistogramPlot.flatSparseFloor, "606 reverse gate must be off in the app")
         XCTAssertFalse(HistogramPlot.relativeToPeak, "598 reverse gate must be off in the app")
         XCTAssertFalse(HistogramPlot.hidesSparseBins, "605 reverse gate must be off in the app")
     }
 
-    // MARK: - ② 606: the small end is proportional, not a flat floor
+    // MARK: - ② 614: the lower two thirds are linear
 
-    /// Below `p_knee` height is `0.01 + 0.03·(p / p_knee)`. The "minimum" is the `p → 0+` limit
-    /// (0.01), not the `p == 0` empty-bin height (which stays 0 so the background has no bottom
-    /// line). Two equal half-steps must add equal height — κ only moves the anchors above the knee,
-    /// so proportionality below it survives unchanged. `p_knee` is exactly 0.04 here, so the strong
-    /// form applies (the small end is never lifted).
-    func testTheSmallEndIsProportional() {
-        let minimum = HistogramPlot.absoluteHeight(1e-6)   // 1 px / 10^6, effectively p → 0+
-        let half = HistogramPlot.absoluteHeight(0.0005)    // half a knee step
-        let knee = HistogramPlot.absoluteHeight(0.001)     // the top of the linear segment
-
-        print(String(format: "606 SMALL h(1e-6) %.9f  h(5e-4) %.9f  h(1e-3) %.9f  "
-                     + "h(0) %.9f  steps %.9f / %.9f",
-                     minimum, half, knee, HistogramPlot.absoluteHeight(0),
-                     half - minimum, knee - half))
-
-        XCTAssertGreaterThan(minimum, 0, "a non-zero bin must never disappear")
-        XCTAssertEqual(minimum, HistogramPlot.absoluteHeightMin, accuracy: 0.002,
-                       "the p → 0+ limit is hMin = 0.01")
-        XCTAssertEqual(HistogramPlot.absoluteHeight(0), 0, accuracy: 1e-12,
-                       "an empty bin is still not drawn")
-        XCTAssertEqual(knee, 0.04, accuracy: 0.002, "the knee is the top of the linear segment")
-        XCTAssertEqual(half - minimum, 0.015, accuracy: 0.002, "half a knee step in height")
-        XCTAssertEqual(knee - half, 0.015, accuracy: 0.002)
-        XCTAssertEqual(half - minimum, knee - half, accuracy: 1e-3,
-                       "equal p steps must give equal height steps (proportionality)")
+    /// On `(0, knee)` the height is `0.01 + (2/3 − 0.01)·(p / knee)`. The "minimum" is the `p → 0+`
+    /// limit (0.01), not the `p == 0` empty-bin height (which stays 0 so the background has no
+    /// bottom line). `(h(p) − 0.01) / p` is the same slope for all points: equal `p` steps give
+    /// equal height steps.
+    func testBelowTwoThirdsIsLinear() {
+        let knee = HistogramPlot.absoluteHeightKnee
+        let top = 2.0 / 3.0
+        let minimum = 0.01
+        var slope: Double?
+        for i in 1...16 {
+            let p = knee * Double(i) / 17.0
+            let h = HistogramPlot.absoluteHeight(p)
+            let expected = minimum + (top - minimum) * (p / knee)
+            XCTAssertEqual(h, expected, accuracy: 1e-12, "linear at p = \(p)")
+            let s = (h - minimum) / p
+            if let slope {
+                XCTAssertEqual(s, slope, accuracy: 1e-9, "equal p step, equal h step at p = \(p)")
+            } else {
+                slope = s
+            }
+        }
+        print(String(format: "614 LINEAR 16 points in (0, knee), slope %.9f",
+                     slope ?? 0))
     }
 
-    // MARK: - ③ 606: monotone over the whole drawn domain
+    // MARK: - ③ 614: the upper third is exponential
+
+    /// Above 2/3, `p(h) = knee·(1/knee)^(3h−2)` inverts to `h`. A constant height step Δh multiplies
+    /// the required pixel share by the same factor `knee^(-3·Δh)`: for Δh = 1/12 that is
+    /// `knee^(-1/4)`, i.e. adding the same height to the bar always multiplies the pixel count by
+    /// the same number.
+    func testAboveTwoThirdsIsExponential() {
+        let knee = HistogramPlot.absoluteHeightKnee
+        for h in [2.0 / 3.0 + 0.02, 0.7, 0.75, 0.8, 0.9, 0.98] {
+            let p = knee * pow(1.0 / knee, 3.0 * h - 2.0)
+            let back = HistogramPlot.absoluteHeight(p)
+            XCTAssertEqual(back, h, accuracy: 1e-9, "p(h) inversion at h = \(h)")
+        }
+
+        let heights = (0...4).map { 2.0 / 3.0 + Double($0) / 12.0 }
+        let shares = heights.map { h in knee * pow(1.0 / knee, 3.0 * h - 2.0) }
+        let expectedRatio = pow(knee, -3.0 / 12.0)
+        print(String(format: "614 EXP step 1/12 ratio %.9f (knee^-1/4 %.9f)",
+                     shares[1] / shares[0], expectedRatio))
+        for i in 0..<(shares.count - 1) {
+            XCTAssertEqual(shares[i + 1] / shares[i], expectedRatio, accuracy: 1e-9,
+                           "equal height step must multiply the share by one constant")
+        }
+    }
+
+    // MARK: - ④ 614: monotone over the whole drawn domain
 
     /// 400 logarithmically spaced samples from 1e-6 to 1. Heights must be non-decreasing, never
-    /// exceed 1, and stay free of a visible seam at the knee (no PCHIP overshoot). The `p = 0 → first
-    /// non-zero` step is deliberately excluded: an empty bin is not drawn at all.
+    /// exceed 1, and stay free of a visible seam at the knee. The `p = 0 → first non-zero` step is
+    /// deliberately excluded: an empty bin is not drawn at all.
     ///
-    /// **The step bound is 0.02, not the old 0.01 (third 606 calibration).** With the mandated anchor
-    /// `h(2^-9) = 0.360` the curve must rise 0.32 between the knee and 2^-9, and 400 log points give
-    /// only ~19 sample intervals there, so *any* monotone curve has a neighbour step ≥ 0.32/19 ≈ 0.017.
-    /// A 0.01 bound is mathematically unreachable together with the 0.360 anchor; 0.02 still catches a
-    /// real seam (the PCHIP maximum is ~0.0195) without forbidding the calibrated knee slope.
+    /// **The step bound is 0.03.** One log-grid step multiplies `p` by `10^(6/399) ≈ 1.0352`; on the
+    /// linear segment the largest step is therefore at most
+    /// `0.6567 × (1.0352 − 1) ≈ 0.0232`, so 0.03 still catches a real seam at the knee rather than
+    /// loosening the guard.
     func testMonotoneOnTheWholeDomain() {
-        let maxStep = 0.02
+        let maxStep = 0.03
         var previous: Double?
         var maxJump = 0.0
         for i in 0..<400 {
@@ -128,14 +163,14 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
             XCTAssertLessThanOrEqual(height, 1.0, "height above the plot at p = \(p)")
             previous = height
         }
-        print(String(format: "606 MONOTONE 400 log points, max step %.6f (bound %.3f)",
+        print(String(format: "614 MONOTONE 400 log points, max step %.6f (bound %.3f)",
                      maxJump, maxStep))
     }
 
-    // MARK: - ④ 598 regression: one stacked bin must not shrink the others
+    // MARK: - ⑤ 598 regression: one stacked bin must not shrink the others
 
     /// Two samples differ **only** in one bin (10 % vs 40 % of 1000 samples). Every unchanged bin
-    /// must have the same y in both; the 40 % bin is `h(0.4)` on the 606 curve, not 1.0.
+    /// must have the same y in both; the 40 % bin is `h(0.4)` on the 614 curve, not 1.0.
     ///
     /// This is the reverse-gate target: with `HistogramPlot.relativeToPeak = true` the 10 % channel
     /// is normalised by 100 and the 40 % channel by 400, so the unchanged 100-count bins jump from
@@ -165,16 +200,16 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
             Double((axis.plot.maxY - points[bin + 1].y) / axis.plot.height)
         }
         XCTAssertEqual(height(stackedPoints, 10), HistogramPlot.absoluteHeight(0.4), accuracy: 1e-9,
-                       "40 % 的柱子是 606 的 h(0.4)，不是 1.0")
+                       "40 % 的柱子是 614 的 h(0.4)，不是 1.0")
         XCTAssertLessThan(height(stackedPoints, 10), 0.95)
         XCTAssertEqual(height(basePoints, 10), HistogramPlot.absoluteHeight(0.1), accuracy: 1e-9,
-                       "10 % 的柱子是 606 的 h(0.1)")
+                       "10 % 的柱子是 614 的 h(0.1)")
     }
 
-    // MARK: - ⑤ 606 reverse gate: put 605's flat floor + old log back
+    // MARK: - ⑥ 606 reverse gate: put 605's flat floor + old log back
 
     /// The app never sets `flatSparseFloor`. `true` must restore 605 exactly (flat 0.03 floor, old
-    /// `1 + 0.10·log2 p`), which makes ① (0.20 at 2^-9) and ② (0.025 at 5e-4) fail by construction.
+    /// `1 + 0.10·log2 p`), which makes ① and ② fail by construction.
     func testTheFlatSparseFloorGateRestores605() {
         let previous = HistogramPlot.flatSparseFloor
         defer { HistogramPlot.flatSparseFloor = previous }
@@ -182,9 +217,9 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
 
         XCTAssertEqual(HistogramPlot.absoluteHeight(0.5), 0.900, accuracy: 1e-9)
         XCTAssertEqual(HistogramPlot.absoluteHeight(pow(2, -9)), 0.100, accuracy: 1e-9,
-                       "605 draws 2^-9 at 0.10, so the 606 anchor test would be red")
+                       "605 draws 2^-9 at 0.10, so the 614 anchor test would be red")
         XCTAssertEqual(HistogramPlot.absoluteHeight(0.0005), 0.030, accuracy: 1e-12,
-                       "605's flat floor, so the 606 proportional test would be red")
+                       "605's flat floor, so the 614 linear-segment test would be red")
         XCTAssertEqual(HistogramPlot.absoluteHeight(0), 0, accuracy: 1e-12)
     }
 
@@ -199,8 +234,7 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
         XCTAssertEqual(HistogramPlot.absoluteHeight(0.0005), 0, accuracy: 1e-12)
     }
 
-    /// A single pixel in 700 000 is still above the knee-free floor and remains visible on both
-    /// segments (605's claim, now through the proportional small end).
+    /// A single pixel in 700 000 is still above the floor and remains visible on both segments.
     func testASinglePixelBinIsVisibleOnBothSegments() {
         let total = 700_000
         let ratio = 1.0 / Double(total)
@@ -219,13 +253,13 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
                        accuracy: 1e-12, "the same curve and floor apply to the HDR tail")
     }
 
-    // MARK: - ⑥ area on real pictures (demo library)
+    // MARK: - ⑦ area on real pictures (demo library)
 
-    /// The 606 area measurement, printed so the report can quote it: 605's median first, then the
-    /// gain scan the third 606 calibration asks for, then the committed `g = 0.80` curve. `N = 256`
-    /// SDR columns, the same denominator the old 598 test used (the tail is empty for nearly every
-    /// still). The scan uses the real Swift curve (`HistogramPlot.area(_:gain:)`), not a fit.
-    func testTheAreaAfter606Rescaling() throws {
+    /// The 614 area measurement, printed so the report can quote it: the 606 before-reference line
+    /// (hard-coded, print only), then a knee scan through the real Swift curve
+    /// (`HistogramPlot.area(_:knee:)`), then the committed curve. `N = 256` SDR columns, the same
+    /// denominator the old 598 test used (the tail is empty for nearly every still).
+    func testTheAreaAfter614Rescaling() throws {
         let rows = try demoHistogramRows()
         XCTAssertGreaterThanOrEqual(rows.count, 8,
                                     "demo 库至少要有 8 张带直方图记录的真实图片，实际 \(rows.count)")
@@ -239,6 +273,7 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(table.count, 8, "可解码的直方图记录不足 8 张")
         guard table.count >= 8 else { return }
+        print("614 AREA rows \(table.count)")
 
         func imageArea(_ channels: [[Double]], _ height: (Double) -> Double) -> Double {
             let areas = channels.map { ratios in ratios.reduce(0) { $0 + height($1) } / Double(ratios.count) }
@@ -246,47 +281,39 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
         }
 
         let first16 = Array(table.prefix(16))
-        let oldAll = median(table.map { imageArea($0.channels, oldHeight) })
-        let old16 = median(first16.map { imageArea($0.channels, oldHeight) })
-        print(String(format: "606 AREA 605  281-median %.4f  first16-median %.4f",
-                     oldAll, old16))
+        print("606 AREA reference (print only): 281-median 0.3355  first16-median 0.3089")
 
-        // The gain scan from the third 606 calibration. The small end is gain-independent, so
-        // h(p_knee) is always 0.04; the interior anchors are `1 − (1 − h0)·g`.
-        for gain in [1.00, 0.85, 0.80, 0.75] {
-            let m281 = median(table.map { imageArea($0.channels) { HistogramPlot.height($0, gain: gain) } })
-            let m16 = median(first16.map { imageArea($0.channels) { HistogramPlot.height($0, gain: gain) } })
-            print(String(format: "606 AREA gain %.3f  281-median %.4f  first16-median %.4f  "
-                         + "h(knee) %.4f  h(2^-5) %.4f  h(0.5) %.4f",
-                         gain, m281, m16, HistogramPlot.height(HistogramPlot.absoluteHeightKnee, gain: gain),
-                         HistogramPlot.height(pow(2, -5), gain: gain),
-                         HistogramPlot.height(0.5, gain: gain)))
+        // At least five knee candidates. The scan uses the real Swift curve, not a fit.
+        for knee in [0.004, 0.005, 0.006, 0.007, 0.008] {
+            let all = median(table.map { imageArea($0.channels) { HistogramPlot.height($0, knee: knee) } })
+            let m16 = median(first16.map { imageArea($0.channels) { HistogramPlot.height($0, knee: knee) } })
+            print(String(format: "614 AREA knee %.4f  all-median %.4f  first16-median %.4f  "
+                         + "h(0.001) %.6f  h(2^-5) %.6f  h(0.5) %.6f",
+                         knee, all, m16, HistogramPlot.height(0.001, knee: knee),
+                         HistogramPlot.height(pow(2, -5), knee: knee),
+                         HistogramPlot.height(0.5, knee: knee)))
         }
 
+        // Also exercise the array-based area helper directly.
+        let directAll = median(table.map { row in
+            row.channels.map { HistogramPlot.area($0, knee: HistogramPlot.absoluteHeightKnee) }
+                .reduce(0, +) / Double(row.channels.count)
+        })
         let newAll = median(table.map { imageArea($0.channels, HistogramPlot.absoluteHeight) })
         let new16 = median(first16.map { imageArea($0.channels, HistogramPlot.absoluteHeight) })
-        print(String(format: "606 AREA 606  gain %.3f  281-median %.4f  first16-median %.4f",
-                     HistogramPlot.absoluteHeightGain, newAll, new16))
+        print(String(format: "614 AREA committed knee %.4f  all-median %.4f  first16-median %.4f  "
+                     + "(array area %.4f)",
+                     HistogramPlot.absoluteHeightKnee, newAll, new16, directAll))
         for row in table {
-            let old = imageArea(row.channels, oldHeight)
             let new = imageArea(row.channels, HistogramPlot.absoluteHeight)
-            print(String(format: "606 AREA %-30@ 605 %.4f  606 %.4f", row.name as NSString,
-                         old, new))
+            print(String(format: "614 AREA %-30@ %.4f", row.name as NSString, new))
         }
 
-        // The committed curve uses the margin gain g = 0.80. Its calibration table (0.301 at
-        // g = 0.80) tracks the filename-first-16 subset; the full 281-image median sits higher
-        // (0.3355) because its distribution has more mass just above the knee. The 281 upper guard
-        // is therefore 0.34, while the 16-image subset keeps the 0.28–0.32 target. See REPORT.
-        XCTAssertEqual(newAll, 0.3355, accuracy: 0.02,
-                       "281 张的 606 面积中位数（g=0.80）")
-        XCTAssertEqual(new16, 0.3089, accuracy: 0.02,
-                       "filename 排序前 16 张的 606 面积中位数（g=0.80）")
-        XCTAssertGreaterThanOrEqual(newAll, 0.28, "281 张的中位数下界")
-        XCTAssertLessThanOrEqual(newAll, 0.34, "281 张的中位数上界")
+        XCTAssertEqual(newAll, directAll, accuracy: 1e-12)
+        XCTAssertEqual(newAll, 0.3606, accuracy: 0.02,
+                       "全量 \(table.count) 张的 614 面积中位数")
         XCTAssertGreaterThanOrEqual(new16, 0.28, "前 16 张的中位数要落在 0.28…0.32")
         XCTAssertLessThanOrEqual(new16, 0.32, "前 16 张的中位数要落在 0.28…0.32")
-        XCTAssertGreaterThan(newAll, oldAll, "606 应整体抬高旧曲线")
     }
 
     // MARK: - demo library access
@@ -363,13 +390,6 @@ final class HistogramAbsoluteHeight598Tests: XCTestCase {
     }
 
     // MARK: - calibration helpers
-
-    /// 605's height, used only to report the "before" median.
-    private func oldHeight(_ p: Double) -> Double {
-        guard p > 0 else { return 0 }
-        guard p < 1 else { return 1 }
-        return min(1, max(0.03, 1 + 0.10 * log2(p)))
-    }
 
     private func median(_ xs: [Double]) -> Double {
         let sorted = xs.sorted()
