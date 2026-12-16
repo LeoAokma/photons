@@ -15,6 +15,7 @@ import GRDB
 /// | v7 | backfill `assets.width/height` to display pixels for rows with orientation 5…8 (§436) |
 /// | v8 | `assets.stack_kind` — `plain` / `denoise` (487) |
 /// | v9 | `asset_histograms` — durable per-asset histogram bins (534) |
+/// | v10 | assets(quick_hash, size, mtime) 索引（617） |
 ///
 /// **Naming deviation, deliberate:** the task that introduced v3 calls the stack table
 /// `edit_history(asset_id, seq, label, develop_json, created_at)`. v1 already created exactly that
@@ -24,7 +25,7 @@ import GRDB
 /// write timestamp and a place to park blobs that will not decode.
 public enum Schema {
     /// Bump on every additive migration; `PRAGMA user_version` follows it.
-    public static let version = 9
+    public static let version = 10
     /// Version of the identity-hash recipe. Bump when `content_hash` changes meaning.
     public static let uniqueHashVersion = 1
 
@@ -53,6 +54,7 @@ public enum Schema {
         Step(name: "v7") { db in try uprightPixelDimensions(db) },
         Step(name: "v8") { db in try addStackKindColumnIfAbsent(db) },
         Step(name: "v9") { db in try db.execute(sql: v9) },
+        Step(name: "v10") { db in try db.execute(sql: v10) },
     ]
 
     static var migrator: DatabaseMigrator {
@@ -454,5 +456,14 @@ public enum Schema {
     );
     CREATE INDEX IF NOT EXISTS idx_asset_histograms_asset
         ON asset_histograms(asset_id, scale);
+    """
+
+    // MARK: - v10
+
+    /// The duplicate-import prefilter (`CatalogAPI.assetUnchangedCandidate`) looks a file up by
+    /// `(quick_hash, size, mtime)` once per imported file; without this index it is a full table
+    /// scan. **Replayable**: `IF NOT EXISTS` makes a lost `user_version` stamp rerun as a no-op.
+    private static let v10 = """
+    CREATE INDEX IF NOT EXISTS idx_assets_quick ON assets(quick_hash, size, mtime);
     """
 }
