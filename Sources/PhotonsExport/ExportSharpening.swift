@@ -5,6 +5,7 @@ import PhotonsCore
 /// `rgba` pixels and the HDR `linear` companion after sizing/gain-map trimming and before the
 /// watermark. Default is `.identity` (`amount == 0`), so an older preset never enters this path and
 /// keeps its exact output bytes.
+/// 654 — horizontal, vertical and merge passes run per-row via `concurrentPerform`, bit-identical to serial.
 public struct OutputSharpening: Sendable, Equatable, Codable {
     /// 0…150 (percent). 0 = off.
     public var amount: Double
@@ -68,66 +69,40 @@ public enum ExportSharpening {
             src[t + 2] = Float(rgba[o + 2])
         }
 
-        // Horizontal pass with clamped edges.
-        for y in 0..<h {
-            let row = y * w
-            for x in 0..<w {
-                var r = 0.0, g = 0.0, b = 0.0
-                for k in -support...support {
-                    let sx = min(max(x + k, 0), w - 1)
-                    let t = (row + sx) * 3
-                    let weight = kernel[k + support]
-                    r += Double(src[t]) * weight
-                    g += Double(src[t + 1]) * weight
-                    b += Double(src[t + 2]) * weight
-                }
-                let t = (row + x) * 3
-                tmp[t] = Float(r)
-                tmp[t + 1] = Float(g)
-                tmp[t + 2] = Float(b)
-            }
-        }
-
-        // Vertical pass with clamped edges.
-        for y in 0..<h {
-            let row = y * w
-            for x in 0..<w {
-                var r = 0.0, g = 0.0, b = 0.0
-                for k in -support...support {
-                    let sy = min(max(y + k, 0), h - 1)
-                    let t = (sy * w + x) * 3
-                    let weight = kernel[k + support]
-                    r += Double(tmp[t]) * weight
-                    g += Double(tmp[t + 1]) * weight
-                    b += Double(tmp[t + 2]) * weight
-                }
-                let t = (row + x) * 3
-                src[t] = Float(r)
-                src[t + 1] = Float(g)
-                src[t + 2] = Float(b)
-            }
-        }
+        // Horizontal + vertical passes with clamped edges (per-row parallel, bit-identical).
+        separableBlur(src: &src, tmp: &tmp, width: w, height: h,
+                      kernel: kernel, support: support)
 
         // Unsharp mask with the luma-difference mask. Rec.709 luma weights on display-referred RGB.
         let gain = amount / 100
         let threshold = masking > 0 ? 0.02 + (masking / 100) * 0.30 : 0
         var out = [Float16](repeating: 0, count: pixelCount * 4)
-        for i in 0..<pixelCount {
-            let o = i * 4
-            let t = i * 3
-            let pr = Double(rgba[o]), pg = Double(rgba[o + 1]), pb = Double(rgba[o + 2])
-            let br = Double(src[t]), bg = Double(src[t + 1]), bb = Double(src[t + 2])
-            var weight = 1.0
-            if masking > 0 {
-                let luma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb
-                let lumaBlurred = 0.2126 * br + 0.7152 * bg + 0.0722 * bb
-                weight = min(1.0, abs(luma - lumaBlurred) / threshold)
+        rgba.withUnsafeBufferPointer { rgbaBuf in
+            src.withUnsafeBufferPointer { srcBuf in
+                out.withUnsafeMutableBufferPointer { outBuf in
+                    DispatchQueue.concurrentPerform(iterations: h) { y in
+                        let row = y * w
+                        for x in 0..<w {
+                            let i = row + x
+                            let o = i * 4
+                            let t = i * 3
+                            let pr = Double(rgbaBuf[o]), pg = Double(rgbaBuf[o + 1]), pb = Double(rgbaBuf[o + 2])
+                            let br = Double(srcBuf[t]), bg = Double(srcBuf[t + 1]), bb = Double(srcBuf[t + 2])
+                            var weight = 1.0
+                            if masking > 0 {
+                                let luma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb
+                                let lumaBlurred = 0.2126 * br + 0.7152 * bg + 0.0722 * bb
+                                weight = min(1.0, abs(luma - lumaBlurred) / threshold)
+                            }
+                            let k = gain * weight
+                            outBuf[o] = clip(pr + k * (pr - br))
+                            outBuf[o + 1] = clip(pg + k * (pg - bg))
+                            outBuf[o + 2] = clip(pb + k * (pb - bb))
+                            outBuf[o + 3] = rgbaBuf[o + 3]
+                        }
+                    }
+                }
             }
-            let k = gain * weight
-            out[o] = clip(pr + k * (pr - br))
-            out[o + 1] = clip(pg + k * (pg - bg))
-            out[o + 2] = clip(pb + k * (pb - bb))
-            out[o + 3] = rgba[o + 3]
         }
         let sharpenedLinear: LinearPixels?
         if let linear = image.linear, linear.rgba.count == pixelCount * 4 {
@@ -161,65 +136,94 @@ public enum ExportSharpening {
             src[t + 2] = Float(rgba[o + 2])
         }
 
-        // Horizontal pass with clamped edges.
-        for y in 0..<h {
-            let row = y * w
-            for x in 0..<w {
-                var r = 0.0, g = 0.0, b = 0.0
-                for k in -support...support {
-                    let sx = min(max(x + k, 0), w - 1)
-                    let t = (row + sx) * 3
-                    let weight = kernel[k + support]
-                    r += Double(src[t]) * weight
-                    g += Double(src[t + 1]) * weight
-                    b += Double(src[t + 2]) * weight
+        // Horizontal + vertical passes with clamped edges (per-row parallel, bit-identical).
+        separableBlur(src: &src, tmp: &tmp, width: w, height: h,
+                      kernel: kernel, support: support)
+
+        var out = [Float16](repeating: 0, count: pixelCount * 4)
+        rgba.withUnsafeBufferPointer { rgbaBuf in
+            src.withUnsafeBufferPointer { srcBuf in
+                out.withUnsafeMutableBufferPointer { outBuf in
+                    DispatchQueue.concurrentPerform(iterations: h) { y in
+                        let row = y * w
+                        for x in 0..<w {
+                            let i = row + x
+                            let o = i * 4
+                            let t = i * 3
+                            let pr = Double(rgbaBuf[o]), pg = Double(rgbaBuf[o + 1]), pb = Double(rgbaBuf[o + 2])
+                            let br = Double(srcBuf[t]), bg = Double(srcBuf[t + 1]), bb = Double(srcBuf[t + 2])
+                            var weight = 1.0
+                            if masking > 0 {
+                                let mean = (pr + pg + pb) / 3
+                                let meanBlurred = (br + bg + bb) / 3
+                                weight = min(1.0, max(0.0, abs(mean - meanBlurred) / threshold))
+                            }
+                            let k = gain * weight
+                            outBuf[o] = clipLinear(pr + k * (pr - br))
+                            outBuf[o + 1] = clipLinear(pg + k * (pg - bg))
+                            outBuf[o + 2] = clipLinear(pb + k * (pb - bb))
+                            outBuf[o + 3] = rgbaBuf[o + 3]
+                        }
+                    }
                 }
-                let t = (row + x) * 3
-                tmp[t] = Float(r)
-                tmp[t + 1] = Float(g)
-                tmp[t + 2] = Float(b)
+            }
+        }
+        return LinearPixels(width: w, height: h, rgba: out, primaries: linear.primaries)
+    }
+
+    /// 654 — separable Gaussian blur shared by the display-referred and linear paths. Each row of
+    /// the horizontal and vertical passes is independent, so both run via `concurrentPerform`;
+    /// the arithmetic, summation order and types match the serial implementation bit for bit.
+    private static func separableBlur(src: inout [Float], tmp: inout [Float],
+                                      width w: Int, height h: Int,
+                                      kernel: [Double], support: Int) {
+        // Horizontal pass with clamped edges.
+        src.withUnsafeBufferPointer { srcBuf in
+            tmp.withUnsafeMutableBufferPointer { tmpBuf in
+                DispatchQueue.concurrentPerform(iterations: h) { y in
+                    let row = y * w
+                    for x in 0..<w {
+                        var r = 0.0, g = 0.0, b = 0.0
+                        for k in -support...support {
+                            let sx = min(max(x + k, 0), w - 1)
+                            let t = (row + sx) * 3
+                            let weight = kernel[k + support]
+                            r += Double(srcBuf[t]) * weight
+                            g += Double(srcBuf[t + 1]) * weight
+                            b += Double(srcBuf[t + 2]) * weight
+                        }
+                        let t = (row + x) * 3
+                        tmpBuf[t] = Float(r)
+                        tmpBuf[t + 1] = Float(g)
+                        tmpBuf[t + 2] = Float(b)
+                    }
+                }
             }
         }
 
         // Vertical pass with clamped edges.
-        for y in 0..<h {
-            let row = y * w
-            for x in 0..<w {
-                var r = 0.0, g = 0.0, b = 0.0
-                for k in -support...support {
-                    let sy = min(max(y + k, 0), h - 1)
-                    let t = (sy * w + x) * 3
-                    let weight = kernel[k + support]
-                    r += Double(tmp[t]) * weight
-                    g += Double(tmp[t + 1]) * weight
-                    b += Double(tmp[t + 2]) * weight
+        tmp.withUnsafeBufferPointer { tmpBuf in
+            src.withUnsafeMutableBufferPointer { srcBuf in
+                DispatchQueue.concurrentPerform(iterations: h) { y in
+                    let row = y * w
+                    for x in 0..<w {
+                        var r = 0.0, g = 0.0, b = 0.0
+                        for k in -support...support {
+                            let sy = min(max(y + k, 0), h - 1)
+                            let t = (sy * w + x) * 3
+                            let weight = kernel[k + support]
+                            r += Double(tmpBuf[t]) * weight
+                            g += Double(tmpBuf[t + 1]) * weight
+                            b += Double(tmpBuf[t + 2]) * weight
+                        }
+                        let t = (row + x) * 3
+                        srcBuf[t] = Float(r)
+                        srcBuf[t + 1] = Float(g)
+                        srcBuf[t + 2] = Float(b)
+                    }
                 }
-                let t = (row + x) * 3
-                src[t] = Float(r)
-                src[t + 1] = Float(g)
-                src[t + 2] = Float(b)
             }
         }
-
-        var out = [Float16](repeating: 0, count: pixelCount * 4)
-        for i in 0..<pixelCount {
-            let o = i * 4
-            let t = i * 3
-            let pr = Double(rgba[o]), pg = Double(rgba[o + 1]), pb = Double(rgba[o + 2])
-            let br = Double(src[t]), bg = Double(src[t + 1]), bb = Double(src[t + 2])
-            var weight = 1.0
-            if masking > 0 {
-                let mean = (pr + pg + pb) / 3
-                let meanBlurred = (br + bg + bb) / 3
-                weight = min(1.0, max(0.0, abs(mean - meanBlurred) / threshold))
-            }
-            let k = gain * weight
-            out[o] = clipLinear(pr + k * (pr - br))
-            out[o + 1] = clipLinear(pg + k * (pg - bg))
-            out[o + 2] = clipLinear(pb + k * (pb - bb))
-            out[o + 3] = rgba[o + 3]
-        }
-        return LinearPixels(width: w, height: h, rgba: out, primaries: linear.primaries)
     }
 
     /// Normalised 1-D Gaussian weights for offsets -support…support.
