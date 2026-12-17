@@ -2815,8 +2815,9 @@ public struct InspectorView: View {
                     let elapsed = Date().timeIntervalSince(started) * 1000
                     // 339 (user): 取样后的坐标/白平衡数值小字不要了 —— 只留日志。
                     hint = nil
-                    print(String(format: "dropper(native): %.0f ms → %@", elapsed,
-                                 pair.summary))
+                    let msg = String(format: "dropper(native): %.0f ms → %@", elapsed,
+                                     pair.summary)
+                    PhotonsLog.ui.info("\(msg, privacy: .public)")
                 }
                 return
             }
@@ -2856,11 +2857,12 @@ public struct InspectorView: View {
             let elapsed = Date().timeIntervalSince(started) * 1000
             if let report {
                 hint = nil
-                print(String(format: "dropper: %.2f%% after %d decode(s) in %.0f ms "
-                             + "(wall %.0f ms) → %@%@",
-                             report.residual * 100, report.decodes, report.milliseconds,
-                             elapsed, report.final.summary,
-                             report.converged ? "" : Loc.t(" · 未达 2%")))
+                let msg = String(format: "dropper: %.2f%% after %d decode(s) in %.0f ms "
+                                 + "(wall %.0f ms) → %@%@",
+                                 report.residual * 100, report.decodes, report.milliseconds,
+                                 elapsed, report.final.summary,
+                                 report.converged ? "" : Loc.t(" · 未达 2%"))
+                PhotonsLog.ui.info("\(msg, privacy: .public)")
             } else {
                 hint = nil
             }

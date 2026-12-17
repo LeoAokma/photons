@@ -1,4 +1,5 @@
 import Foundation
+import PhotonsCore
 
 // MARK: - priority
 //
@@ -1015,9 +1016,9 @@ public final class ThumbnailService: @unchecked Sendable {
 
         if let error, origin == .failed {
             // "失败必须有原因": the counter alone cannot tell a report *why* a cell stayed empty.
-            let line = "photons: thumbnail \(job.key.tier.rawValue) \(job.key.digest.prefix(8)) "
-                + "failed — \(error)\n"
-            FileHandle.standardError.write(Data(line.utf8))
+            let line = "thumbnail \(job.key.tier.rawValue) \(job.key.digest.prefix(8)) "
+                + "failed — \(error)"
+            PhotonsLog.catalog.error("\(line, privacy: .public)")
         }
 
         for sub in subscribers where !sub.cancelled && !sub.stale {
