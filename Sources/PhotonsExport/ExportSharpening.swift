@@ -1,9 +1,10 @@
 import Foundation
 import PhotonsCore
 
-/// 641 — output sharpening for an export: an unsharp mask applied to the display-referred `rgba`
-/// pixels after sizing/gain-map trimming and before the watermark. Default is `.identity`
-/// (`amount == 0`), so an older preset never enters this path and keeps its exact output bytes.
+/// 641/647 — output sharpening for an export: an unsharp mask applied to the display-referred
+/// `rgba` pixels and the HDR `linear` companion after sizing/gain-map trimming and before the
+/// watermark. Default is `.identity` (`amount == 0`), so an older preset never enters this path and
+/// keeps its exact output bytes.
 public struct OutputSharpening: Sendable, Equatable, Codable {
     /// 0…150 (percent). 0 = off.
     public var amount: Double
@@ -36,7 +37,13 @@ public enum ExportSharpening {
     /// `weight = min(1, |luma - luma_blurred| / threshold)` where
     /// `threshold = 0.02 + masking/100 * 0.30`; `masking == 0` sets `weight = 1` everywhere.
     /// `out = clamp(p + (amount/100) * weight * (p - blurred), 0, 1)` per RGB channel. Alpha,
-    /// `linear`, `primaries` and `bitDepth` pass through untouched.
+    /// `primaries` and `bitDepth` pass through untouched.
+    ///
+    /// 647 — when the image carries a `linear` companion (HDR export), its RGB also goes through the
+    /// same unsharp mask with the same kernel and clamped parameters. The linear domain keeps
+    /// extended-range highlights: only a lower clamp at 0 is applied, never an upper clamp at 1.
+    /// Its masking weight compares the mean of R/G/B against the mean of the blurred values with
+    /// the same absolute threshold. Alpha and each frame's own primaries pass through untouched.
     public static func apply(_ image: DisplayImage, _ sharpening: OutputSharpening) -> DisplayImage {
         let amount = min(max(sharpening.amount, amountRange.lowerBound), amountRange.upperBound)
         guard amount > 0 else { return image }
@@ -45,18 +52,7 @@ public enum ExportSharpening {
 
         let radius = min(max(sharpening.radius, radiusRange.lowerBound), radiusRange.upperBound)
         let masking = min(max(sharpening.masking, maskingRange.lowerBound), maskingRange.upperBound)
-        let sigma = radius
-        let support = max(1, Int(ceil(3 * sigma)))
-
-        // Normalised 1-D Gaussian weights for offsets -support…support.
-        var kernel = [Double](repeating: 0, count: 2 * support + 1)
-        var wet = 0.0
-        for d in -support...support {
-            let v = exp(-0.5 * Double(d * d) / (sigma * sigma))
-            kernel[d + support] = v
-            wet += v
-        }
-        for i in kernel.indices { kernel[i] /= wet }
+        let (kernel, support) = gaussianKernel(sigma: radius)
 
         // Float RGB buffers: `src` holds the original pixels, `tmp` the horizontal blur, and `src`
         // then receives the vertical blur (the original is still readable from `image.rgba`).
@@ -133,12 +129,118 @@ public enum ExportSharpening {
             out[o + 2] = clip(pb + k * (pb - bb))
             out[o + 3] = rgba[o + 3]
         }
+        let sharpenedLinear: LinearPixels?
+        if let linear = image.linear, linear.rgba.count == pixelCount * 4 {
+            sharpenedLinear = sharpenLinear(linear, width: w, height: h,
+                                            kernel: kernel, support: support,
+                                            gain: gain, masking: masking,
+                                            threshold: threshold)
+        } else {
+            sharpenedLinear = image.linear
+        }
         return DisplayImage(width: w, height: h, rgba: out,
                             primaries: image.primaries, bitDepth: image.bitDepth,
-                            linear: image.linear)
+                            linear: sharpenedLinear)
+    }
+
+    /// 647 — the same separable Gaussian + unsharp mask on the HDR `linear` companion. Output is
+    /// clamped at 0 only; extended-range values above 1 (or above the source edge) are preserved.
+    private static func sharpenLinear(_ linear: LinearPixels, width w: Int, height h: Int,
+                                       kernel: [Double], support: Int,
+                                       gain: Double, masking: Double,
+                                       threshold: Double) -> LinearPixels {
+        let pixelCount = w * h
+        let rgba = linear.rgba
+        var src = [Float](repeating: 0, count: pixelCount * 3)
+        var tmp = [Float](repeating: 0, count: pixelCount * 3)
+        for i in 0..<pixelCount {
+            let o = i * 4
+            let t = i * 3
+            src[t] = Float(rgba[o])
+            src[t + 1] = Float(rgba[o + 1])
+            src[t + 2] = Float(rgba[o + 2])
+        }
+
+        // Horizontal pass with clamped edges.
+        for y in 0..<h {
+            let row = y * w
+            for x in 0..<w {
+                var r = 0.0, g = 0.0, b = 0.0
+                for k in -support...support {
+                    let sx = min(max(x + k, 0), w - 1)
+                    let t = (row + sx) * 3
+                    let weight = kernel[k + support]
+                    r += Double(src[t]) * weight
+                    g += Double(src[t + 1]) * weight
+                    b += Double(src[t + 2]) * weight
+                }
+                let t = (row + x) * 3
+                tmp[t] = Float(r)
+                tmp[t + 1] = Float(g)
+                tmp[t + 2] = Float(b)
+            }
+        }
+
+        // Vertical pass with clamped edges.
+        for y in 0..<h {
+            let row = y * w
+            for x in 0..<w {
+                var r = 0.0, g = 0.0, b = 0.0
+                for k in -support...support {
+                    let sy = min(max(y + k, 0), h - 1)
+                    let t = (sy * w + x) * 3
+                    let weight = kernel[k + support]
+                    r += Double(tmp[t]) * weight
+                    g += Double(tmp[t + 1]) * weight
+                    b += Double(tmp[t + 2]) * weight
+                }
+                let t = (row + x) * 3
+                src[t] = Float(r)
+                src[t + 1] = Float(g)
+                src[t + 2] = Float(b)
+            }
+        }
+
+        var out = [Float16](repeating: 0, count: pixelCount * 4)
+        for i in 0..<pixelCount {
+            let o = i * 4
+            let t = i * 3
+            let pr = Double(rgba[o]), pg = Double(rgba[o + 1]), pb = Double(rgba[o + 2])
+            let br = Double(src[t]), bg = Double(src[t + 1]), bb = Double(src[t + 2])
+            var weight = 1.0
+            if masking > 0 {
+                let mean = (pr + pg + pb) / 3
+                let meanBlurred = (br + bg + bb) / 3
+                weight = min(1.0, max(0.0, abs(mean - meanBlurred) / threshold))
+            }
+            let k = gain * weight
+            out[o] = clipLinear(pr + k * (pr - br))
+            out[o + 1] = clipLinear(pg + k * (pg - bg))
+            out[o + 2] = clipLinear(pb + k * (pb - bb))
+            out[o + 3] = rgba[o + 3]
+        }
+        return LinearPixels(width: w, height: h, rgba: out, primaries: linear.primaries)
+    }
+
+    /// Normalised 1-D Gaussian weights for offsets -support…support.
+    private static func gaussianKernel(sigma: Double) -> (kernel: [Double], support: Int) {
+        let support = max(1, Int(ceil(3 * sigma)))
+        var kernel = [Double](repeating: 0, count: 2 * support + 1)
+        var wet = 0.0
+        for d in -support...support {
+            let v = exp(-0.5 * Double(d * d) / (sigma * sigma))
+            kernel[d + support] = v
+            wet += v
+        }
+        for i in kernel.indices { kernel[i] /= wet }
+        return (kernel, support)
     }
 
     private static func clip(_ v: Double) -> Float16 {
         Float16(min(max(v, 0), 1))
+    }
+
+    private static func clipLinear(_ v: Double) -> Float16 {
+        Float16(max(v, 0))
     }
 }
