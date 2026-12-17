@@ -18,7 +18,7 @@ APPICON := Resources/AppIcon.icns
 CACHE_DIR ?= $(HOME)/Library/Caches/Photons/linear
 VIEWPORT ?= 2560x1600
 
-.PHONY: all build test l1 l2 l3 catalog catalog-perf bench verify record clean info cache render app ui-smoke ui-bench whitepaper whitepaper-serve
+.PHONY: all build test l1 l2 l3 catalog catalog-perf bench verify record clean info cache render app ui-smoke ui-bench whitepaper whitepaper-serve abi-check test-scope docs-check
 
 all: build
 
@@ -105,6 +105,9 @@ abi-check:
 
 test-scope:
 	python3 scripts/test_scope.py --diff HEAD~1
+
+docs-check:
+	python3 scripts/check_docs.py
 
 record: build
 	$(BIN) golden record "$(RAW)" --dir $(GOLDEN_DIR)

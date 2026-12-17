@@ -2,7 +2,16 @@
 
 > Checkpoint file. A new session should be able to read this plus
 > `docs/architecture-decisions.md` and start working. Keep it under ~80 lines.
-> Updated: 2026-10-26 06:55 · M3/M3.5 done，M4 核心 done（无 UI），M2 迁到 v3 · 离线连续作业中（多路并行，按依赖排序派发）
+> Updated: 2026-12-18 00:5x · main 0d3f4109 · M0–M4 已落地、M5 部分（导出/预设/批量/关键词/保存筛选）；2026-12-17/18 机遇清单 51 条已合并（见下节）
+
+## 2026-12-17/18 机遇清单落地快照（main `0d3f4109`）
+
+本 session（`s-20261216-scan`）617–670 共 **51 条**已合并（621、657 属别的 session：657=GMW 亮度噪声模型 `91f85f60`）：
+- 目录/检索：quick_hash 索引 · 关键词 CRUD/facet/菜单/改名-删-清孤儿 · 保存筛选表 v12/CRUD/CLI/会话层/右键菜单（存/用/改名/删）· 文件名 `--search` · `Catalog.health`/`maintain --vacuum`
+- 导出：输出锐化（amount/radius/masking，HDR linear 也覆盖，行并行）· 重采样 `ExportResampling`（area/lanczos3，两路都行并行）· 解码阶梯 0.375/0.75 · 编码去整幅拷贝（HDR/8/16-bit）· 命名 token `{camera}/{localdate}/{time}` · 原子写/预设稳定 id/`ExportOverrides` CLI 覆盖
+- UI：全屏灯箱（⌃⌘L / 菜单 / Esc 退出）· ExportSheet 锐化/重采样控件 · 关键词维度进菜单 · 批量导出后台化/进度/断点等既有
+- 性能/工程：批处理 SQL 分块 · 缩略图缓存开库后台 trim · 导入 SHA-256 并行预取窗口 · 迁移失败快照回滚 · 蒙版改名/复制/多组件 · 统一 `PhotonsLog`（全 UI 裸日志迁完）· `scripts/check-metal-abi.py`（`make abi-check`）· `scripts/test_scope.py`（`make test-scope`）· 基线 3 红按证据清零（652）
+- 已知缺口/后续：`sweepUnreachable` 无生产调用者（要 knownKeys 成本评估）；`#8` 逐阶段 GPU 计时未做；PQ/HLG 水印以外的 HDR 线性重采样仍为透传（644 约定）；下一批顺位见 `docs/tasks/` 下 `QUEUE-DISPATCH.md` 顶部（本地 gitignored）
 
 ## Milestones
 
