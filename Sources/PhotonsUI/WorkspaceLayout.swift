@@ -209,9 +209,25 @@ public enum WorkspaceLayout {
                               mode: BrowserMode = .list,
                               browserWidth: CGFloat = browserWidthDefault,
                               inspectorWidth: CGFloat = inspectorWidthDefault,
-                              trafficLightCentreY: CGFloat? = nil) -> WorkspaceGeometry {
+                              trafficLightCentreY: CGFloat? = nil,
+                              lightbox: Bool = false) -> WorkspaceGeometry {
         let w = max(size.width, minimumWindowSize.width)
         let h = max(size.height, minimumWindowSize.height)
+
+        // 662 — 灯箱几何仍由这一个 resolver 给出，不另起第二套 frame 算术：画布铺满窗口，
+        // 其它面板/分隔条归零、胶片条为 nil；toolContentLeading / safeCanvas 与普通路径同源。
+        if lightbox {
+            return WorkspaceGeometry(window: CGSize(width: w, height: h),
+                                     topBar: .zero,
+                                     browser: .zero,
+                                     browserDivider: .zero,
+                                     canvas: CGRect(origin: .zero, size: CGSize(width: w, height: h)),
+                                     inspector: .zero,
+                                     inspectorDivider: .zero,
+                                     filmstrip: nil,
+                                     toolContentLeading: trafficLightsWidth + 10,
+                                     safeCanvas: minimumSafeCanvas)
+        }
 
         // Window size is clamped to the contract minimum first, so the canvas floor (560 pt) is met
         // by construction at 1200 pt: 1200 − 260 − 364 − 2 = 574. No panel shrinking needed, and none
