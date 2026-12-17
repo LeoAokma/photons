@@ -248,6 +248,10 @@ public enum MainMenu {
                                 action: #selector(EditorWindowController.showBrowserListAction(_:)),
                                 keyEquivalent: "a")
         list.keyEquivalentModifierMask = [.control, .command]
+        let lightbox = view.addItem(withTitle: Loc.t("全屏灯箱"),
+                                    action: #selector(EditorWindowController.toggleLightboxAction(_:)),
+                                    keyEquivalent: "l")
+        lightbox.keyEquivalentModifierMask = [.control, .command]
         view.addItem(.separator())
         // 倍率. The stops are the eight numeric rungs (`LoupeController.menuZoomStops`) and the item's
         // **tag is the index** into that array: `1/3` and `2/3` have no hundredths form, so a percent

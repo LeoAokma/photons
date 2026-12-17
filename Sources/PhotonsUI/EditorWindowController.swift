@@ -96,6 +96,12 @@ public final class EditorWindowController: NSWindowController, NSMenuItemValidat
         rootView.setBrowserMode(.filmstrip)
     }
 
+    public func toggleLightbox() {
+        rootView.toggleLightbox()
+    }
+
+    @objc public func toggleLightboxAction(_ sender: Any?) { toggleLightbox() }
+
     public func selectAllAssets() {
         session.setSelection(Set(session.assets.map(\.id)), anchor: session.anchorID ?? session.assets.first?.id)
     }
@@ -281,6 +287,9 @@ public final class EditorWindowController: NSWindowController, NSMenuItemValidat
             return true
         case "a":
             if rootView.browserMode != .list { showBrowserAsList() }
+            return true
+        case "l":
+            rootView.toggleLightbox()
             return true
         default:
             return false
@@ -769,6 +778,9 @@ public final class EditorWindowController: NSWindowController, NSMenuItemValidat
         case #selector(showBrowserListAction(_:)):
             item.state = rootView.browserMode == .list ? .on : .off
             return rootView.browserMode != .list
+        case #selector(toggleLightboxAction(_:)):
+            item.state = rootView.isLightboxEnabled ? .on : .off
+            return true
         case #selector(selectAllAction(_:)):
             return !session.assets.isEmpty
         case #selector(copySettingsAction(_:)), #selector(chooseCopySettingsAction(_:)):

@@ -684,9 +684,9 @@ public final class WorkspaceRootView: NSView {
     func layoutForTesting(isMergingEdit: Bool) {
         layout(isMergingEdit: isMergingEdit)
     }
-    private let browserDivider = WorkspaceDivider()
-    private let inspectorDivider = WorkspaceDivider()
-    private let inspectorBackdrop = NSVisualEffectView()
+    let browserDivider = WorkspaceDivider()
+    let inspectorDivider = WorkspaceDivider()
+    let inspectorBackdrop = NSVisualEffectView()
     /// 402 — 胶片条那一条的底板（与 `inspectorBackdrop` 同款材质）。
     ///
     /// 胶片条自己的 `view` 是一个 `drawsBackground = false` 的 `NSScrollView`，`collectionView` 的
@@ -705,6 +705,9 @@ public final class WorkspaceRootView: NSView {
     private var inspectorWidth: CGFloat
     public private(set) var browserMode: BrowserMode = .list
     public private(set) var geometry: WorkspaceGeometry
+    /// 662 — pure view state: lightbox hides all chrome without touching session/camera/loupe or
+    /// browser-mode/width preferences.
+    public private(set) var isLightboxEnabled = false
 
     /// 导入照片… — created on first use, because a session with no library has nothing to import
     /// into and the coordinator is only reachable through `beginImport()`.
@@ -1164,6 +1167,41 @@ public final class WorkspaceRootView: NSView {
         browserPane.refresh()
     }
 
+    public func setLightboxEnabled(_ enabled: Bool) {
+        guard enabled != isLightboxEnabled else { return }
+        isLightboxEnabled = enabled
+        applyLightboxVisibility()
+        needsLayout = true
+        if window != nil { layoutSubtreeIfNeeded() }
+    }
+
+    public func toggleLightbox() { setLightboxEnabled(!isLightboxEnabled) }
+
+    /// 662 — hide/show every chrome surface. On exit the existing `applyBrowserMode()` restores the
+    /// browser/filmstrip split from `browserMode`; width preferences and browser mode are untouched.
+    private func applyLightboxVisibility() {
+        if isLightboxEnabled {
+            topBar.isHidden = true
+            headerGlass.isHidden = true
+            browserPane.view.isHidden = true
+            browserDivider.isHidden = true
+            inspectorDivider.isHidden = true
+            inspectorBackdrop.isHidden = true
+            inspectorHost.isHidden = true
+            filmstripController.view.isHidden = true
+            filmstripBackdrop.isHidden = true
+        } else {
+            topBar.isHidden = false
+            headerGlass.isHidden = false
+            inspectorDivider.isHidden = false
+            inspectorBackdrop.isHidden = false
+            inspectorHost.isHidden = false
+            browserDivider.isHidden = false
+            browserPane.view.isHidden = false
+            applyBrowserMode()
+        }
+    }
+
     // MARK: layout
 
     public override func layout() {
@@ -1182,7 +1220,8 @@ public final class WorkspaceRootView: NSView {
                                         mode: browserMode,
                                         browserWidth: browserWidth,
                                         inspectorWidth: inspectorWidth,
-                                        trafficLightCentreY: centre)
+                                        trafficLightCentreY: centre,
+                                        lightbox: isLightboxEnabled)
         geometry = g
 
         topBar.frame = g.topBar
