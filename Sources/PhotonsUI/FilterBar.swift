@@ -403,6 +403,23 @@ final class FilterChecklistController: NSViewController {
     }
 }
 
+public enum SavedFilterMenuCommand: Equatable, Sendable {
+    case saveCurrent
+    case apply(String)
+    case delete(String)
+}
+
+public struct SavedFilterMenuEntry: Equatable, Sendable {
+    public let title: String
+    public let command: SavedFilterMenuCommand
+    public let enabled: Bool
+}
+
+private final class SavedFilterMenuCommandBox: NSObject {
+    let command: SavedFilterMenuCommand
+    init(_ command: SavedFilterMenuCommand) { self.command = command }
+}
+
 /// The grid's filter strip (026 v2, reshaped by 036): **one** small icon button that picks dimensions,
 /// then up to five slots.
 ///
@@ -488,6 +505,12 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
     public var facetProvider: ((FilterDimension) -> [String])?
     public var cameraLabels: [String: String] = [:]
 
+    // 660 — saved-filter right-click menu callbacks (all optional).
+    public var savedFiltersProvider: (() -> [String])?
+    public var onSaveSavedFilter: ((String) -> Void)?
+    public var onApplySavedFilter: ((String) -> Void)?
+    public var onDeleteSavedFilter: ((String) -> Void)?
+
     private let dimensionButton = NSButton(title: "", target: nil, action: nil)
     private let dimensionPopover = NSPopover()
     private let dimensionChecklist = FilterChecklistController()
@@ -507,8 +530,16 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
 
     public override var isFlipped: Bool { true }
 
-    public init() {
-        super.init(frame: .zero)
+    public convenience init() {
+        self.init(frame: .zero)
+    }
+
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        configureSubviews()
+    }
+
+    private func configureSubviews() {
         wantsLayer = true
 
         dimensionButton.bezelStyle = .rounded
@@ -1027,5 +1058,82 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
     public func facetValuesForMenu(at index: Int) -> [String] {
         guard filter.slots.indices.contains(index) else { return [] }
         return facetValues(filter.slots[index].dimension)
+    }
+
+    // MARK: saved-filter context menu seams (660)
+
+    public func savedFilterMenuEntries() -> [SavedFilterMenuEntry] {
+        var entries = [
+            SavedFilterMenuEntry(title: Loc.t("保存当前筛选…"),
+                                 command: .saveCurrent,
+                                 enabled: filter.isActive),
+        ]
+        let names = savedFiltersProvider?() ?? []
+        for name in names {
+            entries.append(SavedFilterMenuEntry(title: Loc.t("应用「{0}」", name),
+                                                command: .apply(name),
+                                                enabled: true))
+        }
+        for name in names {
+            entries.append(SavedFilterMenuEntry(title: Loc.t("删除「{0}」", name),
+                                                command: .delete(name),
+                                                enabled: true))
+        }
+        return entries
+    }
+
+    public func performSavedFilterCommand(_ command: SavedFilterMenuCommand) {
+        switch command {
+        case .saveCurrent:
+            guard filter.isActive else { return }
+            let alert = NSAlert()
+            alert.messageText = Loc.t("保存当前筛选")
+            alert.addButton(withTitle: Loc.t("好"))
+            alert.addButton(withTitle: Loc.t("取消"))
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+            field.stringValue = ""
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            performSaveCurrentFilter(named: field.stringValue)
+        case .apply(let name):
+            onApplySavedFilter?(name)
+        case .delete(let name):
+            onDeleteSavedFilter?(name)
+        }
+    }
+
+    public func performSaveCurrentFilter(named name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        onSaveSavedFilter?(trimmed)
+    }
+
+    public func saveSavedFilterForTesting(named name: String) {
+        performSaveCurrentFilter(named: name)
+    }
+
+    public func savedFilterContextMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for entry in savedFilterMenuEntries() {
+            let item = NSMenuItem(title: entry.title,
+                                  action: #selector(savedFilterMenuItemTapped(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.isEnabled = entry.enabled
+            item.representedObject = SavedFilterMenuCommandBox(entry.command)
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func savedFilterMenuItemTapped(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? SavedFilterMenuCommandBox else { return }
+        performSavedFilterCommand(box.command)
+    }
+
+    public override func menu(for event: NSEvent) -> NSMenu? {
+        savedFiltersProvider == nil ? nil : savedFilterContextMenu()
     }
 }

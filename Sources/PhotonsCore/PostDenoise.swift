@@ -79,6 +79,26 @@ import Metal
 ///   4. chroma: three full-resolution à-trous levels with the joint vector weight;
 ///   5. recombine with Rec709 (`G = y − 0.2126K − 0.0722M`), no gamut clamp (§25).
 ///
+/// 657 — **luminance-dependent noise model**. The operator used to derive one global σ per plane
+/// from the whole-frame MAD and then scale every threshold by that single number. Real sensor noise
+/// is Poisson–Gaussian (`Var = a·y + b`), so shot noise grows with brightness: in a bright region
+/// the local σ exceeds the frame-wide σ, and the same thresholds let the extra noise through in
+/// three ways: (1) the Wiener threshold `kY·σY` is too loose there, so `d/t` rises and the weight
+/// keeps grain as detail; (2) the texture-protection gate (`|∇y| > 1.2σ`) saturates because the
+/// local gradient everywhere exceeds `1.2·σ_global`, driving the protection map to 1 and disabling
+/// the shrink; (3) the structure gate (`ridge/σ`) and the edge-band gate (`p97` / `5σ`) are also
+/// measured in the global σ, so bright noise crosses them and the bilateral branch takes over.
+/// Measured on a 1024×256 four-band fixture (y = 0.03 / 0.09 / 0.27 / 0.81, noise sd = √(4e-4·y +
+/// 1e-6), first-difference std retention out/in): 0.298 / 0.504 / 0.736 / 0.326 — strongly
+/// uneven, max/min = 2.47; with uniform noise (a = 0, b = 1e-4) the same fixture reads 0.597 /
+/// 0.591 / 0.594 / 0.595, confirming the operator was calibrated for a single σ. The fix adds a
+/// per-octave brightness bin histogram (`gmw_prepare` → `gmw_noise_lut`), estimates a σ(y) per
+/// plane at each of 16 luminance nodes from the 0.25 quantile of |Δ|, interpolates in log σ over
+/// log y (flat extrapolation at the ends, global σ fallback for missing bins), and makes every
+/// gate (Wiener, texture, structure, edge-band, chroma) evaluate its threshold in the local σ(y)
+/// of the pixel's luma. On uniform-noise content the local estimate equals the global one, so the
+/// existing calibration is preserved.
+///
 /// Robustness: when no enabled axis has a σ at or above `1e-6` (an extremely dark frame, e.g.
 /// L1030479) the finish pass copies the source back verbatim — no division, no NaN, no "collapse to
 /// black". A disabled axis passes through unchanged (`amount = 0` in the mix).
@@ -99,7 +119,9 @@ enum PostDenoise {
     /// 13 — 566-A §28: the level-0 structure gate (see `gmw_luma_detail`). Every document with a
     /// non-zero luma amount moves pixels; the flat-grain calibration is unchanged because grain has
     /// no coherence.
-    static let tuningVersion = 13
+    ///
+    /// 14 — per-luminance-bin Poisson–Gaussian noise model (see `gmw_noise_lut`).
+    static let tuningVersion = 14
 
     /// ── parameters, mirrored byte for byte by the shader below ─────────────────────────────────
     private struct Params {
@@ -250,6 +272,10 @@ enum PostDenoise {
                                            options: .storageModePrivate),
               let histG = device.makeBuffer(length: histBins * MemoryLayout<UInt32>.stride,
                                             options: .storageModePrivate),
+              let histB = device.makeBuffer(length: histBins * 16 * 3 * MemoryLayout<UInt32>.stride,
+                                            options: .storageModePrivate),
+              let lut = device.makeBuffer(length: 48 * MemoryLayout<Float>.stride,
+                                          options: .storageModePrivate),
               let stats = device.makeBuffer(length: MemoryLayout<Stats>.stride,
                                             options: .storageModePrivate) else {
             throw RenderError.allocationFailed("gmw-histograms")
@@ -257,6 +283,7 @@ enum PostDenoise {
         guard let blit = cb.makeBlitCommandEncoder() else { throw RenderError.commandBufferFailed }
         blit.fill(buffer: hist, range: 0..<hist.length, value: 0)
         blit.fill(buffer: histG, range: 0..<histG.length, value: 0)
+        blit.fill(buffer: histB, range: 0..<histB.length, value: 0)
         blit.fill(buffer: stats, range: 0..<stats.length, value: 0)
         blit.endEncoding()
 
@@ -290,6 +317,7 @@ enum PostDenoise {
             e.setTexture(planes, index: 1)
             e.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
             e.setBuffer(hist, offset: 0, index: 1)
+            e.setBuffer(histB, offset: 0, index: 2)
         }, width: w, height: h)
 
         // ── 2 · σ from the MAD histograms ──────────────────────────────────────────────────────
@@ -303,6 +331,18 @@ enum PostDenoise {
                                 threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
         es.endEncoding()
 
+        // ── 2b · per-luminance-bin σ(y) LUT (3 planes × 16 octave nodes) ────────────────────
+        let noiseLut = try pipeline("gmw_noise_lut", device: device)
+        guard let en = cb.makeComputeCommandEncoder() else { throw RenderError.commandBufferFailed }
+        en.setComputePipelineState(noiseLut)
+        en.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
+        en.setBuffer(histB, offset: 0, index: 1)
+        en.setBuffer(lut, offset: 0, index: 2)
+        en.setBuffer(stats, offset: 0, index: 3)
+        en.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: 4, height: 1, depth: 1))
+        en.endEncoding()
+
         // ── 3 · the edge-band mask: |∇y| ≥ p97, dilated 6 px, softened ───────────────────────
         let grad = try scratch("gmw-grad", w, h, .r16Float)
         try run("gmw_grad_hist", { e in
@@ -310,6 +350,7 @@ enum PostDenoise {
             e.setTexture(grad, index: 1)
             e.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
             e.setBuffer(histG, offset: 0, index: 1)
+            e.setBuffer(lut, offset: 0, index: 2)
         }, width: w, height: h)
 
         let edgeReduce = try pipeline("gmw_edge_reduce", device: device)
@@ -363,6 +404,7 @@ enum PostDenoise {
             e.setTexture(texQ, index: 1)
             e.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
             e.setBuffer(stats, offset: 0, index: 1)
+            e.setBuffer(lut, offset: 0, index: 2)
         }, width: qw, height: qh)
         try run("gmw_tex_blur_h", { e in
             e.setTexture(texQ, index: 0)
@@ -439,6 +481,7 @@ enum PostDenoise {
             e.setTexture(gate, index: 1)
             e.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
             e.setBuffer(stats, offset: 0, index: 1)
+            e.setBuffer(lut, offset: 0, index: 2)
         }, width: w, height: h)
 
         for level in levels {
@@ -454,6 +497,7 @@ enum PostDenoise {
                 e.setTexture(gate, index: 5)
                 e.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
                 e.setBuffer(stats, offset: 0, index: 1)
+                e.setBuffer(lut, offset: 0, index: 2)
             }, width: w, height: h)
         }
         p.cfg.z = 0
@@ -486,6 +530,7 @@ enum PostDenoise {
                 e.setTexture(level.accOut, index: 3)
                 e.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
                 e.setBuffer(stats, offset: 0, index: 1)
+                e.setBuffer(lut, offset: 0, index: 2)
             }, width: w, height: h)
         }
         p.cfg.z = 0
@@ -575,6 +620,15 @@ enum PostDenoise {
         return v < 0.0f ? -(v * v) : v * v;
     }
 
+    // 657 — 16 octave-spaced luminance nodes, node i at log2(y) = -14 + i; clamped at both ends.
+    inline float gmw_lut(device const float *lut, int plane, float y) {
+        float u = clamp(log2(max(y, 1e-9f)) + 14.0f, 0.0f, 15.0f);
+        int i = min(int(u), 14);
+        float f = u - float(i);
+        int base = plane * 16 + i;
+        return mix(lut[base], lut[base + 1], f);
+    }
+
     // §27 — `yw` is the **working primaries'** luma (Rec.2020 here, since §26 puts the exit matrix
     // before S1.5). `y` and its inverse must use the SAME triple, or the operator is not the identity
     // at `amount = 0` and a saturated colour changes brightness for free.
@@ -597,6 +651,7 @@ enum PostDenoise {
                             texture2d<float, access::write> planes [[texture(1)]],
                             device atomic_uint *hist [[buffer(1)]],
                             constant GMWParams &p [[buffer(0)]],
+                            device atomic_uint *histB [[buffer(2)]],
                             uint2 gid [[thread_position_in_grid]]) {
         int w = p.size.x, h = p.size.y;
         int stride = max(1, min(8, min(w, h) / 256));
@@ -628,6 +683,22 @@ enum PostDenoise {
         // luma keeps its sign through the transform instead of being flattened to 0.
         atomic_fetch_add_explicit(&hist[3 * GMW_BINS + gmw_bin(gmw_f(a.x) - gmw_f(b.x))], 1u,
                                   memory_order_relaxed);
+        // 657 — per-luminance-bin histograms: all three planes share the luma's brightness bin.
+        // The Δ pair is the next neighbour pair `b − c`, not `a − b`: conditioning `a` on its own
+        // brightness bin truncates its noise variance and biases the bin's σ estimate (and sparse
+        // tail bins pick up huge false σ from the bin's mean shift). `b − c` is independent of the
+        // bin key `a.x` while sampling the same neighbourhood, so a uniform field reads one σ at
+        // every brightness and a bright field reads its own larger σ without bias.
+        if (a.x > 0.0f) {
+            int bi = clamp(int(log2(a.x) + 14.0f + 0.5f), 0, 15);
+            float3 cc = gmw_planes(src.read(uint2(min(x + 2, w - 1), y)).rgb, p.yw.xyz);
+            atomic_fetch_add_explicit(&histB[0 * 16 * GMW_BINS + bi * GMW_BINS
+                                             + gmw_bin(b.x - cc.x)], 1u, memory_order_relaxed);
+            atomic_fetch_add_explicit(&histB[1 * 16 * GMW_BINS + bi * GMW_BINS
+                                             + gmw_bin(b.y - cc.y)], 1u, memory_order_relaxed);
+            atomic_fetch_add_explicit(&histB[2 * 16 * GMW_BINS + bi * GMW_BINS
+                                             + gmw_bin(b.z - cc.z)], 1u, memory_order_relaxed);
+        }
     }
 
     // ── 2 · one global sigma per plane ────────────────────────────────────────────────────────
@@ -656,11 +727,70 @@ enum PostDenoise {
         st->g = float4(st->g.x, sz, negFrac, 0.0f);
     }
 
+    // ── 2b · per-luminance-bin σ(y): 3 planes × 16 octave nodes ──────────────────────────────
+    kernel void gmw_noise_lut(device atomic_uint *histB [[buffer(1)]],
+                              device float *lut [[buffer(2)]],
+                              device const GMWStats *st [[buffer(3)]],
+                              constant GMWParams &p [[buffer(0)]],
+                              uint tid [[thread_position_in_grid]]) {
+        if (tid >= 3u) return;
+        int plane = int(tid);
+        float sig[16];
+        bool ok[16];
+        for (int i = 0; i < 16; ++i) {
+            device atomic_uint *h = histB + plane * 16 * GMW_BINS + i * GMW_BINS;
+            uint total = 0u;
+            for (int b = 0; b < GMW_BINS; ++b) {
+                total += atomic_load_explicit(&h[b], memory_order_relaxed);
+            }
+            if (total >= 64u) {
+                float q = gmw_quantile(h, total, 0.25f);
+                // For Gaussian noise the pixel difference Δ ~ N(0, 2σ²) has σ_Δ = √2·σ, and the
+                // 0.25 quantile of |N(0, σ_Δ²)| is 0.318639·σ_Δ = 0.318639·√2·σ, so
+                // σ = q / (0.318639·√2) = q · 2.2191.
+                sig[i] = q * 2.2191f;
+                ok[i] = true;
+            } else {
+                sig[i] = 0.0f;
+                ok[i] = false;
+            }
+        }
+        int first = -1, last = -1;
+        for (int i = 0; i < 16; ++i) {
+            if (ok[i]) {
+                if (first < 0) first = i;
+                last = i;
+            }
+        }
+        if (first < 0) {
+            float g = plane == 0 ? st->s.x : (plane == 1 ? st->s.y : st->s.z);
+            g = max(g, 1e-6f);
+            for (int i = 0; i < 16; ++i) lut[plane * 16 + i] = g;
+            return;
+        }
+        for (int i = 0; i < first; ++i) sig[i] = sig[first];
+        for (int i = last + 1; i < 16; ++i) sig[i] = sig[last];
+        int prev = first;
+        for (int i = first + 1; i <= last; ++i) {
+            if (!ok[i]) continue;
+            for (int j = prev + 1; j < i; ++j) {
+                float f = float(j - prev) / float(i - prev);
+                sig[j] = exp(mix(log(max(sig[prev], 1e-30f)),
+                                  log(max(sig[i], 1e-30f)), f));
+            }
+            prev = i;
+        }
+        for (int i = 0; i < 16; ++i) {
+            lut[plane * 16 + i] = max(sig[i], 1e-6f);
+        }
+    }
+
     // ── 3 · the strong-edge histogram and the 6-px band mask ────────────────────────────────
     kernel void gmw_grad_hist(texture2d<float, access::read> planes [[texture(0)]],
                               texture2d<float, access::write> grad [[texture(1)]],
                               device atomic_uint *histG [[buffer(1)]],
                               constant GMWParams &p [[buffer(0)]],
+                              device const float *lut [[buffer(2)]],
                               uint2 gid [[thread_position_in_grid]]) {
         int w = p.size.x, h = p.size.y;
         int x = int(gid.x), y = int(gid.y);
@@ -671,8 +801,12 @@ enum PostDenoise {
         float d = planes.read(uint2(x, min(y + 1, h - 1))).x;
         float dx = 0.5f * (r - l), dy = 0.5f * (d - u);
         float g = sqrt(dx * dx + dy * dy);
-        grad.write(g, gid);
-        atomic_fetch_add_explicit(&histG[gmw_bin(g)], 1u, memory_order_relaxed);
+        // 657 — store the gradient in units of the local σ(y), so every downstream gate (edge
+        // percentile, step mask, texture map) reads a noise-normalised value.
+        float center = planes.read(gid).x;
+        float gn = g / max(gmw_lut(lut, 0, center), 1e-6f);
+        grad.write(gn, gid);
+        atomic_fetch_add_explicit(&histG[gmw_bin(gn)], 1u, memory_order_relaxed);
     }
 
     kernel void gmw_edge_reduce(device atomic_uint *histG [[buffer(1)]],
@@ -684,8 +818,9 @@ enum PostDenoise {
         // The 97th percentile of a **raw** gradient on a smooth noisy frame is still noise, and a
         // 6-px dilation of 3 % of the pixels then covers the whole frame. On real frames the p97 is
         // far above 5σ, so the clamp only removes those false edges (§20). A 4-px checker's own step
-        // is ~1.4σ, so it no longer seeds a band either.
-        float t = max(gmw_quantile(histG, total, 0.97f), p.xtra.y * st->s.x);
+        // is ~1.4σ, so it no longer seeds a band either. (657: the histogram is already normalised
+        // by local σ(y), so `p.xtra.y` is the 5.0 σ multiple directly.)
+        float t = max(gmw_quantile(histG, total, 0.97f), p.xtra.y);
         st->g = float4(t, st->g.y, st->g.z, 0.0f);
     }
 
@@ -768,6 +903,7 @@ enum PostDenoise {
                                     texture2d<float, access::write> out [[texture(1)]],
                                     constant GMWParams &p [[buffer(0)]],
                                     device const GMWStats *st [[buffer(1)]],
+                                    device const float *lut [[buffer(2)]],
                                     uint2 gid [[thread_position_in_grid]]) {
         int qw = p.size.z, qh = p.size.w, w = p.size.x, h = p.size.y;
         int qx = int(gid.x), qy = int(gid.y);
@@ -777,7 +913,8 @@ enum PostDenoise {
         // no negative luma (965, the synthetic fixtures) keeps the original 1.2. `st->g.z` is the
         // measured negative-luma fraction, so the rescale is smooth and content-driven, not a knob.
         float mult = 1.2f - 0.2f * smoothstep(0.0f, 0.01f, st->g.z);
-        float t = mult * max(st->s.x, 1e-6f);
+        // 657 — `grad` is already normalised by local σ(y), so the threshold is `mult` itself.
+        float t = mult;
         int n = 0;
         for (int dy = 0; dy < 4; ++dy) {
             for (int dx = 0; dx < 4; ++dx) {
@@ -861,6 +998,7 @@ enum PostDenoise {
                                 texture2d<float, access::read> gateTex [[texture(5)]],
                                 constant GMWParams &p [[buffer(0)]],
                                 device const GMWStats *st [[buffer(1)]],
+                                device const float *lut [[buffer(2)]],
                                 uint2 gid [[thread_position_in_grid]]) {
         int w = p.size.x, h = p.size.y;
         if (int(gid.x) >= w || int(gid.y) >= h) return;
@@ -868,9 +1006,10 @@ enum PostDenoise {
         float freshness = clamp(tex.sample(lin, float2((float(gid.x) + 0.5f) / float(w),
                                                       (float(gid.y) + 0.5f) / float(h))).x,
                                 0.0f, 1.0f);
-        float d = cur.read(gid).x - smooth.read(gid).x;
+        float cy = cur.read(gid).x;
+        float d = cy - smooth.read(gid).x;
         float scale = exp2(float(p.cfg.w) * 0.5f);
-        float t = p.cfg.x * st->s.x * scale;
+        float t = p.cfg.x * max(gmw_lut(lut, 0, cy), 1e-6f) * scale;
         float wt = d * d / (d * d + t * t + 1e-20f);
         // Busy texture keeps its detail: where the quarter-resolution fraction says "this is not
         // grain", blend the shrinking weight back to 1.
@@ -898,6 +1037,7 @@ enum PostDenoise {
                          texture2d<float, access::write> out [[texture(1)]],
                          constant GMWParams &p [[buffer(0)]],
                          device const GMWStats *st [[buffer(1)]],
+                         device const float *lut [[buffer(2)]],
                          uint2 gid [[thread_position_in_grid]]) {
         int w = p.size.x, h = p.size.y;
         int x = int(gid.x), y = int(gid.y);
@@ -914,7 +1054,7 @@ enum PostDenoise {
             float d = bil.read(uint2(x, min(y + k, h - 1))).x;
             ridge = max(ridge, max(min(l, r) - v, min(u, d) - v));
         }
-        out.write(ridge / max(st->s.x, 1e-6f), gid);
+        out.write(ridge / max(gmw_lut(lut, 0, v), 1e-6f), gid);
     }
 
     // ── 6 · edge-band bilateral on the **raw** luma: same-side averaging, blended by the soft
@@ -987,6 +1127,7 @@ enum PostDenoise {
                                  texture2d<float, access::write> accOut [[texture(3)]],
                                  constant GMWParams &p [[buffer(0)]],
                                  device const GMWStats *st [[buffer(1)]],
+                                 device const float *lut [[buffer(2)]],
                                  uint2 tid [[thread_position_in_threadgroup]],
                                  uint2 grp [[threadgroup_position_in_grid]]) {
         threadgroup float smem[32 * 32 * 4];
@@ -1034,6 +1175,11 @@ enum PostDenoise {
         smoothOut.write(smooth, uint2(gx, gy));
 
         float4 d = cur.read(uint2(gx, gy)) - smooth;
+        // 657 — local σ(y) at this pixel's luma for all three planes.
+        float ly = cur.read(uint2(gx, gy)).x;
+        float syLut = max(gmw_lut(lut, 0, ly), 1e-6f);
+        float skl = max(gmw_lut(lut, 1, ly), 1e-6f);
+        float sml = max(gmw_lut(lut, 2, ly), 1e-6f);
         // A weak luma edge may protect chroma a little, never more than a quarter (§8.1).
         int ci = int(tid.y) + 2 * s, cj = int(tid.x) + 2 * s;
         int il = (ci * rw + (cj - 1)) * 4;
@@ -1042,13 +1188,13 @@ enum PostDenoise {
         int id = ((ci + 1) * rw + cj) * 4;
         float dx = 0.5f * (smem[ir] - smem[il]);
         float dy = 0.5f * (smem[id] - smem[iu]);
-        float structure = clamp(sqrt(dx * dx + dy * dy) / max(6.0f * st->s.x, 1e-6f),
+        float structure = clamp(sqrt(dx * dx + dy * dy) / max(6.0f * syLut, 1e-6f),
                                 0.0f, 1.0f);
         float dkx = 0.5f * (smem[ir + 1] - smem[il + 1]);
         float dky = 0.5f * (smem[id + 1] - smem[iu + 1]);
         float dmx = 0.5f * (smem[ir + 2] - smem[il + 2]);
         float dmy = 0.5f * (smem[id + 2] - smem[iu + 2]);
-        float sigmaC = sqrt(st->s.y * st->s.y + st->s.z * st->s.z);
+        float sigmaC = sqrt(skl * skl + sml * sml);
         float structureC = clamp(sqrt(dkx * dkx + dky * dky + dmx * dmx + dmy * dmy)
                                  / max(6.0f * sigmaC, 1e-6f), 0.0f, 1.0f);
         float soft = min(1.0f, structureC + 0.25f * structure);
