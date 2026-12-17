@@ -778,6 +778,17 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         filterBar.facetProvider = { [weak self] dimension in
             self?.session?.facetValues(dimension) ?? []
         }
+        filterBar.savedFiltersProvider = { [weak self] in self?.session?.savedFilterNames() ?? [] }
+        filterBar.onSaveSavedFilter = { [weak self] name in
+            do { try self?.session?.saveCurrentFilter(named: name) }
+            catch { PhotonsLog.ui.error("save saved filter failed: \(String(describing: error), privacy: .public)") }
+        }
+        filterBar.onApplySavedFilter = { [weak self] name in
+            _ = try? self?.session?.applySavedFilter(named: name)
+        }
+        filterBar.onDeleteSavedFilter = { [weak self] name in
+            _ = try? self?.session?.deleteSavedFilter(named: name)
+        }
         container.addSubview(filterBar)
         container.addSubview(scroll)
         view = container
