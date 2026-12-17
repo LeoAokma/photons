@@ -6,7 +6,7 @@ import PhotonsCatalog
 
 /// 026 v2 — the grid's filter strip as the owner described it (036 reshaped the picker):
 ///
-/// * **one** small icon button (24 × 24 SF Symbol) opens a transient-popover checklist of 15
+/// * **one** small icon button (24 × 24 SF Symbol) opens a transient-popover checklist of 16
 ///   dimensions; ticking one appends a slot in click order, at most five, and **the popover stays
 ///   open** for the next tick (036: an `NSMenu` closed on every selection). Unticking removes a slot
 ///   and the rest close the gap; 「恢复默认」 restores the factory five without closing; a 6th
@@ -66,6 +66,7 @@ final class GridFilterSlotsTests: XCTestCase {
             Row(name: "d.dng", key: "canon|eos r5", rating: 1, lens: "50mm", iso: 160, focal: 24, aperture: 5.6),
             Row(name: "e.dng", key: "panasonic|dc-s5", rating: 2, lens: "24-70mm", iso: 125, focal: 60, aperture: 4.0),
         ]
+        var assetIDs: [String] = []
         for (index, row) in rows.enumerated() {
             let model = row.key.split(separator: "|").last.map(String.init) ?? row.key
             var asset = Asset(sourceRootId: root.id, relPath: row.name, filename: row.name,
@@ -83,7 +84,11 @@ final class GridFilterSlotsTests: XCTestCase {
                                   iso: row.iso, focalLength: row.focal, aperture: row.aperture,
                                   shutter: "1/250").insert(db)
             }
+            assetIDs.append(asset.id)
         }
+        // 646：与 638 测试同款的词，供关键词维度值清单使用。
+        try catalog.addKeywords(["旅行", "夜景"], toAssets: [assetIDs[0]])
+        try catalog.addKeywords(["美食"], toAssets: [assetIDs[1]])
     }
 
     private static func exif(serial: String) -> String {
@@ -139,7 +144,7 @@ final class GridFilterSlotsTests: XCTestCase {
 
     func testMenuListsFifteenDimensionsNumberedAndGreysTheSixth() {
         let rows = bar.dimensionMenuRows
-        XCTAssertEqual(rows.count, 16, "15 dimensions + 恢复默认")
+        XCTAssertEqual(rows.count, 17, "16 dimensions + 恢复默认")
         // 星级 is the first *active* slot, so it carries slot number 1 — the list itself starts at 月.
         let rating = try! XCTUnwrap(rows.first { $0.title.contains("星级") })
         XCTAssertEqual(rating.title.hasPrefix("1  "), true, "活跃槽带序号：\(rating.title)")
@@ -148,7 +153,7 @@ final class GridFilterSlotsTests: XCTestCase {
         XCTAssertEqual(rows.last?.title, "恢复默认")
         // Five are ticked → a sixth dimension is offered but disabled (the chosen contract).
         let disabled = rows.filter { !$0.checked && !$0.enabled }
-        XCTAssertEqual(disabled.count, 10, "the ten dimensions that cannot join a full bar are greyed")
+        XCTAssertEqual(disabled.count, 11, "the eleven dimensions that cannot join a full bar are greyed")
         XCTAssertTrue(disabled.allSatisfy { !$0.title.hasPrefix("1  ") })
     }
 
@@ -184,7 +189,35 @@ final class GridFilterSlotsTests: XCTestCase {
         XCTAssertTrue(bar.isDimensionPopoverOpen, "「恢复默认」后 popover 仍开")
         XCTAssertTrue(try XCTUnwrap(bar.dimensionMenuRows.last).enabled, "默认条仍可再复位")
         XCTAssertEqual(bar.dimensionMenuRows.dropLast().filter { !$0.checked && $0.enabled }.count, 0,
-                       "恢复默认后仍是满的，10 个维度置灰")
+                       "恢复默认后仍是满的，11 个维度置灰")
+    }
+
+    func testKeywordDimensionRowIsPresentAndOrderMatchesAllCases() throws {
+        let rows = bar.dimensionMenuRows
+        XCTAssertEqual(rows.count, 17, "16 dimensions + 恢复默认")
+        let expected = FilterDimension.allCases.map { dimension -> String in
+            let slotIndex = bar.slotDimensions.firstIndex(of: dimension)
+            let prefix = slotIndex.map { "\($0 + 1)  " } ?? "    "
+            return prefix + FilterDisplay.longTitle(dimension)
+        }
+        XCTAssertEqual(rows.dropLast().map(\.title), expected,
+                       "菜单顺序必须与 FilterDimension.allCases 一一对应")
+        XCTAssertEqual(rows.last?.title, "恢复默认")
+        let keywordTitle = FilterDisplay.longTitle(.keyword)
+        XCTAssertTrue(rows.contains { $0.title == keywordTitle || $0.title.hasSuffix(keywordTitle) },
+                      "关键词维度必须出现在菜单中：\(keywordTitle)")
+        XCTAssertEqual(keywordTitle, FilterDisplay.title(.keyword))
+
+        // 点关键词行 → 进入与其它维度相同的 slot / 值清单路径。
+        emptyBarForSetup()
+        choose(.keyword)
+        let slot = try XCTUnwrap(bar.slotDimensions.firstIndex(of: .keyword))
+        XCTAssertEqual(bar.slotTitle(at: slot), "全部\(FilterDisplay.title(.keyword))")
+        XCTAssertEqual(Set(bar.facetValuesForMenu(at: slot)), Set(["旅行", "美食", "夜景"]))
+        let menu = bar.slotMenuTitles(at: slot)
+        XCTAssertEqual(menu.first, "全部\(FilterDisplay.title(.keyword))")
+        XCTAssertTrue(menu.contains("旅行") && menu.contains("美食") && menu.contains("夜景"),
+                      "关键词值清单：\(menu)")
     }
 
     // MARK: multi-select values, OR inside a slot
@@ -541,7 +574,7 @@ final class GridFilterSlotsTests: XCTestCase {
         XCTAssertTrue(bar.isDimensionPopoverOpen, "「恢复默认」后 popover 仍开")
         XCTAssertTrue(try XCTUnwrap(bar.dimensionMenuRows.last).enabled, "默认条仍可再复位")
         XCTAssertEqual(bar.dimensionMenuRows.dropLast().filter { !$0.checked && $0.enabled }.count, 0,
-                       "恢复默认后仍是满的，10 个维度置灰")
+                       "恢复默认后仍是满的，11 个维度置灰")
     }
 
     /// C: the per-slot value list is the same checklist — multi-select, and it stays open too.
