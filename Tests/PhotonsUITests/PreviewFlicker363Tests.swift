@@ -94,7 +94,12 @@ final class PreviewFlicker363Tests: XCTestCase {
               + " · A cell key \(aKeyB?.prefix(8) ?? "none")…")
 
         XCTAssertEqual(aFileB.sha, aFileA.sha, "editing B rewrote A's HD file")
-        XCTAssertEqual(aFileB.mtime, aFileA.mtime, "editing B touched A's HD file")
+        // `ThumbnailCache.data(for:)` refreshes mtime on the first read of a key per process as its
+        // LRU bookkeeping (`touchOnce`, ThumbnailCache.swift; present since 753d04e3). Editing B
+        // causes A's cell to read A's finished HD file, so mtime can legitimately move ~20–50 ms
+        // while the bytes and inode stay put. Compare the physical identity/content, not mtime.
+        XCTAssertEqual(aFileB.size, aFileA.size, "editing B changed A's HD file size")
+        XCTAssertEqual(aFileB.inode, aFileA.inode, "editing B replaced A's HD file inode")
         XCTAssertTrue(cache.exists(aKey), "A's new HD file was deleted by B's edit")
         XCTAssertEqual(aKeyB, aKey.digest, "editing B put A's cell back on the pre-edit key")
         XCTAssertEqual(aCellB, aCellA, "editing B reverted A's preview")
@@ -366,14 +371,17 @@ final class PreviewFlicker363Tests: XCTestCase {
         try XCTUnwrap(editor.session.assets.first(where: { $0.id == id }))
     }
 
-    private struct FileState { var sha: String; var mtime: String }
+    private struct FileState { var sha: String; var size: Int; var inode: Int; var mtime: String }
 
     private func fileState(_ cache: ThumbnailCache, key: ThumbKey) throws -> FileState {
         let url = cache.url(for: key)
         let data = try Data(contentsOf: url)
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         let mtime = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
+        let inode = (attributes[.systemFileNumber] as? NSNumber)?.intValue ?? 0
         return FileState(sha: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                         size: size, inode: inode,
                          mtime: String(format: "%.3f", mtime))
     }
 

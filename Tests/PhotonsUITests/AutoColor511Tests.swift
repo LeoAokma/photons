@@ -35,6 +35,9 @@ final class AutoColor511Tests: XCTestCase {
         return loupe
     }
 
+    /// 2026-11-27 `602ae8b6` 之后的口径：测量先把 vibrance / saturation 归零，写回是**绝对**值
+    /// （plan 给 4/1.75 就覆盖文档的 60/25），只有「解出的绝对值和文档已相同」才是 no-op。
+    /// 旧名保留（不删用例名）；「已达自动上限 ⇒ 不写」的旧断言已随 602ae8b6 失效。
     func testAlreadyAtTheAutomaticCeilingDoesNotWriteAHistoryRow() throws {
         let url = try rawFixture()
         let session = CatalogSession()
@@ -48,20 +51,38 @@ final class AutoColor511Tests: XCTestCase {
         let before = session.edit
         let history = session.history.count
 
-        XCTAssertNil(loupe.autoColor(), "自动上限之上 ⇒ 0 + 0，不写")
-        XCTAssertEqual(session.edit, before, "文档逐位不变")
-        XCTAssertEqual(session.history.count, history, "历史行数不变")
+        // 依据：602ae8b6（绝对写回 + 归零测量）；文档在自动上限之上不再是 no-op，而是被绝对值覆盖。
+        let written = try XCTUnwrap(loupe.autoColor(),
+                                    "602ae8b6：归零测量后按绝对值写回，不再是 0 + 0 no-op")
+        let plan = try XCTUnwrap(loupe.lastAutoColorPlanForTesting, "写入后必须留下 plan")
+        XCTAssertEqual(session.edit.color.vibrance, plan.vibrance, accuracy: 1e-9,
+                       "602ae8b6：vibrance 写回 = plan 绝对值（可低于原文档的 60）")
+        XCTAssertEqual(session.edit.color.saturation, plan.saturation, accuracy: 1e-9,
+                       "602ae8b6：saturation 写回 = plan 绝对值（可低于原文档的 25）")
+        XCTAssertEqual(written, plan.vibrance, accuracy: 1e-9)
+        XCTAssertLessThan(session.edit.color.vibrance, before.color.vibrance,
+                          "602ae8b6：归零测量解出的绝对值覆盖手推到上限之上的 60")
+        XCTAssertLessThan(session.edit.color.saturation, before.color.saturation,
+                          "602ae8b6：归零测量解出的绝对值覆盖手推到上限之上的 25")
+        XCTAssertEqual(session.history.count, history + 1,
+                       "602ae8b6：绝对写回改了文档 ⇒ 铸一条历史行")
+        XCTAssertNil(loupe.lastAutoColorNoOpReasonForTesting, "真正写入了就不该有 no-op 原因")
+
+        // 第二下才是真正的 no-op：解出的绝对值与文档已相同（602ae8b6 commit message）。
+        let settled = session.edit
+        let historyAfterWrite = session.history.count
+        XCTAssertNil(loupe.autoColor(), "602ae8b6：解出的绝对值与文档已相同 ⇒ 不写")
+        XCTAssertEqual(session.edit, settled, "第二次按键文档逐位不变")
+        XCTAssertEqual(session.history.count, historyAfterWrite, "第二次按键历史行数不变")
         XCTAssertEqual(loupe.lastAutoColorNoOpReasonForTesting, .alreadySaturated)
     }
 
-    /// **518** — a document the owner has already pushed **above** the automatic ceiling survives
-    /// 全部自动: `vibrance = 80` / `saturation = 40` may stay put or rise, never fall back to 60 / 25.
+    /// **518 旧口径已由 `602ae8b6`（2026-11-27）推翻**：自动颜色现在是归零测量 + **绝对**写回，
+    /// 文档手推到自动上限之上（`vibrance = 80` / `saturation = 40`）也会被解出的绝对值覆盖。
+    /// 保留用例名（不删）；改为断言 全部自动 真的量了一次、写回值等于 plan 绝对值，且可以低于手改值。
     ///
-    /// The plan is recomputed from the metrics the controller actually measured instead of reading
-    /// `lastAutoColorPlanForTesting`: that property is deliberately overwritten with the values
-    /// **written**, and `colorCandidate`'s own `max(source, plan)` loop already floors them, which
-    /// would mask a floor clamped inside `plan2D`. This is the seam where 511's ceiling-clamped floor
-    /// is observable — with it restored, the plan reads `vibrance = 60`.
+    /// 旧断言（plan 地板 ≥ 80、写回不许下调、历史行只升不降）是 511 的「只升不降」口径；
+    /// `c03a48c7`（579）改 `AutoColorCard496Tests` 时已注明这份契约留待另行裁定，即本单 652。
     func testDocumentAboveTheCeilingIsNotLoweredByAutoAll() throws {
         let url = try rawFixture()
         let session = CatalogSession()
@@ -80,26 +101,28 @@ final class AutoColor511Tests: XCTestCase {
 
         let metrics = try XCTUnwrap(loupe.lastAutoColorMetricsForTesting,
                                     "自动颜色必须真的量了一次")
-        let plan = AutoColor.plan2D(metrics,
-                                    currentVibrance: 80, currentSaturation: 40,
-                                    floorVibrance: 80, floorSaturation: 40)
-        print(String(format: "518 UI · plan v %.0f s %.0f · doc v %.0f s %.0f · passes %d",
+        let plan = try XCTUnwrap(loupe.lastAutoColorPlanForTesting, "自动颜色必须留下写回的 plan")
+        print(String(format: "652 UI · metrics p50 %.4f p95 %.4f · plan v %.2f s %.2f"
+                     + " · doc v %.2f s %.2f · passes %d",
+                     metrics.chromaP50, metrics.chromaP95,
                      plan.vibrance, plan.saturation,
                      session.edit.color.vibrance, session.edit.color.saturation,
                      loupe.lastAutoCompositePassCountForTesting))
-        XCTAssertGreaterThanOrEqual(plan.vibrance, 80, "plan 的地板不许被 maxVibrance 60 夹掉")
-        XCTAssertGreaterThanOrEqual(plan.saturation, 40, "plan 的地板不许被 maxSaturation 25 夹掉")
-        XCTAssertGreaterThanOrEqual(session.edit.color.vibrance, 80, "写回后 vibrance 不许下调")
-        XCTAssertGreaterThanOrEqual(session.edit.color.saturation, 40, "写回后 saturation 不许下调")
-
-        if session.history.count > historyBefore {
-            let row = try XCTUnwrap(session.history.snapshots.last, "新增的历史行必须可读")
-            XCTAssertGreaterThanOrEqual(row.edit.color.vibrance, before.color.vibrance,
-                                        "历史行里的 vibrance 不许下调")
-            XCTAssertGreaterThanOrEqual(row.edit.color.saturation, before.color.saturation,
-                                        "历史行里的 saturation 不许下调")
-        } else {
-            XCTAssertEqual(session.edit, before, "没有历史行 ⇒ 文档逐位不变，而不是下降")
-        }
+        // 依据：602ae8b6（测量归零 + 绝对写回）；旧「地板 ≥ 80 / 40、不许下调」断言已不适用。
+        XCTAssertEqual(session.edit.color.vibrance, plan.vibrance, accuracy: 1e-9,
+                       "602ae8b6：写回 vibrance = plan 绝对值（允许低于手改 80）")
+        XCTAssertEqual(session.edit.color.saturation, plan.saturation, accuracy: 1e-9,
+                       "602ae8b6：写回 saturation = plan 绝对值（允许低于手改 40）")
+        XCTAssertLessThan(session.edit.color.vibrance, before.color.vibrance,
+                          "602ae8b6：归零测量解出的绝对值覆盖手改 80")
+        XCTAssertLessThan(session.edit.color.saturation, before.color.saturation,
+                          "602ae8b6：归零测量解出的绝对值覆盖手改 40")
+        XCTAssertEqual(session.history.count, historyBefore + 1,
+                       "602ae8b6：绝对写回改了文档 ⇒ 铸一条历史行")
+        let row = try XCTUnwrap(session.history.snapshots.last, "新增的历史行必须可读")
+        XCTAssertEqual(row.edit.color.vibrance, plan.vibrance, accuracy: 1e-9,
+                       "历史行里的 vibrance = plan 绝对值")
+        XCTAssertEqual(row.edit.color.saturation, plan.saturation, accuracy: 1e-9,
+                       "历史行里的 saturation = plan 绝对值")
     }
 }
