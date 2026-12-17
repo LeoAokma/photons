@@ -587,25 +587,31 @@ public enum DisplayResample {
         let w = image.width, h = image.height
         let src = image.rgba
         var out = [Float16](repeating: 0, count: tw * th * 4)
-        for y in 0..<th {
-            let y0 = Int(Double(y) * Double(h) / Double(th))
-            let y1 = min(h, max(y0 + 1, Int((Double(y + 1) * Double(h) / Double(th)).rounded(.up))))
-            for x in 0..<tw {
-                let x0 = Int(Double(x) * Double(w) / Double(tw))
-                let x1 = min(w, max(x0 + 1, Int((Double(x + 1) * Double(w) / Double(tw)).rounded(.up))))
-                var r = 0.0, g = 0.0, b = 0.0, a = 0.0
-                for sy in y0..<y1 {
-                    var i = (sy * w + x0) * 4
-                    for _ in x0..<x1 {
-                        r += Double(src[i]); g += Double(src[i + 1])
-                        b += Double(src[i + 2]); a += Double(src[i + 3])
-                        i += 4
+        // 670 — rows run in parallel via `concurrentPerform`; per-pixel arithmetic and Double
+        // accumulation order are unchanged, so the output is bit-identical to the serial loop.
+        src.withUnsafeBufferPointer { srcBuf in
+            out.withUnsafeMutableBufferPointer { outBuf in
+                DispatchQueue.concurrentPerform(iterations: th) { y in
+                    let y0 = Int(Double(y) * Double(h) / Double(th))
+                    let y1 = min(h, max(y0 + 1, Int((Double(y + 1) * Double(h) / Double(th)).rounded(.up))))
+                    for x in 0..<tw {
+                        let x0 = Int(Double(x) * Double(w) / Double(tw))
+                        let x1 = min(w, max(x0 + 1, Int((Double(x + 1) * Double(w) / Double(tw)).rounded(.up))))
+                        var r = 0.0, g = 0.0, b = 0.0, a = 0.0
+                        for sy in y0..<y1 {
+                            var i = (sy * w + x0) * 4
+                            for _ in x0..<x1 {
+                                r += Double(srcBuf[i]); g += Double(srcBuf[i + 1])
+                                b += Double(srcBuf[i + 2]); a += Double(srcBuf[i + 3])
+                                i += 4
+                            }
+                        }
+                        let n = Double((y1 - y0) * (x1 - x0))
+                        let o = (y * tw + x) * 4
+                        outBuf[o] = clip(r / n); outBuf[o + 1] = clip(g / n)
+                        outBuf[o + 2] = clip(b / n); outBuf[o + 3] = clip(a / n)
                     }
                 }
-                let n = Double((y1 - y0) * (x1 - x0))
-                let o = (y * tw + x) * 4
-                out[o] = clip(r / n); out[o + 1] = clip(g / n)
-                out[o + 2] = clip(b / n); out[o + 3] = clip(a / n)
             }
         }
         return DisplayImage(width: tw, height: th, rgba: out,
