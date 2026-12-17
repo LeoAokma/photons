@@ -148,12 +148,44 @@ public final class Catalog {
             // ART's lesson: a newer file opened by an older build silently drops fields. Refuse.
             throw CatalogError.libraryFromNewerVersion(found: applied, supported: Schema.version)
         }
+        var backup: URL?
         if applied < Schema.version {
-            try snapshot(layout: layout, queue: queue, fromVersion: applied)
+            backup = try snapshot(layout: layout, queue: queue, fromVersion: applied)
         }
-        try Schema.migrate(queue)
-        try stampSchemaVersion(queue)
+        do {
+            try Schema.migrate(queue)
+            try stampSchemaVersion(queue)
+        } catch {
+            if let backup {
+                try? restore(layout: layout, queue: queue, from: backup)
+            }
+            throw error
+        }
         return Catalog(layout: layout, dbQueue: queue)
+    }
+
+    /// 663 — put the pre-migration snapshot back after a failed migration.
+    ///
+    /// GRDB runs each migration step in its own transaction, so a failure at v12 leaves v11 committed
+    /// on disk while `user_version` still says v10. Close the pool first (an open connection or its
+    /// `-wal` would write over the restored file), drop any sidecar WAL/SHM, then copy the snapshot
+    /// back. The snapshot itself is kept; errors here must not mask the migration error (caller uses
+    /// `try?`).
+    private static func restore(layout: LibraryLayout, queue: DatabasePool, from backup: URL) throws {
+        queue.releaseMemory()
+        try queue.close()
+        let fm = FileManager.default
+        let dbURL = layout.databaseURL
+        if fm.fileExists(atPath: dbURL.path) {
+            try fm.removeItem(at: dbURL)
+        }
+        for suffix in ["-wal", "-shm"] {
+            let sidecar = URL(fileURLWithPath: dbURL.path + suffix)
+            if fm.fileExists(atPath: sidecar.path) {
+                try fm.removeItem(at: sidecar)
+            }
+        }
+        try fm.copyItem(at: backup, to: dbURL)
     }
 
     /// GRDB tracks applied migrations in its own table; we also keep `PRAGMA user_version` honest so
