@@ -5989,3 +5989,44 @@ public final class CatalogSession {
         return fileURL(for: a)
     }
 }
+
+// MARK: - 648 saved filters (session entry points)
+
+extension CatalogSession {
+
+    /// Names (NOCASE-sorted, from Catalog) of the library's saved filters; [] when no library is open.
+    public func savedFilterNames() -> [String] {
+        guard let catalog else { return [] }
+        return ((try? catalog.savedFilters()) ?? []).map(\.name)
+    }
+
+    /// Save the current `filter` (the UI's `CatalogFilter`) into the catalog through
+    /// `FilterPersistence.storedJSON`. Name trim/upsert rules belong to the catalog (empty name throws
+    /// there).
+    @discardableResult
+    public func saveCurrentFilter(named name: String) throws -> SavedFilter {
+        guard let catalog else { throw SavedFilterSessionError.noLibrary }
+        let json = FilterPersistence.storedJSON(from: filter) ?? ""
+        return try catalog.saveNamedFilter(name: name, filterJSON: json)
+    }
+
+    /// Delete a saved filter by name (NOCASE); no library → throw `.noLibrary`.
+    @discardableResult
+    public func deleteSavedFilter(named name: String) throws -> Bool {
+        guard let catalog else { throw SavedFilterSessionError.noLibrary }
+        return try catalog.deleteNamedFilter(name: name)
+    }
+
+    /// Find by name (NOCASE) → `FilterPersistence.filter(fromStoredJSON:)` → **the same door** as
+    /// restoring/clicking (`applyFilter(_:)`), so the grid's reload and persistence match a click.
+    /// Missing / decode failure / no library → false, no throw.
+    @discardableResult
+    public func applySavedFilter(named name: String) throws -> Bool {
+        guard let catalog else { return false }
+        guard let saved = ((try? catalog.savedFilters()) ?? []).first(where: {
+            $0.name.compare(name, options: .caseInsensitive) == .orderedSame
+        }), let restored = FilterPersistence.filter(fromStoredJSON: saved.filterJSON) else { return false }
+        applyFilter(restored)
+        return true
+    }
+}
