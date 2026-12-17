@@ -117,6 +117,20 @@ public enum WatermarkPosition: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// 644 — how the fallback resample shrinks a rendered frame. `.area` is the historical area average
+/// (byte-for-byte unchanged); `.lanczos3` is a 3-lobe separable windowed-sinc.
+public enum ExportResampling: String, Codable, Sendable, CaseIterable {
+    case area
+    case lanczos3
+
+    public var displayName: String {
+        switch self {
+        case .area: return Loc.t("面积平均")
+        case .lanczos3: return "Lanczos 3"
+        }
+    }
+}
+
 /// 109 — what an **SDR** export does with values above display white.
 ///
 /// `.none` is the historical path: `s4_display` clamps at 1 before the OETF, byte for byte. `.global`
@@ -430,6 +444,10 @@ public struct ExportPreset: Sendable, Equatable {
     /// 旧预设不写这个键、导出字节不变。
     public var outputSharpening: OutputSharpening
 
+    /// 644 — fallback resampling algorithm (`longEdge` / `percent`). Default `.area` keeps old
+    /// presets and default exports byte-for-byte unchanged.
+    public var resampling: ExportResampling
+
     public init(name: String? = nil,
                 format: ExportFormat = .jpeg,
                 longEdge: Int? = nil,
@@ -452,7 +470,8 @@ public struct ExportPreset: Sendable, Equatable {
                 watermarkText: String = "",
                 watermarkPosition: WatermarkPosition = .bottomRight,
                 watermarkOpacity: Double = 60,
-                outputSharpening: OutputSharpening = .identity) {
+                outputSharpening: OutputSharpening = .identity,
+                resampling: ExportResampling = .area) {
         self.name = name
         self.format = format
         self.longEdge = longEdge
@@ -486,6 +505,7 @@ public struct ExportPreset: Sendable, Equatable {
         self.watermarkPosition = watermarkPosition
         self.watermarkOpacity = watermarkOpacity
         self.outputSharpening = outputSharpening
+        self.resampling = resampling
     }
 
     // MARK: derived
@@ -707,6 +727,7 @@ extension ExportPreset: Codable {
         case sdrToneMapping
         case watermarkText, watermarkPosition, watermarkOpacity
         case outputSharpening
+        case resampling
     }
 
     public init(from decoder: Decoder) throws {
@@ -745,6 +766,8 @@ extension ExportPreset: Codable {
         self.watermarkOpacity = try c.decodeIfPresent(Double.self, forKey: .watermarkOpacity) ?? 60
         self.outputSharpening = try c.decodeIfPresent(OutputSharpening.self,
                                                        forKey: .outputSharpening) ?? .identity
+        self.resampling = try c.decodeIfPresent(ExportResampling.self,
+                                                forKey: .resampling) ?? .area
     }
 
     /// New-in-099 keys are written only when they are not the default. That is what makes a preset
@@ -786,6 +809,10 @@ extension ExportPreset: Codable {
         // 641 — omitted while identity, so a pre-641 preset re-encodes byte-for-byte.
         if outputSharpening != .identity {
             try c.encode(outputSharpening, forKey: .outputSharpening)
+        }
+        // 644 — omitted while area, so a pre-644 preset re-encodes byte-for-byte.
+        if resampling != .area {
+            try c.encode(resampling.rawValue, forKey: .resampling)
         }
     }
 }

@@ -290,7 +290,8 @@ public enum BatchExporter {
                     let current = max(rendered.width, rendered.height)
                     let target = preset.noUpscale ? min(longEdge, current) : longEdge
                     image = DisplayResample.fitLongEdge(image, to: target,
-                                                        allowUpscale: !preset.noUpscale)
+                                                        allowUpscale: !preset.noUpscale,
+                                                        method: preset.resampling)
                     // 168 §2 — say out loud that 不扩大 clamped the request, so a 4000 request on a
                     // 3000 px picture is not quietly reported as "4000" by the result row.
                     if preset.noUpscale, longEdge > current {
@@ -308,7 +309,8 @@ public enum BatchExporter {
                     let longEdge = max(1, Int((Double(current)
                                                * Double(effective) / 100).rounded()))
                     image = DisplayResample.fitLongEdge(image, to: longEdge,
-                                                        allowUpscale: !preset.noUpscale)
+                                                        allowUpscale: !preset.noUpscale,
+                                                        method: preset.resampling)
                     if current > longEdge {
                         warnings.append("renderer returned \(rendered.width)×\(rendered.height); "
                                         + "resampled to \(image.width)×\(image.height)")
@@ -570,7 +572,8 @@ final class OutputNameAllocator {
 public enum DisplayResample {
 
     public static func fitLongEdge(_ image: DisplayImage, to longEdge: Int,
-                                   allowUpscale: Bool = false) -> DisplayImage {
+                                   allowUpscale: Bool = false,
+                                   method: ExportResampling = .area) -> DisplayImage {
         let current = max(image.width, image.height)
         guard longEdge > 0, allowUpscale || current > longEdge else { return image }
         let s = Double(longEdge) / Double(current)
@@ -578,6 +581,9 @@ public enum DisplayResample {
         let th = max(1, Int((Double(image.height) * s).rounded()))
         guard tw != image.width || th != image.height else { return image }
 
+        if method == .lanczos3 {
+            return fitLanczos3(image, tw: tw, th: th)
+        }
         let w = image.width, h = image.height
         let src = image.rgba
         var out = [Float16](repeating: 0, count: tw * th * 4)
@@ -606,8 +612,82 @@ public enum DisplayResample {
                             primaries: image.primaries, bitDepth: image.bitDepth)
     }
 
+    /// 644 — Lanczos3: center-aligned coordinates, clamp-to-edge, 3-lobe windowed sinc,
+    /// normalized weights, horizontal then vertical pass over RGBA. The linear companion is a
+    /// passthrough (never resampled), matching the existing DisplayImage contract.
+    private static func fitLanczos3(_ image: DisplayImage, tw: Int, th: Int) -> DisplayImage {
+        func kernel(_ x: Double) -> Double {
+            if x == 0 { return 1 }
+            let ax = abs(x)
+            guard ax < 3 else { return 0 }
+            let px = Double.pi * x
+            return (sin(px) / px) * (sin(px / 3) / (px / 3))
+        }
+        func taps(dst: Int, srcSize: Int, dstSize: Int) -> [(Int, Double)] {
+            let center = (Double(dst) + 0.5) * Double(srcSize) / Double(dstSize) - 0.5
+            let base = Int(center.rounded(.down))
+            var result: [(Int, Double)] = []
+            var sum = 0.0
+            for i in (base - 2)...(base + 3) {
+                let weight = kernel(Double(i) - center)
+                guard weight != 0 else { continue }
+                let clamped = min(max(i, 0), srcSize - 1)
+                result.append((clamped, weight))
+                sum += weight
+            }
+            if sum != 0 {
+                result = result.map { ($0.0, $0.1 / sum) }
+            }
+            return result
+        }
+
+        let w = image.width, h = image.height
+        let src = image.rgba
+        var horizontal = [Double](repeating: 0, count: h * tw * 4)
+        for y in 0..<h {
+            for x in 0..<tw {
+                let xs = taps(dst: x, srcSize: w, dstSize: tw)
+                let o = (y * tw + x) * 4
+                var r = 0.0, g = 0.0, b = 0.0, a = 0.0
+                for (sx, weight) in xs {
+                    let i = (y * w + sx) * 4
+                    r += Double(src[i]) * weight
+                    g += Double(src[i + 1]) * weight
+                    b += Double(src[i + 2]) * weight
+                    a += Double(src[i + 3]) * weight
+                }
+                horizontal[o] = r; horizontal[o + 1] = g
+                horizontal[o + 2] = b; horizontal[o + 3] = a
+            }
+        }
+        var out = [Float16](repeating: 0, count: tw * th * 4)
+        for y in 0..<th {
+            let ys = taps(dst: y, srcSize: h, dstSize: th)
+            for x in 0..<tw {
+                let o = (y * tw + x) * 4
+                var r = 0.0, g = 0.0, b = 0.0, a = 0.0
+                for (sy, weight) in ys {
+                    let i = (sy * tw + x) * 4
+                    r += horizontal[i] * weight
+                    g += horizontal[i + 1] * weight
+                    b += horizontal[i + 2] * weight
+                    a += horizontal[i + 3] * weight
+                }
+                out[o] = clip01(r); out[o + 1] = clip01(g)
+                out[o + 2] = clip01(b); out[o + 3] = clip01(a)
+            }
+        }
+        return DisplayImage(width: tw, height: th, rgba: out,
+                            primaries: image.primaries, bitDepth: image.bitDepth,
+                            linear: image.linear)
+    }
+
     private static func clip(_ v: Double) -> Float16 {
         Float16(min(max(v, 0), 4))
+    }
+
+    private static func clip01(_ v: Double) -> Float16 {
+        Float16(min(max(v, 0), 1))
     }
 }
 
