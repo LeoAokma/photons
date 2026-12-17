@@ -257,6 +257,10 @@ extension Catalog {
         clauses.append("(a.stack_id IS NULL OR a.stack_rank = 0)")
 
         if let r = filter.ratingAtLeast, isKept(.rating) { clauses.append("a.rating >= ?"); args.append(r) }
+        if let needle = filter.filenameContains?.trimmingCharacters(in: .whitespacesAndNewlines), !needle.isEmpty {
+            clauses.append("instr(lower(a.filename), lower(?)) > 0")
+            args.append(needle)
+        }
         if let c = filter.cameraKey, isKept(.camera) {
             clauses.append("a.camera_key = ?"); args.append(c.lowercased())
         }
