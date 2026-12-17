@@ -17,12 +17,14 @@ public struct CatalogHealth: Sendable, Equatable {
     public let keywordRows: Int
     public let photoKeywordRows: Int
     public let albumRows: Int
+    public let savedFilters: Int
 
     public init(integrityOK: Bool, foreignKeyViolations: Int,
                 pageCount: Int, pageSize: Int, freelistCount: Int,
                 liveAssets: Int, deletedAssets: Int, assetRows: Int,
                 histogramRows: Int, historyRows: Int,
-                keywordRows: Int, photoKeywordRows: Int, albumRows: Int) {
+                keywordRows: Int, photoKeywordRows: Int, albumRows: Int,
+                savedFilters: Int = 0) {
         self.integrityOK = integrityOK
         self.foreignKeyViolations = foreignKeyViolations
         self.pageCount = pageCount
@@ -36,6 +38,7 @@ public struct CatalogHealth: Sendable, Equatable {
         self.keywordRows = keywordRows
         self.photoKeywordRows = photoKeywordRows
         self.albumRows = albumRows
+        self.savedFilters = savedFilters
     }
 }
 
@@ -69,7 +72,8 @@ extension Catalog {
                 historyRows: try count("asset_history"),
                 keywordRows: try count("keywords"),
                 photoKeywordRows: try count("photo_keywords"),
-                albumRows: try count("albums"))
+                albumRows: try count("albums"),
+                savedFilters: try count("saved_filters"))
         }
     }
 
