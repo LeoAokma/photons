@@ -44,6 +44,7 @@ public struct FolderSelection: Sendable, Hashable {
 public enum FilterDimension: String, Sendable, CaseIterable, Hashable {
     case month, day, ext, rating, flag, color, camera, serial, lens
     case focal, shutter, aperture, iso, flash, gps
+    case keyword
 
     /// The 7 dimensions the owner insists must be offered **from the numbers that exist**
     /// (「相机 序列号 镜头 焦距 快门速度 光圈 ISO … 如果所有照片都没焦距，就只能选『全部』」).

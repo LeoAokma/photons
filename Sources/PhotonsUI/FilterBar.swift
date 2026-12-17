@@ -27,6 +27,7 @@ enum FilterDisplay {
         case .iso: return "ISO"
         case .flash: return Loc.t("闪光灯")
         case .gps: return "GPS"
+        case .keyword: return Loc.t("关键字")
         }
     }
 
@@ -65,7 +66,7 @@ enum FilterDisplay {
         case .camera:
             // The key is `make|model`, lowercased; the model is what the user recognises.
             return cameraLabels[value] ?? value.replacingOccurrences(of: "|", with: " ")
-        case .serial, .lens, .shutter, .iso:
+        case .serial, .lens, .shutter, .iso, .keyword:
             return value
         case .focal:
             return "\(value) mm"
@@ -651,9 +652,10 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
     // MARK: the two checklists, as snapshots
 
     /// The 15 dimensions (slot number as prefix, tick when active) + 「恢复默认」.
+    /// `.keyword` participates in queries/facets but keeps the menu's established 15 rows.
     func dimensionChecklistRows() -> [FilterChecklistRow] {
         let full = filter.slots.count >= CatalogFilter.slotCapacity
-        var rows = FilterDimension.allCases.map { dimension -> FilterChecklistRow in
+        var rows = FilterDimension.allCases.filter { $0 != .keyword }.map { dimension -> FilterChecklistRow in
             let slotIndex = filter.slots.firstIndex { $0.dimension == dimension }
             let prefix = slotIndex.map { "\($0 + 1)  " } ?? "    "
             return FilterChecklistRow(title: prefix + FilterDisplay.longTitle(dimension),
