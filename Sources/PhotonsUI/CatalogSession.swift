@@ -1,3 +1,4 @@
+// 649 — 开库后台维护缩略图缓存：trim 只做全局 LRU/临时文件，不需要 knownKeys；每个 session 一次。
 import PhotonsLocalization
 import Foundation
 import Observation
@@ -442,6 +443,8 @@ public final class CatalogSession {
     /// Content-addressed thumbnail files for this library (`~/Library/Caches/Photons/<hash>/thumbs`).
     /// Owned by the session so every view shares one instance (and one set of cache counters).
     public private(set) var thumbnailCache: ThumbnailCache?
+    /// 649 — 本 session 是否已安排过后台 `ThumbnailCache.trim()`（主线程访问；每个 session 一次）。
+    private var didScheduleCacheTrim = false
 
     // MARK: selection
 
@@ -1379,6 +1382,11 @@ public final class CatalogSession {
         // 451 — 降噪/HDR 跑到一半被杀会留下隐藏临时文件与 `running` 的 import session。打开库时
         // 扫一次（库包 + 各来源根，深度 2）；异步、不抛错，绝不让清扫拖住打开。
         sweepInterruptedWork(c, library: libraryURL ?? url.standardizedFileURL, roots: roots)
+        // 649 — 缩略图缓存只在后台回收一次（全局 LRU + 旧 `.tmp`），不阻塞开库路径。
+        if let cache = thumbnailCache, !didScheduleCacheTrim {
+            didScheduleCacheTrim = true
+            DispatchQueue.global(qos: .utility).async { cache.trim() }
+        }
     }
 
     /// 451 — startup self-healing. The file half is bounded (depth 2) and only matches the strict
