@@ -13,7 +13,7 @@ extension FilterDimension {
     public var needsMetadata: Bool {
         switch self {
         case .serial, .focal, .shutter, .aperture, .iso, .flash, .gps: return true
-        case .month, .day, .ext, .rating, .flag, .color, .camera, .lens: return false
+        case .month, .day, .ext, .rating, .flag, .color, .camera, .lens, .keyword: return false
         }
     }
 
@@ -156,7 +156,7 @@ enum FilterSQL {
         case .shutter: return ("m.shutter", [])
         case .aperture: return ("ROUND(m.aperture, 1)", [])
         case .iso: return ("m.iso", [])
-        case .rating, .flag, .color, .flash, .gps: return nil
+        case .rating, .flag, .color, .flash, .gps, .keyword: return nil
         }
     }
 }
@@ -221,6 +221,11 @@ extension Catalog {
             return FilterSQL.flash(v)
         case .gps:
             return FilterSQL.gps(v)
+        case .keyword:
+            return ("""
+                EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id \
+                WHERE pk.asset_id = a.id AND k.name = ?)
+                """, [v])
         }
     }
 }
@@ -367,8 +372,21 @@ extension Catalog {
     static func facetRows(_ dimension: FilterDimension,
                           filter: AssetFilter,
                           in db: Database) throws -> [String] {
-        let (clauses, args, _) = try constraints(of: filter, excluding: dimension, in: db)
+        let (clauses, args, needsMetadata) = try constraints(of: filter, excluding: dimension, in: db)
         var where_ = clauses.isEmpty ? "1 = 1" : clauses.joined(separator: " AND ")
+
+        if dimension == .keyword {
+            let metadataJoin = needsMetadata
+                ? " LEFT JOIN asset_metadata m ON m.asset_id = a.id"
+                : ""
+            let sql = """
+                SELECT DISTINCT k.name FROM keywords k
+                JOIN photo_keywords pk ON pk.keyword_id = k.id
+                JOIN assets a ON a.id = pk.asset_id AND a.deleted = 0\(metadataJoin)
+                WHERE \(where_)
+                """
+            return try String.fetchAll(db, sql: sql, arguments: StatementArguments(args))
+        }
 
         if dimension == .flash || dimension == .gps {
             // Presence dimensions: 有/无 only make sense as a pair when *some* row carries the field.
@@ -447,7 +465,7 @@ extension Catalog {
             return unique.sorted { (Double($0) ?? 0) > (Double($1) ?? 0) }
         case .month, .day:
             return unique.sorted()          // "01"…"12" — zero-padded, so lexical == numeric
-        case .ext, .camera, .lens, .serial:
+        case .ext, .camera, .lens, .serial, .keyword:
             return unique.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         }
     }
