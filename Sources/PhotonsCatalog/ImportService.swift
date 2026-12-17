@@ -23,18 +23,24 @@ public struct ImportOptions: Sendable {
     /// import, so the switch has to be opted **out** of, not into.
     public var recursive: Bool
 
+    /// 664 — how many upcoming files have their full SHA-256 prefetched concurrently before the
+    /// serial import loop handles them. 0 disables prefetch; clamped to 0…256 on read.
+    public var hashPrefetchWindow: Int = 64
+
     public init(mode: ManagementMode = .reference,
                 rootID: String? = nil,
                 renameTemplate: String? = nil,
                 interruptAfter: Int? = nil,
                 skipExtensions: Set<String> = ["xmp", "aae", "thm", "lrv"],
-                recursive: Bool = true) {
+                recursive: Bool = true,
+                hashPrefetchWindow: Int = 64) {
         self.mode = mode
         self.rootID = rootID
         self.renameTemplate = renameTemplate
         self.interruptAfter = interruptAfter
         self.skipExtensions = skipExtensions
         self.recursive = recursive
+        self.hashPrefetchWindow = hashPrefetchWindow
     }
 }
 
@@ -46,7 +52,9 @@ public struct ImportOptions: Sendable {
 ///
 /// `@unchecked Sendable`: the instance is a handle (catalog + `FileManager`) plus the `shouldCancel`
 /// hook, which is written before the run starts and read only by that run. `ImportCoordinator` runs
-/// one instance on one serial queue, which is what makes the unchecked claim true.
+/// one instance on one serial queue, which is what makes the unchecked claim true. 664's prefetch
+/// only reads files concurrently and writes a local dictionary under a lock; `catalog` is still
+/// touched only on the serial import loop's thread.
 public final class ImportService: @unchecked Sendable {
     private let catalog: Catalog
     private let fm = FileManager.default
@@ -134,7 +142,9 @@ public final class ImportService: @unchecked Sendable {
         let files = try enumerate(sources: sources, options: options, summary: &summary)
 
         var processed = 0
-        for file in files {
+        let window = min(max(options.hashPrefetchWindow, 0), 256)
+        var prefetched: [String: String] = [:]
+        for (index, file) in files.enumerated() {
             if shouldCancel?() == true {
                 // Between two files, never inside one: what landed stays landed and the session says
                 // so, which is what makes a second import an idempotent re-run (hash dedupe).
@@ -146,11 +156,38 @@ public final class ImportService: @unchecked Sendable {
                 fputs("interrupted by --test-interrupt-after after \(processed) files\n", stderr)
                 exit(137)
             }
+            if window > 0, index % window == 0 {
+                if options.interruptAfter == nil, shouldCancel?() != true {
+                    let chunk = Array(files[index ..< min(index + window, files.count)])
+                    if chunk.count > 1 {
+                        // 664 — pre-compute full hashes for this window off the main loop. Each
+                        // iteration reads one file and only writes its own key under the lock, so
+                        // the dictionary is thread-safe; the catalog is never touched here.
+                        let lock = NSLock()
+                        var table: [String: String] = [:]
+                        table.reserveCapacity(chunk.count)
+                        DispatchQueue.concurrentPerform(iterations: chunk.count) { i in
+                            let url = chunk[i]
+                            if let hash = try? FileHasher.sha256(of: url) {
+                                lock.lock()
+                                table[url.standardizedFileURL.path] = hash
+                                lock.unlock()
+                            }
+                        }
+                        prefetched = table
+                    } else {
+                        prefetched = [:]
+                    }
+                } else {
+                    prefetched = [:]
+                }
+            }
             processed += 1
             summary.total += 1
             do {
                 let outcome = try importOne(file, root: try rootContaining(file), options: options,
-                                            sessionId: session.id, summary: &summary)
+                                            sessionId: session.id, summary: &summary,
+                                            prefetchedHash: prefetched[file.standardizedFileURL.path])
                 switch outcome {
                 case .added: summary.added += 1
                 case .duplicate: summary.duplicate += 1
@@ -227,7 +264,8 @@ public final class ImportService: @unchecked Sendable {
     // MARK: one file
 
     private func importOne(_ url: URL, root: SourceRoot, options: ImportOptions,
-                           sessionId: String, summary: inout ImportSummary) throws -> ImportOutcome {
+                           sessionId: String, summary: inout ImportSummary,
+                           prefetchedHash: String? = nil) throws -> ImportOutcome {
         let attrs = try fm.attributesOfItem(atPath: url.path)
         let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
         let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
@@ -245,7 +283,9 @@ public final class ImportService: @unchecked Sendable {
         }
 
         // 2. Identity: full-file SHA-256.
-        let hash = try FileHasher.sha256(of: url)
+        let hash: String
+        if let prefetchedHash { hash = prefetchedHash }
+        else { hash = try FileHasher.sha256(of: url) }
         if let existing = try catalog.asset(contentHash: hash) {
             // Same bytes. If the row's file is gone and the bytes turned up elsewhere, it moved —
             // keep the row (its rating, its develop_json, its history) and just re-point it.
