@@ -165,8 +165,12 @@ public final class Catalog {
         }
     }
 
-    /// Copy `library.db` aside before migrating, keeping the two most recent backups.
-    private static func snapshot(layout: LibraryLayout, queue: DatabasePool, fromVersion: Int) throws {
+    /// Copy `library.db` aside before migrating, keeping the two most recent `library.bak-*` backups.
+    ///
+    /// 636 — an existing backup is never overwritten: the first snapshot keeps the stable
+    /// `library.bak-v<fromVersion>.db` name, and a repeat snapshot gets its own timestamped sibling.
+    @discardableResult
+    private static func snapshot(layout: LibraryLayout, queue: DatabasePool, fromVersion: Int) throws -> URL {
         // 538 — pool readers keep their SQLite connections open between reads. Closing them first
         // is what lets the checkpoint below truncate the WAL and the copy be a self-contained file:
         // an idle reader is not holding a read transaction, but a connection that is still open can
@@ -179,19 +183,44 @@ public final class Catalog {
         }
         let fm = FileManager.default
         try fm.createDirectory(at: layout.backupsURL, withIntermediateDirectories: true)
-        let dest = layout.backupsURL.appendingPathComponent(String(format: "library.bak-v%d.db", fromVersion))
-        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+
+        func backupURL(_ name: String) -> URL {
+            layout.backupsURL.appendingPathComponent(name, isDirectory: false)
+        }
+
+        let plainName = String(format: "library.bak-v%d.db", fromVersion)
+        let dest: URL
+        if !fm.fileExists(atPath: backupURL(plainName).path) {
+            dest = backupURL(plainName)
+        } else {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.timeZone = TimeZone.current
+            formatter.dateFormat = "yyyyMMdd-HHmmss"
+            let stamp = formatter.string(from: Date())
+            let base = String(format: "library.bak-v%d-%@", fromVersion, stamp)
+            var candidate = backupURL("\(base).db")
+            var suffix = 2
+            while fm.fileExists(atPath: candidate.path) {
+                candidate = backupURL("\(base)-\(suffix).db")
+                suffix += 1
+            }
+            dest = candidate
+        }
         try fm.copyItem(at: layout.databaseURL, to: dest)
+        try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: dest.path)
 
         let all = (try? fm.contentsOfDirectory(at: layout.backupsURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         let backups = all
-            .filter { $0.lastPathComponent.hasPrefix("library.bak-v") }
+            .filter { $0.lastPathComponent.hasPrefix("library.bak-") }
             .sorted { a, b in
                 let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 return da > db
             }
         for old in backups.dropFirst(2) { try? fm.removeItem(at: old) }
+        return dest
     }
 
     // MARK: settings
