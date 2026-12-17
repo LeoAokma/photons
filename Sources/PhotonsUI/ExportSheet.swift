@@ -158,10 +158,7 @@ public enum UIExportRenderer {
     /// Smallest decode scale that still covers `target` — the same ladder the CLI uses, so a
     /// 512 px export of a 60 MP frame decodes at 0.125 on both paths instead of at 1.0 here.
     static func decodeScaleLadder(_ target: Double) -> Float {
-        for s in [0.0625, 0.125, 0.25, 0.5, 1.0] as [Float] where Double(s) >= target - 1e-9 {
-            return s
-        }
-        return 1.0
+        DecodeScaleLadder.rung(atLeast: target)
     }
 }
 
