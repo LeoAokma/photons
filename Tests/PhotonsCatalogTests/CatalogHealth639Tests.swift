@@ -68,6 +68,11 @@ final class CatalogHealth639Tests: XCTestCase {
                 INSERT INTO albums(id, name, sort, created_at)
                 VALUES('al1', 'Trip', 0, '2026-01-01T00:00:00Z')
                 """)
+
+            try db.execute(sql: """
+                INSERT INTO saved_filters(id, name, filter_json, sort, created_at)
+                VALUES('sf1', 'night', '{}', NULL, '2026-01-01T00:00:00Z')
+                """)
         }
     }
 
@@ -95,6 +100,7 @@ final class CatalogHealth639Tests: XCTestCase {
         XCTAssertEqual(h.keywordRows, 2)
         XCTAssertEqual(h.photoKeywordRows, 2)
         XCTAssertEqual(h.albumRows, 1)
+        XCTAssertEqual(h.savedFilters, 1)
     }
 
     // MARK: - vacuum

@@ -35,6 +35,7 @@ func cmdMaintain(_ a: Args) throws {
             "keywords": h.keywordRows,
             "photo_keywords": h.photoKeywordRows,
             "albums": h.albumRows,
+            "saved_filters": h.savedFilters,
         ]))
     } else {
         note("integrity  \(h.integrityOK ? "ok" : "FAILED")")
@@ -47,5 +48,6 @@ func cmdMaintain(_ a: Args) throws {
         note("keywords   \(h.keywordRows)")
         note("photo_keywords \(h.photoKeywordRows)")
         note("albums     \(h.albumRows)")
+        note("saved_filters \(h.savedFilters)")
     }
 }
