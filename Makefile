@@ -100,6 +100,9 @@ verify: build test l1 l2 l3 catalog bench
 	@echo "------------------------------------------------"
 	@echo "ALL GREEN: build + unit tests + L1/L2 decode + L3 graph + M2 catalog + bench"
 
+abi-check:
+	python3 scripts/check-metal-abi.py
+
 record: build
 	$(BIN) golden record "$(RAW)" --dir $(GOLDEN_DIR)
 	$(BIN) render "$(RAW)" --edit $(EDIT_DIR)/edit-neutral.json --out /tmp/photons-record.jpg --scale 0.25 --golden record
