@@ -12,6 +12,19 @@ public struct KeywordCount: Sendable, Equatable {
     }
 }
 
+/// 关键词写操作（改名）的错误。
+public enum KeywordError: LocalizedError, Equatable {
+    case emptyName
+    case duplicateName
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyName: return "keyword name cannot be empty"
+        case .duplicateName: return "keyword name already exists"
+        }
+    }
+}
+
 extension Catalog {
 
     /// 每个仍存在的关键词及其（未删除）资产数；只列 count > 0，按 count 降序、name 升序。
@@ -94,6 +107,70 @@ extension Catalog {
                 inserted += db.changesCount
             }
             return inserted
+        }
+    }
+
+    /// 精确匹配（与 add/remove 的 name 规则一致：trim 空白/换行、不改大小写）。
+    /// old 不存在 → false；新名 trim 后为空 → throw .emptyName；新名已被另一行占用 → throw .duplicateName；
+    /// 成功改名（新名==旧名同拼写也允许）保留 id/photo_keywords/parent_id，返回 true。
+    @discardableResult
+    public func renameKeyword(from oldName: String, to rawNewName: String) throws -> Bool {
+        let old = oldName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let new = rawNewName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !new.isEmpty else { throw KeywordError.emptyName }
+        guard !old.isEmpty else { return false }
+        return try dbQueue.write { db -> Bool in
+            guard let id = try String.fetchOne(db, sql: "SELECT id FROM keywords WHERE name = ?",
+                                               arguments: [old]) else { return false }
+            if let occupant = try String.fetchOne(db, sql: "SELECT id FROM keywords WHERE name = ?",
+                                                  arguments: [new]), occupant != id {
+                throw KeywordError.duplicateName
+            }
+            try db.execute(sql: "UPDATE keywords SET name = ? WHERE id = ?", arguments: [new, id])
+            return true
+        }
+    }
+
+    /// 删除一个关键词行（photo_keywords 由 FK ON DELETE CASCADE 连带清掉）；删除前把它的子词
+    /// （parent_id = 该行 id 的关键词）重挂到它自己的 parent_id（可能为 NULL），**不要**让
+    /// `parent_id ON DELETE CASCADE` 把整棵子树一起删掉。返回是否删到了行；名字不存在 → false。
+    @discardableResult
+    public func deleteKeyword(name: String) throws -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return try dbQueue.write { db -> Bool in
+            guard let id = try String.fetchOne(db, sql: "SELECT id FROM keywords WHERE name = ?",
+                                               arguments: [trimmed]) else { return false }
+            try db.execute(sql: """
+                UPDATE keywords
+                SET parent_id = (SELECT parent_id FROM keywords WHERE id = ?)
+                WHERE parent_id = ?
+                """, arguments: [id, id])
+            try db.execute(sql: "DELETE FROM keywords WHERE id = ?", arguments: [id])
+            return true
+        }
+    }
+
+    /// 清理孤儿关键词：没有 photo_keywords 引用、且不是任何其它关键词的 parent_id 的 keywords 行，
+    /// 单次事务删除并返回删除行数。
+    @discardableResult
+    public func pruneUnusedKeywords() throws -> Int {
+        try dbQueue.write { db -> Int in
+            // 先物化待删集合，避免同一条 DELETE 里的自引用 NOT EXISTS 受删除顺序影响。
+            let ids = try String.fetchAll(db, sql: """
+                SELECT k.id FROM keywords k
+                WHERE NOT EXISTS (SELECT 1 FROM photo_keywords pk WHERE pk.keyword_id = k.id)
+                  AND NOT EXISTS (SELECT 1 FROM keywords c WHERE c.parent_id = k.id)
+                """)
+            guard !ids.isEmpty else { return 0 }
+            var deleted = 0
+            for chunk in SQLChunk.chunks(ids) {
+                try db.execute(sql: """
+                    DELETE FROM keywords WHERE id IN (\(SQLChunk.marks(chunk.count)))
+                    """, arguments: StatementArguments(chunk))
+                deleted += db.changesCount
+            }
+            return deleted
         }
     }
 
