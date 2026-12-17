@@ -52,7 +52,7 @@ final class QuickHashIndex617Tests: XCTestCase {
         let (_, catalog) = try newLibrary("Fresh")
 
         XCTAssertEqual(try userVersion(catalog), Schema.version)
-        XCTAssertEqual(try userVersion(catalog), 11)
+        XCTAssertEqual(try userVersion(catalog), 12)
         let names = try indexNames(catalog)
         XCTAssertTrue(names.contains("idx_assets_quick"),
                       "PRAGMA index_list(assets) = \(names)")
@@ -95,7 +95,7 @@ final class QuickHashIndex617Tests: XCTestCase {
 
         let migrated = try Catalog.open(at: pkg)
         XCTAssertEqual(migrated.schemaVersionApplied, Schema.version)
-        XCTAssertEqual(try userVersion(migrated), 11)
+        XCTAssertEqual(try userVersion(migrated), 12)
         XCTAssertTrue(try indexNames(migrated).contains("idx_assets_quick"))
 
         let kept = try XCTUnwrap(try migrated.asset(id: id))
@@ -119,7 +119,7 @@ final class QuickHashIndex617Tests: XCTestCase {
 
         let reopened = try Catalog.open(at: pkg)
         XCTAssertEqual(reopened.schemaVersionApplied, Schema.version)
-        XCTAssertEqual(try userVersion(reopened), 11)
+        XCTAssertEqual(try userVersion(reopened), 12)
         XCTAssertTrue(try indexNames(reopened).contains("idx_assets_quick"))
     }
 }

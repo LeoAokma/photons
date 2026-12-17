@@ -117,7 +117,7 @@ final class HistogramOrphanSweep628Tests: XCTestCase {
         try queue.close()
 
         let migrated = try Catalog.open(at: pkg)
-        XCTAssertEqual(try userVersion(migrated), 11)
+        XCTAssertEqual(try userVersion(migrated), 12)
         XCTAssertEqual(migrated.schemaVersionApplied, Schema.version)
         XCTAssertEqual(try catalogRowCount(migrated, assetID: "ghost"), 0)
         XCTAssertEqual(try catalogRowCount(migrated, assetID: "keep"), 1)
@@ -128,7 +128,7 @@ final class HistogramOrphanSweep628Tests: XCTestCase {
             try db.execute(sql: "PRAGMA user_version = 10")
         }
         let replayed = try Catalog.open(at: pkg)
-        XCTAssertEqual(try userVersion(replayed), 11)
+        XCTAssertEqual(try userVersion(replayed), 12)
         XCTAssertEqual(try catalogRowCount(replayed, assetID: "keep"), 1)
         XCTAssertEqual(try catalogRowCount(replayed, assetID: "ghost"), 0)
     }
