@@ -786,6 +786,10 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         filterBar.onApplySavedFilter = { [weak self] name in
             _ = try? self?.session?.applySavedFilter(named: name)
         }
+        filterBar.onRenameSavedFilter = { [weak self] old, new in
+            do { _ = try self?.session?.renameSavedFilter(from: old, to: new) }
+            catch { PhotonsLog.ui.error("rename saved filter failed: \(String(describing: error), privacy: .public)") }
+        }
         filterBar.onDeleteSavedFilter = { [weak self] name in
             _ = try? self?.session?.deleteSavedFilter(named: name)
         }
