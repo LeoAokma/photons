@@ -103,6 +103,9 @@ verify: build test l1 l2 l3 catalog bench
 abi-check:
 	python3 scripts/check-metal-abi.py
 
+test-scope:
+	python3 scripts/test_scope.py --diff HEAD~1
+
 record: build
 	$(BIN) golden record "$(RAW)" --dir $(GOLDEN_DIR)
 	$(BIN) render "$(RAW)" --edit $(EDIT_DIR)/edit-neutral.json --out /tmp/photons-record.jpg --scale 0.25 --golden record
