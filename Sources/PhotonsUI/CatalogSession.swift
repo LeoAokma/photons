@@ -6025,6 +6025,13 @@ extension CatalogSession {
         return try catalog.deleteNamedFilter(name: name)
     }
 
+    /// Rename a saved filter by name (NOCASE); no library → throw `.noLibrary`; old missing → false.
+    @discardableResult
+    public func renameSavedFilter(from oldName: String, to newName: String) throws -> Bool {
+        guard let catalog else { throw SavedFilterSessionError.noLibrary }
+        return try catalog.renameNamedFilter(from: oldName, to: newName) != nil
+    }
+
     /// Find by name (NOCASE) → `FilterPersistence.filter(fromStoredJSON:)` → **the same door** as
     /// restoring/clicking (`applyFilter(_:)`), so the grid's reload and persistence match a click.
     /// Missing / decode failure / no library → false, no throw.

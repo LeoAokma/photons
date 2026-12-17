@@ -30,7 +30,7 @@ func cmdLibrary(_ a: Args) throws {
             + " | copy-settings | paste-settings | albums | album-create | album-rename | album-delete"
             + " | album-add | album-remove | album-assets"
             + " | keywords | keyword-add | keyword-remove | keyword-set"
-            + " | saved-filters | saved-filter-save | saved-filter-delete")
+            + " | saved-filters | saved-filter-save | saved-filter-delete | saved-filter-rename")
     }
 
     switch sub {
@@ -263,6 +263,9 @@ func cmdLibrary(_ a: Args) throws {
     case "saved-filter-delete":
         try cmdLibrarySavedFilterDelete()
 
+    case "saved-filter-rename":
+        try cmdLibrarySavedFilterRename()
+
     case "stats":
         guard a.positional.count >= 2 else { die("library stats <pkg>") }
         let catalog = openLibrary(a, index: 1)
@@ -314,6 +317,6 @@ func cmdLibrary(_ a: Args) throws {
             + "|copy-settings|paste-settings|albums|album-create|album-rename|album-delete"
             + "|album-add|album-remove|album-assets"
             + "|keywords|keyword-add|keyword-remove|keyword-set"
-            + "|saved-filters|saved-filter-save|saved-filter-delete)")
+            + "|saved-filters|saved-filter-save|saved-filter-delete|saved-filter-rename)")
     }
 }
