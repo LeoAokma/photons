@@ -2,7 +2,7 @@ import PhotonsLocalization
 import AppKit
 import PhotonsCatalog
 
-/// How the 15 dimensions and their canonical values read on screen.
+/// How the 16 dimensions and their canonical values read on screen.
 ///
 /// The catalog speaks canonical strings (`"03"`, `"leica|sl3"`, `"1/800"`, `"1.2"`, `"1"`); the bar is
 /// the only layer that knows how to say them out loud. Kept apart from `FilterBarView` so the same
@@ -31,7 +31,7 @@ enum FilterDisplay {
         }
     }
 
-    /// The checklist entry in the dimension picker — what the 15-row list prints.
+    /// The checklist entry in the dimension picker — what the 16-row list prints.
     static func longTitle(_ dimension: FilterDimension) -> String {
         switch dimension {
         case .ext: return Loc.t("文件后缀")
@@ -282,7 +282,7 @@ final class FilterChecklistRowButton: NSButton {
     }
 }
 
-/// A vertical checklist with real `NSButton` rows — 15 dimensions, or one slot's values.
+/// A vertical checklist with real `NSButton` rows — 16 dimensions, or one slot's values.
 ///
 /// This exists because `NSMenu` closes as soon as an item is chosen and that cannot be configured
 /// away. `NSPopover(behavior: .transient)` is AppKit's own answer to “点选项不关、点外面才关”: the
@@ -414,14 +414,14 @@ final class FilterChecklistController: NSViewController {
 ///   from the contact sheet; `line.horizontal.3.decrease` then `⋯` are the fallbacks) and never
 ///   widens with text, so nothing can be truncated. `toolTip` and the accessibility label say
 ///   「选择筛选维度」 either way.
-/// * clicking it opens an `NSPopover` (`behavior = .transient`) holding a 15-row tick list, slot
+/// * clicking it opens an `NSPopover` (`behavior = .transient`) holding a 16-row tick list, slot
 ///   numbers as prefixes, 「恢复默认」 last. **Choosing a row keeps the popover open** — a dimension
 ///   is ticked (appended in click order, at most five) or unticked (later slots close the gap), and
 ///   only a click outside dismisses it. `NSMenu` cannot be made to behave this way; that is why this
 ///   is a popover and not a menu.
 /// * 「恢复默认」 clears every value and restores the factory five dimensions (569), **staying
 ///   open**. It no longer leaves an empty bar that the next five clicks have to rebuild.
-///   When five are ticked the remaining ten rows are **disabled** (greyed), while a ticked row can
+///   When five are ticked the remaining eleven rows are **disabled** (greyed), while a ticked row can
 ///   still be unticked.
 /// * each slot's right-hand control is a button opening the same kind of checklist for that slot's
 ///   values (also multi-select, also stays open). Values inside one slot OR, slots AND.
@@ -651,11 +651,11 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
 
     // MARK: the two checklists, as snapshots
 
-    /// The 15 dimensions (slot number as prefix, tick when active) + 「恢复默认」.
-    /// `.keyword` participates in queries/facets but keeps the menu's established 15 rows.
+    /// The 16 dimensions (slot number as prefix, tick when active) + 「恢复默认」.
+    /// 646: 关键词维度也在菜单里，与其它维度走同一条 checklist 路径（标题/取值/点击写回均无特例）。
     func dimensionChecklistRows() -> [FilterChecklistRow] {
         let full = filter.slots.count >= CatalogFilter.slotCapacity
-        var rows = FilterDimension.allCases.filter { $0 != .keyword }.map { dimension -> FilterChecklistRow in
+        var rows = FilterDimension.allCases.map { dimension -> FilterChecklistRow in
             let slotIndex = filter.slots.firstIndex { $0.dimension == dimension }
             let prefix = slotIndex.map { "\($0 + 1)  " } ?? "    "
             return FilterChecklistRow(title: prefix + FilterDisplay.longTitle(dimension),
@@ -946,7 +946,7 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
 
     // MARK: dimension checklist seams
 
-    /// The dimension checklist as it would draw: `(title, checked, enabled)`, 15 dimensions then
+    /// The dimension checklist as it would draw: `(title, checked, enabled)`, 16 dimensions then
     /// 「恢复默认」. (Named `…MenuRows` because 026's tests read it; there is no `NSMenu` any more.)
     public var dimensionMenuRows: [(title: String, checked: Bool, enabled: Bool)] {
         dimensionChecklistRows().map { ($0.title, $0.checked, $0.enabled) }
