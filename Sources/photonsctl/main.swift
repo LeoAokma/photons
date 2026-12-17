@@ -350,8 +350,7 @@ func loadEdits(_ a: Args) throws -> (models: [EditModel], names: [String]) {
 /// Smallest decode scale that still covers `target`. Decoding at a coarser scale than the output
 /// would resample pixels twice and lose detail; decoding finer wastes 0.5 s and 480 MB.
 func decodeScaleLadder(_ target: Double) -> Float {
-    for s in [0.0625, 0.125, 0.25, 0.5, 1.0] where s >= target - 1e-9 { return Float(s) }
-    return 1.0
+    DecodeScaleLadder.rung(atLeast: target)
 }
 
 func parseSize(_ s: String) -> ImageSize {
