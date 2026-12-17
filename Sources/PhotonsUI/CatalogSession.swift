@@ -48,6 +48,15 @@ public enum DenoiseEngine: String, Sendable, CaseIterable {
     }
 }
 
+/// 635 — carries the non-Sendable test seam across the probe queue, like a locked box.
+private final class SemanticAvailabilityProbeBox: @unchecked Sendable {
+    let probe: (URL) -> [SemanticKind: Bool]
+
+    init(_ probe: @escaping (URL) -> [SemanticKind: Bool]) {
+        self.probe = probe
+    }
+}
+
 /// 601 — the one word the main actor and the worker share. The panel's 取消 writes it; the long
 /// loops read it through an `@Sendable` closure. It is a plain locked flag, not a `Task`, because
 /// the executors are synchronous and may run on the `photons.denoise` queue.
@@ -1156,6 +1165,65 @@ public final class CatalogSession {
 
     /// The semantic sub-kind the next 语义 mask uses (the 新建 menu's submenu).
     public var pendingSemanticKind: SemanticKind = .subject
+
+    // MARK: 635 — semantic matte availability for the anchor file
+    //
+    // Whether `CIRAWFilter` carries sky/hair/skin/teeth/glasses mattes is a fact about **this
+    // file**, not the app: probing opens the file (~0.2–1 s) so it runs off the main actor, at most
+    // once per asset, and the answer lives in memory only. `nil` means "not probed yet", which
+    // keeps the old optimistic menu behaviour until the answer lands.
+
+    public private(set) var semanticMatteAvailability: [SemanticKind: Bool]?
+    /// The asset `semanticMatteAvailability` describes.
+    public private(set) var semanticMatteAvailabilityAssetID: String?
+    /// Test seam: replaces `SemanticMatteProbe.availability(url:)`.
+    public var semanticAvailabilityProbeForTesting: ((URL) -> [SemanticKind: Bool])?
+    /// How many background probes were actually launched (diagnostics / tests).
+    public private(set) var semanticAvailabilityProbes = 0
+    private var semanticAvailabilityInFlightAssetID: String?
+
+    /// Whether the 新建 menu should offer `kind` for the current anchor file.
+    ///
+    /// System-matte kinds follow the probe once it lands and stay optimistic until then (no probe,
+    /// no library, no file). Vision kinds are always available where Vision supports them.
+    public func isSemanticKindAvailable(_ kind: SemanticKind) -> Bool {
+        if SemanticRoute.systemMatteSupports(kind) {
+            if let availability = semanticMatteAvailability, let available = availability[kind] {
+                return available
+            }
+            return true
+        }
+        return SemanticRoute.visionSupports(kind)
+    }
+
+    /// Start the per-file probe for the current anchor if its answer is not cached yet. Idempotent
+    /// for one asset; the result is discarded if the anchor changed while the probe was running.
+    public func refreshSemanticAvailability() {
+        guard let asset = anchorAsset, let url = fileURL(for: asset) else { return }
+        let assetID = asset.id
+        if semanticMatteAvailabilityAssetID == assetID, semanticMatteAvailability != nil { return }
+        if semanticAvailabilityInFlightAssetID == assetID { return }
+        semanticAvailabilityInFlightAssetID = assetID
+        semanticAvailabilityProbes += 1
+        let injected = semanticAvailabilityProbeForTesting
+        let box = SemanticAvailabilityProbeBox { url in
+            if let injected { return injected(url) }
+            return SemanticMatteProbe.availability(url: url)
+        }
+        DispatchQueue.global(qos: .utility).async {
+            let map = box.probe(url)
+            Task { @MainActor [weak self] in
+                self?.finishSemanticAvailabilityProbe(map, assetID: assetID)
+            }
+        }
+    }
+
+    private func finishSemanticAvailabilityProbe(_ map: [SemanticKind: Bool], assetID: String) {
+        if semanticAvailabilityInFlightAssetID == assetID { semanticAvailabilityInFlightAssetID = nil }
+        guard anchorAsset?.id == assetID else { return }
+        semanticMatteAvailability = map
+        semanticMatteAvailabilityAssetID = assetID
+    }
 
     /// The mask the frame is painting over, or nil.
     public var shownMaskID: String? { edit.showMaskID }
