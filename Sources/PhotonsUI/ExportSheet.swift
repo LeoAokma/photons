@@ -1929,6 +1929,50 @@ public struct ExportSheetView: View {
                 let quantized = (typed / 5).rounded() * 5
                 model.preset.watermarkOpacity = min(100, max(0, quantized))
             }
+            // 645 —— 644 的重采样算法：只进折叠段，首屏常驻行不动。
+            ExportRowGridRow(
+                rowID: "export.resampling",
+                label: { rowLabel(Loc.t("重采样")) },
+                control: {
+                    Picker("", selection: $model.preset.resampling) {
+                        ForEach(ExportResampling.allCases, id: \.self) { method in
+                            Text(method.displayName).tag(method)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .exportControlFont("export.resampling", kind: .picker)
+                    .frame(maxWidth: ExportRowGrid.menuWidth, alignment: .leading)
+                    .accessibilityIdentifier("export.resampling")
+                    .disabled(model.phase == .running)
+                },
+                value: { EmptyView() },
+                unit: { EmptyView() },
+                accessory: { EmptyView() })
+            // 645 —— 641 的输出锐化：数额 / 半径 / 遮罩。amount=0 时半径与遮罩禁用。
+            exportSliderRow(label: Loc.t("输出锐化"), value: model.preset.outputSharpening.amount,
+                            range: 0 ... 150, format: "%.0f", decimals: 0,
+                            unit: "%", enabled: model.phase != .running,
+                            axID: "export.sharpening.amount") { typed in
+                model.preset.outputSharpening.amount = min(150, max(0, typed.rounded()))
+            }
+            exportSliderRow(label: Loc.t("锐化半径"), value: model.preset.outputSharpening.radius,
+                            range: 0.5 ... 3.0, format: "%.1f", decimals: 1,
+                            unit: "px",
+                            enabled: model.phase != .running
+                                && model.preset.outputSharpening.amount > 0,
+                            axID: "export.sharpening.radius") { typed in
+                let quantized = (typed * 10).rounded() / 10
+                model.preset.outputSharpening.radius = min(3.0, max(0.5, quantized))
+            }
+            exportSliderRow(label: Loc.t("锐化遮罩"), value: model.preset.outputSharpening.masking,
+                            range: 0 ... 100, format: "%.0f", decimals: 0,
+                            unit: "%",
+                            enabled: model.phase != .running
+                                && model.preset.outputSharpening.amount > 0,
+                            axID: "export.sharpening.masking") { typed in
+                model.preset.outputSharpening.masking = min(100, max(0, typed.rounded()))
+            }
         }
     }
 
