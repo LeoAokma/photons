@@ -30,6 +30,7 @@ func cmdLibrary(_ a: Args) throws {
             + " | copy-settings | paste-settings | albums | album-create | album-rename | album-delete"
             + " | album-add | album-remove | album-assets"
             + " | keywords | keyword-add | keyword-remove | keyword-set"
+            + " | keyword-rename | keyword-delete | keyword-prune"
             + " | saved-filters | saved-filter-save | saved-filter-delete | saved-filter-rename")
     }
 
@@ -252,6 +253,15 @@ func cmdLibrary(_ a: Args) throws {
     case "keyword-set":
         try cmdLibraryKeywordSet(a)
 
+    case "keyword-rename":
+        try cmdLibraryKeywordRename(a)
+
+    case "keyword-delete":
+        try cmdLibraryKeywordDelete(a)
+
+    case "keyword-prune":
+        try cmdLibraryKeywordPrune(a)
+
     // MARK: 保存的筛选（643）
 
     case "saved-filters":
@@ -317,6 +327,7 @@ func cmdLibrary(_ a: Args) throws {
             + "|copy-settings|paste-settings|albums|album-create|album-rename|album-delete"
             + "|album-add|album-remove|album-assets"
             + "|keywords|keyword-add|keyword-remove|keyword-set"
+            + "|keyword-rename|keyword-delete|keyword-prune"
             + "|saved-filters|saved-filter-save|saved-filter-delete|saved-filter-rename)")
     }
 }
