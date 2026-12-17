@@ -1501,7 +1501,7 @@ public final class CatalogSession {
             // 保留上一次成功的 roots / folderNodes / assets，只把错误记下来并打一行日志。
             loadError = error.localizedDescription
             lastPersistError = "\(error)"
-            NSLog("photons: reload failed, keeping the last good tree: \(error)")
+            PhotonsLog.catalog.error("reload failed, keeping the last good tree: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -3004,7 +3004,7 @@ public final class CatalogSession {
         let resolution = DecoderVersionPreference.resolve(for: url)
         // 「首选 X 被回读成 Y」/「全部改写」必须留下读数，否则线上只能看到最后写了什么。
         for note in resolution.notes {
-            NSLog("photons: 解码器版本 %@（%@）", note, url.lastPathComponent)
+            PhotonsLog.catalog.info("解码器版本 \(note, privacy: .public)（\(url.lastPathComponent, privacy: .public)）")
         }
         return resolution.selected
     }
@@ -4932,7 +4932,7 @@ public final class CatalogSession {
         }
         lastSettingsNotice = message
         settingsNoticeCount &+= 1
-        NSLog("photons: 设置命令未完成 — %@", message)
+        PhotonsLog.catalog.info("设置命令未完成 — \(message, privacy: .public)")
     }
 
     // MARK: backdrop invalidation (165)

@@ -228,18 +228,21 @@ public final class AutoAdjustService {
         if let url = frame.url, let image = try? measurementImage(url) {
             measured = image
         } else {
-            print("AUTO BLACK · measurement decode failed, falling back")
+            let msg = "AUTO BLACK · measurement decode failed, falling back"
+            PhotonsLog.auto.error("\(msg, privacy: .public)")
             measured = display
         }
 
         let candidates = measured.blackCandidates(sampleStride: 5)
         let rawValue = candidates.min
         let offset = Self.autoBlackOffset(for: rawValue)
-        print(String(format: Loc.t("AUTO BLACK · min %.6f · 候选 %d → %.4f"),
-                     candidates.min, candidates.count, offset))
+        let blackMsg = String(format: Loc.t("AUTO BLACK · min %.6f · 候选 %d → %.4f"),
+                     candidates.min, candidates.count, offset)
+        PhotonsLog.auto.info("\(blackMsg, privacy: .public)")
         if offset == LightGroup.blackOffsetRange.lowerBound
             || offset == LightGroup.blackOffsetRange.upperBound {
-            print(String(format: Loc.t("AUTO BLACK · min %.6f → offset 钳到 ±0.01"), candidates.min))
+            let clampMsg = String(format: Loc.t("AUTO BLACK · min %.6f → offset 钳到 ±0.01"), candidates.min)
+            PhotonsLog.auto.info("\(clampMsg, privacy: .public)")
         }
         guard abs(offset - session.edit.light.blackOffset) >= 1e-9 else { return nil }
         return offset
@@ -332,10 +335,11 @@ public final class AutoAdjustService {
                 try graph.measureAutoLightSample(document)
             }
         } catch {
-            print("AUTO LIGHT · measurement failed: \(error)")
+            let msg = "AUTO LIGHT · measurement failed: \(error)"
+            PhotonsLog.auto.error("\(msg, privacy: .public)")
             return nil
         }
-        print(String(format: "AUTO LIGHT · p99 %.4f → EV %+.2f → p99 %.4f (p99.9/p99 %.2f, 回退 %d) · "
+        let lightMsg = String(format: "AUTO LIGHT · p99 %.4f → EV %+.2f → p99 %.4f (p99.9/p99 %.2f, 回退 %d) · "
                      + "高光 %.0f (损失 %.2f%% / 门 %.1f%%) · 白色 %.0f · "
                      + "中间调 %.0f 阴影 %.0f · 黑色 %.0f (削底 %.2f%%) · 对比 %.0f · %d renders %.0f ms",
                      plan.report.baseP99, plan.report.exposureEV, plan.report.p99AfterExposure,
@@ -344,7 +348,8 @@ public final class AutoAdjustService {
                      plan.report.textureLossThreshold * 100, plan.whites,
                      plan.midtones, plan.shadows, plan.blacks,
                      plan.report.clippedLowAfterBlacks * 100, plan.contrast,
-                     plan.report.renderCount, plan.report.milliseconds))
+                     plan.report.renderCount, plan.report.milliseconds)
+        PhotonsLog.auto.info("\(lightMsg, privacy: .public)")
         let next = plan.apply(to: source)
         guard next.light != source.light else { return nil }
         return plan
@@ -420,7 +425,8 @@ public final class AutoAdjustService {
         do {
             initialMetrics = AutoColor.metrics(from: try graph.measureLinearSample(measuring))
         } catch {
-            print("AUTO COLOR · measurement failed: \(error)")
+            let msg = "AUTO COLOR · measurement failed: \(error)"
+            PhotonsLog.auto.error("\(msg, privacy: .public)")
             return nil
         }
         lastAutoColorMetricsForTesting = initialMetrics
@@ -463,7 +469,7 @@ public final class AutoAdjustService {
         reported.vibrance = vibrance
         reported.saturation = saturation
         lastAutoColorPlanForTesting = reported
-        print(String(format: "AUTO COLOR · chroma p50 %.4f p95 %.4f · coloured %.1f%% "
+        let colorMsg = String(format: "AUTO COLOR · chroma p50 %.4f p95 %.4f · coloured %.1f%% "
                      + "→ vibrance %+.2f (was %+.2f) · saturation %+.2f (was %+.2f, unguarded %+.2f, "
                      + "new clip %d, skin %+.1f%%) · final p50 %.4f p95 %.4f",
                      initialMetrics.chromaP50, initialMetrics.chromaP95,
@@ -471,7 +477,8 @@ public final class AutoAdjustService {
                      vibrance, source.color.vibrance,
                      saturation, source.color.saturation, reported.unguardedSaturation,
                      reported.newClippedPixels, reported.skinChromaChange * 100,
-                     finalMetrics.chromaP50, finalMetrics.chromaP95))
+                     finalMetrics.chromaP50, finalMetrics.chromaP95)
+        PhotonsLog.auto.info("\(colorMsg, privacy: .public)")
         // 2026-11-27: **绝对**写回。plan 是从归零测量解出来的，所以用户手推到 +20 而 plan 说 +8 时，
         // 结果是 8（自动色彩覆盖手改值），不再是旧口径的「只升不降」。只有「与文档已相同」才是 no-op ——
         // 那也是连点两次的第二下成为真正不动点的原因。
@@ -480,9 +487,10 @@ public final class AutoAdjustService {
             let reason: AutoColorNoOpReason = initialMetrics.coloredFraction < AutoColor.minimumColoredFraction
                 ? .tooGrey : .alreadySaturated
             lastAutoColorNoOpReasonForTesting = reason
-            print(reason == .tooGrey
+            let msg = reason == .tooGrey
                   ? "AUTO COLOR · 画面几乎没有颜色，未写入"
-                  : "AUTO COLOR · 自动色彩的结果与当前数值相同，未写入")
+                  : "AUTO COLOR · 自动色彩的结果与当前数值相同，未写入"
+            PhotonsLog.auto.info("\(msg, privacy: .public)")
             return nil
         }
         lastAutoColorNoOpReasonForTesting = nil
