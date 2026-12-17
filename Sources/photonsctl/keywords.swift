@@ -44,3 +44,35 @@ func cmdLibraryKeywordSet(_ a: Args) throws {
     let count = try catalog.setKeywords(names, forAsset: assetID)
     note(jsonLine(["count": count]))
 }
+
+func cmdLibraryKeywordRename(_ a: Args) throws {
+    guard a.positional.count >= 5 else {
+        die("library keyword-rename <pkg> <old> <new>")
+    }
+    let catalog = openLibrary(a, index: 1)
+    let renamed: Bool
+    do {
+        renamed = try catalog.renameKeyword(from: a.positional[2], to: a.positional[3])
+    } catch {
+        die("\(error.localizedDescription)")
+    }
+    note(jsonLine(["renamed": renamed]))
+}
+
+func cmdLibraryKeywordDelete(_ a: Args) throws {
+    guard a.positional.count >= 4 else {
+        die("library keyword-delete <pkg> <name>")
+    }
+    let catalog = openLibrary(a, index: 1)
+    let deleted = try catalog.deleteKeyword(name: a.positional[2])
+    note(jsonLine(["deleted": deleted]))
+}
+
+func cmdLibraryKeywordPrune(_ a: Args) throws {
+    guard a.positional.count >= 3 else {
+        die("library keyword-prune <pkg>")
+    }
+    let catalog = openLibrary(a, index: 1)
+    let pruned = try catalog.pruneUnusedKeywords()
+    note(jsonLine(["pruned": pruned]))
+}
