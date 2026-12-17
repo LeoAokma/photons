@@ -267,9 +267,22 @@ public final class EditorWindowController: NSWindowController, NSMenuItemValidat
     private func installBrowserShortcutMonitor() {
         guard browserShortcutMonitor == nil else { return }
         browserShortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.handleBrowserMenuShortcut(event) else { return event }
-            return nil
+            guard let self else { return event }
+            if self.handleBrowserMenuShortcut(event) { return nil }
+            if self.handleLightboxEscape(event) { return nil }
+            return event
         }
+    }
+
+    /// 665 — Esc exits the lightbox when it is on and does nothing otherwise, so crop/text-field
+    /// Escape handling keeps seeing the event. The monitor and tests share this single entry point.
+    @discardableResult
+    func handleLightboxEscape(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.keyCode == 53, let window else { return false }
+        guard event.window === window || event.windowNumber == window.windowNumber else { return false }
+        guard rootView.isLightboxEnabled else { return false }
+        rootView.setLightboxEnabled(false)
+        return true
     }
 
     /// True when `event` is ⌃⌘B/⌃⌘A aimed at this editor window. The current mode's own chord is
