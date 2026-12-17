@@ -96,3 +96,18 @@ func cmdLibrarySavedFilterDelete() throws {
     let deleted = try catalog.deleteNamedFilter(name: cli.positional[3])
     note(jsonLine(["deleted": deleted]))
 }
+
+func cmdLibrarySavedFilterRename() throws {
+    let cli = SavedFilterCLI(Array(CommandLine.arguments.dropFirst()))
+    guard cli.positional.count >= 5 else {
+        die("library saved-filter-rename <pkg> <old> <new>")
+    }
+    let catalog = openSavedFilterCatalog(cli.positional[2])
+    let renamed: Bool
+    do {
+        renamed = try catalog.renameNamedFilter(from: cli.positional[3], to: cli.positional[4]) != nil
+    } catch {
+        die("\(error.localizedDescription)")
+    }
+    note(jsonLine(["renamed": renamed]))
+}

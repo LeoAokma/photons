@@ -20,10 +20,12 @@ public struct SavedFilter: Sendable, Equatable {
 
 public enum SavedFilterError: LocalizedError, Equatable {
     case emptyName
+    case duplicateName
 
     public var errorDescription: String? {
         switch self {
         case .emptyName: return "saved filter name is empty"
+        case .duplicateName: return "saved filter name already exists"
         }
     }
 }
@@ -78,6 +80,41 @@ extension Catalog {
                 """, arguments: [id, name, filterJSON, sort, createdAt])
             return SavedFilter(id: id, name: name, filterJSON: filterJSON,
                                sort: sort, createdAt: createdAt)
+        }
+    }
+
+    /// Rename the row currently named `oldName` (NOCASE match) to `newName` (trimmed).
+    /// - old missing → nil
+    /// - trimmed newName empty → throw `.emptyName`
+    /// - another row already uses newName (NOCASE) → throw `.duplicateName`
+    /// - renaming to the same spelling (case-insensitively same row) → succeeds, returns row,
+    ///   name updated to trimmed spelling; id/filter_json/sort/created_at unchanged.
+    @discardableResult
+    public func renameNamedFilter(from oldName: String, to rawNewName: String) throws -> SavedFilter? {
+        let newName = rawNewName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try dbQueue.write { db in
+            guard let row = try Row.fetchOne(db, sql: """
+                SELECT id, name, filter_json, sort, created_at
+                FROM saved_filters
+                WHERE name = ? COLLATE NOCASE
+                """, arguments: [oldName]) else { return nil }
+            guard !newName.isEmpty else { throw SavedFilterError.emptyName }
+            let id: String = row["id"]
+            if let conflict = try Row.fetchOne(db, sql: """
+                SELECT id FROM saved_filters WHERE name = ? COLLATE NOCASE
+                """, arguments: [newName]) {
+                let conflictID: String = conflict["id"]
+                if conflictID != id { throw SavedFilterError.duplicateName }
+            }
+            try db.execute(sql: "UPDATE saved_filters SET name = ? WHERE id = ?",
+                           arguments: [newName, id])
+            return SavedFilter(
+                id: id,
+                name: newName,
+                filterJSON: row["filter_json"],
+                sort: row["sort"],
+                createdAt: row["created_at"]
+            )
         }
     }
 
