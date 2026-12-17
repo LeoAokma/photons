@@ -1,0 +1,144 @@
+import Foundation
+import PhotonsCore
+
+/// 641 — output sharpening for an export: an unsharp mask applied to the display-referred `rgba`
+/// pixels after sizing/gain-map trimming and before the watermark. Default is `.identity`
+/// (`amount == 0`), so an older preset never enters this path and keeps its exact output bytes.
+public struct OutputSharpening: Sendable, Equatable, Codable {
+    /// 0…150 (percent). 0 = off.
+    public var amount: Double
+    /// 0.5…3.0 output pixels; the Gaussian σ.
+    public var radius: Double
+    /// 0…100. 0 = sharpen every pixel; larger values suppress the effect in low-contrast areas.
+    public var masking: Double
+
+    public static let identity = OutputSharpening()
+
+    public var isActive: Bool { amount > 0 }
+
+    public init(amount: Double = 0, radius: Double = 1.0, masking: Double = 0) {
+        self.amount = amount
+        self.radius = radius
+        self.masking = masking
+    }
+}
+
+public enum ExportSharpening {
+    public static let amountRange = 0.0...150.0
+    public static let radiusRange = 0.5...3.0
+    public static let maskingRange = 0.0...100.0
+
+    /// Unsharp mask on the display-referred `DisplayImage.rgba` (Float16 RGB; alpha untouched).
+    ///
+    /// `amount == 0` returns `image` unchanged (no copy). `radius` is in output pixels (separable
+    /// Gaussian, σ = radius, kernel support ±ceil(3σ), clamped edges). Masking uses one smooth
+    /// (linear) step on the pixel's luma difference against the blurred image:
+    /// `weight = min(1, |luma - luma_blurred| / threshold)` where
+    /// `threshold = 0.02 + masking/100 * 0.30`; `masking == 0` sets `weight = 1` everywhere.
+    /// `out = clamp(p + (amount/100) * weight * (p - blurred), 0, 1)` per RGB channel. Alpha,
+    /// `linear`, `primaries` and `bitDepth` pass through untouched.
+    public static func apply(_ image: DisplayImage, _ sharpening: OutputSharpening) -> DisplayImage {
+        let amount = min(max(sharpening.amount, amountRange.lowerBound), amountRange.upperBound)
+        guard amount > 0 else { return image }
+        let w = image.width, h = image.height
+        guard w > 0, h > 0, image.rgba.count == w * h * 4 else { return image }
+
+        let radius = min(max(sharpening.radius, radiusRange.lowerBound), radiusRange.upperBound)
+        let masking = min(max(sharpening.masking, maskingRange.lowerBound), maskingRange.upperBound)
+        let sigma = radius
+        let support = max(1, Int(ceil(3 * sigma)))
+
+        // Normalised 1-D Gaussian weights for offsets -support…support.
+        var kernel = [Double](repeating: 0, count: 2 * support + 1)
+        var wet = 0.0
+        for d in -support...support {
+            let v = exp(-0.5 * Double(d * d) / (sigma * sigma))
+            kernel[d + support] = v
+            wet += v
+        }
+        for i in kernel.indices { kernel[i] /= wet }
+
+        // Float RGB buffers: `src` holds the original pixels, `tmp` the horizontal blur, and `src`
+        // then receives the vertical blur (the original is still readable from `image.rgba`).
+        let pixelCount = w * h
+        var src = [Float](repeating: 0, count: pixelCount * 3)
+        var tmp = [Float](repeating: 0, count: pixelCount * 3)
+        let rgba = image.rgba
+        for i in 0..<pixelCount {
+            let o = i * 4
+            let t = i * 3
+            src[t] = Float(rgba[o])
+            src[t + 1] = Float(rgba[o + 1])
+            src[t + 2] = Float(rgba[o + 2])
+        }
+
+        // Horizontal pass with clamped edges.
+        for y in 0..<h {
+            let row = y * w
+            for x in 0..<w {
+                var r = 0.0, g = 0.0, b = 0.0
+                for k in -support...support {
+                    let sx = min(max(x + k, 0), w - 1)
+                    let t = (row + sx) * 3
+                    let weight = kernel[k + support]
+                    r += Double(src[t]) * weight
+                    g += Double(src[t + 1]) * weight
+                    b += Double(src[t + 2]) * weight
+                }
+                let t = (row + x) * 3
+                tmp[t] = Float(r)
+                tmp[t + 1] = Float(g)
+                tmp[t + 2] = Float(b)
+            }
+        }
+
+        // Vertical pass with clamped edges.
+        for y in 0..<h {
+            let row = y * w
+            for x in 0..<w {
+                var r = 0.0, g = 0.0, b = 0.0
+                for k in -support...support {
+                    let sy = min(max(y + k, 0), h - 1)
+                    let t = (sy * w + x) * 3
+                    let weight = kernel[k + support]
+                    r += Double(tmp[t]) * weight
+                    g += Double(tmp[t + 1]) * weight
+                    b += Double(tmp[t + 2]) * weight
+                }
+                let t = (row + x) * 3
+                src[t] = Float(r)
+                src[t + 1] = Float(g)
+                src[t + 2] = Float(b)
+            }
+        }
+
+        // Unsharp mask with the luma-difference mask. Rec.709 luma weights on display-referred RGB.
+        let gain = amount / 100
+        let threshold = masking > 0 ? 0.02 + (masking / 100) * 0.30 : 0
+        var out = [Float16](repeating: 0, count: pixelCount * 4)
+        for i in 0..<pixelCount {
+            let o = i * 4
+            let t = i * 3
+            let pr = Double(rgba[o]), pg = Double(rgba[o + 1]), pb = Double(rgba[o + 2])
+            let br = Double(src[t]), bg = Double(src[t + 1]), bb = Double(src[t + 2])
+            var weight = 1.0
+            if masking > 0 {
+                let luma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb
+                let lumaBlurred = 0.2126 * br + 0.7152 * bg + 0.0722 * bb
+                weight = min(1.0, abs(luma - lumaBlurred) / threshold)
+            }
+            let k = gain * weight
+            out[o] = clip(pr + k * (pr - br))
+            out[o + 1] = clip(pg + k * (pg - bg))
+            out[o + 2] = clip(pb + k * (pb - bb))
+            out[o + 3] = rgba[o + 3]
+        }
+        return DisplayImage(width: w, height: h, rgba: out,
+                            primaries: image.primaries, bitDepth: image.bitDepth,
+                            linear: image.linear)
+    }
+
+    private static func clip(_ v: Double) -> Float16 {
+        Float16(min(max(v, 0), 1))
+    }
+}

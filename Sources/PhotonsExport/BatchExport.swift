@@ -326,6 +326,12 @@ public enum BatchExporter {
                 }
             }
 
+            // 641 — output sharpening on the final-sized pixels, before the watermark. Identity
+            // (the default) does not enter this branch at all, so old exports keep their bytes.
+            if preset.outputSharpening.isActive {
+                image = ExportSharpening.apply(image, preset.outputSharpening)
+            }
+
             // 180 — 水印画在最终像素上（编码前）。HDR 增益图导出只画在 SDR 基础图上：
             // `Watermark.apply` 默认只改 `rgba`，`linear` 原样透传，所以增益图（linear/base 的比值）
             // 在水印像素上是 0 增益 ⇒ 水印待在 SDR 电平里，不会跑到 HDR 头部空间。

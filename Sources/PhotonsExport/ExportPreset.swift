@@ -426,6 +426,10 @@ public struct ExportPreset: Sendable, Equatable {
     /// 180 — 0…100，0 = 不画。默认 60。
     public var watermarkOpacity: Double
 
+    /// 641 — 导出时的 USM 输出锐化（显示域、尺寸调整之后、水印之前）。默认 `.identity` = 关闭，
+    /// 旧预设不写这个键、导出字节不变。
+    public var outputSharpening: OutputSharpening
+
     public init(name: String? = nil,
                 format: ExportFormat = .jpeg,
                 longEdge: Int? = nil,
@@ -447,7 +451,8 @@ public struct ExportPreset: Sendable, Equatable {
                 removeLocation: Bool = false,
                 watermarkText: String = "",
                 watermarkPosition: WatermarkPosition = .bottomRight,
-                watermarkOpacity: Double = 60) {
+                watermarkOpacity: Double = 60,
+                outputSharpening: OutputSharpening = .identity) {
         self.name = name
         self.format = format
         self.longEdge = longEdge
@@ -480,6 +485,7 @@ public struct ExportPreset: Sendable, Equatable {
         self.watermarkText = watermarkText
         self.watermarkPosition = watermarkPosition
         self.watermarkOpacity = watermarkOpacity
+        self.outputSharpening = outputSharpening
     }
 
     // MARK: derived
@@ -700,6 +706,7 @@ extension ExportPreset: Codable {
         case ppi
         case sdrToneMapping
         case watermarkText, watermarkPosition, watermarkOpacity
+        case outputSharpening
     }
 
     public init(from decoder: Decoder) throws {
@@ -736,6 +743,8 @@ extension ExportPreset: Codable {
         self.watermarkPosition = try c.decodeIfPresent(String.self, forKey: .watermarkPosition)
             .flatMap(WatermarkPosition.init(rawValue:)) ?? .default
         self.watermarkOpacity = try c.decodeIfPresent(Double.self, forKey: .watermarkOpacity) ?? 60
+        self.outputSharpening = try c.decodeIfPresent(OutputSharpening.self,
+                                                       forKey: .outputSharpening) ?? .identity
     }
 
     /// New-in-099 keys are written only when they are not the default. That is what makes a preset
@@ -774,6 +783,10 @@ extension ExportPreset: Codable {
             try c.encode(watermarkPosition.rawValue, forKey: .watermarkPosition)
         }
         if watermarkOpacity != 60 { try c.encode(watermarkOpacity, forKey: .watermarkOpacity) }
+        // 641 — omitted while identity, so a pre-641 preset re-encodes byte-for-byte.
+        if outputSharpening != .identity {
+            try c.encode(outputSharpening, forKey: .outputSharpening)
+        }
     }
 }
 
