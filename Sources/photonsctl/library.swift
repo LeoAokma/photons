@@ -28,7 +28,8 @@ func cmdLibrary(_ a: Args) throws {
     guard let sub = a.positional.first else {
         die("library needs a subcommand: create | import | rescan | assets | stats | verify | develop"
             + " | copy-settings | paste-settings | albums | album-create | album-rename | album-delete"
-            + " | album-add | album-remove | album-assets")
+            + " | album-add | album-remove | album-assets"
+            + " | keywords | keyword-add | keyword-remove | keyword-set")
     }
 
     switch sub {
@@ -236,6 +237,20 @@ func cmdLibrary(_ a: Args) throws {
             note("album      \(album.name)  \(ids.count) photos")
         }
 
+    // MARK: 关键词
+
+    case "keywords":
+        try cmdLibraryKeywords(a)
+
+    case "keyword-add":
+        try cmdLibraryKeywordAdd(a)
+
+    case "keyword-remove":
+        try cmdLibraryKeywordRemove(a)
+
+    case "keyword-set":
+        try cmdLibraryKeywordSet(a)
+
     case "stats":
         guard a.positional.count >= 2 else { die("library stats <pkg>") }
         let catalog = openLibrary(a, index: 1)
@@ -285,6 +300,7 @@ func cmdLibrary(_ a: Args) throws {
     default:
         die("unknown library subcommand '\(sub)' (create|import|rescan|assets|stats|verify|develop"
             + "|copy-settings|paste-settings|albums|album-create|album-rename|album-delete"
-            + "|album-add|album-remove|album-assets)")
+            + "|album-add|album-remove|album-assets"
+            + "|keywords|keyword-add|keyword-remove|keyword-set)")
     }
 }
