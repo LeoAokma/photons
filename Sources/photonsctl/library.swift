@@ -29,7 +29,8 @@ func cmdLibrary(_ a: Args) throws {
         die("library needs a subcommand: create | import | rescan | assets | stats | verify | develop"
             + " | copy-settings | paste-settings | albums | album-create | album-rename | album-delete"
             + " | album-add | album-remove | album-assets"
-            + " | keywords | keyword-add | keyword-remove | keyword-set")
+            + " | keywords | keyword-add | keyword-remove | keyword-set"
+            + " | saved-filters | saved-filter-save | saved-filter-delete")
     }
 
     switch sub {
@@ -251,6 +252,17 @@ func cmdLibrary(_ a: Args) throws {
     case "keyword-set":
         try cmdLibraryKeywordSet(a)
 
+    // MARK: 保存的筛选（643）
+
+    case "saved-filters":
+        try cmdLibrarySavedFilters()
+
+    case "saved-filter-save":
+        try cmdLibrarySavedFilterSave()
+
+    case "saved-filter-delete":
+        try cmdLibrarySavedFilterDelete()
+
     case "stats":
         guard a.positional.count >= 2 else { die("library stats <pkg>") }
         let catalog = openLibrary(a, index: 1)
@@ -301,6 +313,7 @@ func cmdLibrary(_ a: Args) throws {
         die("unknown library subcommand '\(sub)' (create|import|rescan|assets|stats|verify|develop"
             + "|copy-settings|paste-settings|albums|album-create|album-rename|album-delete"
             + "|album-add|album-remove|album-assets"
-            + "|keywords|keyword-add|keyword-remove|keyword-set)")
+            + "|keywords|keyword-add|keyword-remove|keyword-set"
+            + "|saved-filters|saved-filter-save|saved-filter-delete)")
     }
 }
