@@ -821,6 +821,7 @@ guard let cmd = argv.first else {
       photonsctl library rescan  <pkg> [--json]
       photonsctl library assets  <pkg> [--rating N] [--camera key] [--since YYYY-MM-DD] [--limit N] [--json]
       photonsctl library stats   <pkg> [--json]
+      photonsctl maintain <pkg> [--json] [--vacuum]
       photonsctl library verify  <pkg> [--rehash] [--json]
       photonsctl library copy-settings  <pkg> --asset <id> [--out file.json]
       photonsctl library paste-settings <pkg> --asset <id> --from <file.json|->
@@ -879,6 +880,7 @@ do {
     case "detail":    try cmdDetail(rest)
     case "ca-estimate": try cmdCaEstimate(rest)
     case "library":  try cmdLibrary(rest)
+    case "maintain": try cmdMaintain(rest)
     case "preset":   try cmdPreset(rest)
     case "xmp":      try cmdXMP(rest)
     case "export":   try cmdExport(rest)
