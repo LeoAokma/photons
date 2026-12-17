@@ -118,14 +118,22 @@ public enum HDREncoding {
         // made every PQ container (PNG/TIFF/HEIC/AVIF) upside down while SDR/HLG/gain map stayed
         // upright. `ExportOrientationTests` pins all paths to the SDR row order.
         let w = image.width, h = image.height
-        let data = linear.rgba.withUnsafeBufferPointer { Data(buffer: $0) }
-        let ci = CIImage(bitmapData: data, bytesPerRow: w * 8,
-                         size: CGSize(width: w, height: h), format: .RGBAh, colorSpace: source)
-        // Pin both working and output space: letting Core Image pick a working space would route a
-        // P3 picture through linear sRGB before the Rec.2020 conversion.
-        let context = CIContext(options: [.workingColorSpace: source, .outputColorSpace: target])
-        guard let out = context.createCGImage(ci, from: ci.extent, format: .RGBA16,
-                                              colorSpace: target) else {
+        // 640 — hand the buffer to `CIImage` without copying the whole linear frame (483 MB at
+        // 60 MP). The no-copy `Data` never escapes this closure; `linear` (the parameter) keeps
+        // its storage alive until `createCGImage` has finished reading it.
+        let out: CGImage? = linear.rgba.withUnsafeBufferPointer { buf -> CGImage? in
+            guard let base = buf.baseAddress else { return nil }
+            let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: base),
+                            count: w * h * 8, deallocator: .none)
+            let ci = CIImage(bitmapData: data, bytesPerRow: w * 8,
+                             size: CGSize(width: w, height: h), format: .RGBAh, colorSpace: source)
+            // Pin both working and output space: letting Core Image pick a working space would route a
+            // P3 picture through linear sRGB before the Rec.2020 conversion.
+            let context = CIContext(options: [.workingColorSpace: source, .outputColorSpace: target])
+            return context.createCGImage(ci, from: ci.extent, format: .RGBA16,
+                                         colorSpace: target)
+        }
+        guard let out else {
             throw ExportError.encodeFailed("Core Image could not convert to \(kind.displayName)")
         }
         return out
@@ -161,22 +169,26 @@ public enum HDREncoding {
     private static func hlgCGImage(_ linear: LinearPixels,
                                    colorSpace: CGColorSpace) throws -> CGImage {
         let w = linear.width, h = linear.height
-        var words = [UInt16](repeating: 0, count: w * h * 4)
-        for i in stride(from: 0, to: words.count, by: 4) {
-            let alpha = Double(min(max(Float(linear.rgba[i + 3]), 0), 1))
-            for c in 0..<3 {
-                let signal = HLGCurve.signal(forLinear: Double(Float(linear.rgba[i + c])))
-                // premultipliedLast: the exporter's frames are opaque, but keep the semantics.
-                let code = min(max((signal * alpha * 65535.0).rounded(), 0), 65535)
-                words[i + c] = UInt16(code)
+        // 640 — write directly into the single `Data` that backs the provider; no intermediate
+        // `[UInt16]` plus full-frame copy (483 MB at 60 MP).
+        var data = Data(count: w * h * 4 * MemoryLayout<UInt16>.size)
+        data.withUnsafeMutableBytes { raw in
+            let words = raw.bindMemory(to: UInt16.self)
+            for i in stride(from: 0, to: words.count, by: 4) {
+                let alpha = Double(min(max(Float(linear.rgba[i + 3]), 0), 1))
+                for c in 0..<3 {
+                    let signal = HLGCurve.signal(forLinear: Double(Float(linear.rgba[i + c])))
+                    // premultipliedLast: the exporter's frames are opaque, but keep the semantics.
+                    let code = min(max((signal * alpha * 65535.0).rounded(), 0), 65535)
+                    words[i + c] = UInt16(code)
+                }
+                words[i + 3] = UInt16((alpha * 65535.0).rounded())
             }
-            words[i + 3] = UInt16((alpha * 65535.0).rounded())
         }
         // DisplayImage is top-row first, which is also CGImage's row order — no flip here.
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue
                                 | CGBitmapInfo.byteOrder16Little.rawValue)
-        guard let provider = CGDataProvider(
-                data: Data(words.withUnsafeBufferPointer { Data(buffer: $0) }) as CFData),
+        guard let provider = CGDataProvider(data: data as CFData),
               let cg = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
                                bytesPerRow: w * 8, space: colorSpace, bitmapInfo: info,
                                provider: provider, decode: nil, shouldInterpolate: false,
