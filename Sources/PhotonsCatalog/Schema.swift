@@ -17,6 +17,7 @@ import GRDB
 /// | v9 | `asset_histograms` — durable per-asset histogram bins (534) |
 /// | v10 | assets(quick_hash, size, mtime) 索引（617） |
 /// | v11 | 清孤儿 asset_histograms（628） |
+/// | v12 | saved_filters — 命名保存的筛选（643） |
 ///
 /// **Naming deviation, deliberate:** the task that introduced v3 calls the stack table
 /// `edit_history(asset_id, seq, label, develop_json, created_at)`. v1 already created exactly that
@@ -26,7 +27,7 @@ import GRDB
 /// write timestamp and a place to park blobs that will not decode.
 public enum Schema {
     /// Bump on every additive migration; `PRAGMA user_version` follows it.
-    public static let version = 11
+    public static let version = 12
     /// Version of the identity-hash recipe. Bump when `content_hash` changes meaning.
     public static let uniqueHashVersion = 1
 
@@ -57,6 +58,7 @@ public enum Schema {
         Step(name: "v9") { db in try db.execute(sql: v9) },
         Step(name: "v10") { db in try db.execute(sql: v10) },
         Step(name: "v11") { db in try db.execute(sql: v11) },
+        Step(name: "v12") { db in try db.execute(sql: v12) },
     ]
 
     static var migrator: DatabaseMigrator {
@@ -476,5 +478,21 @@ public enum Schema {
     /// on a healthy library deletes nothing.
     private static let v11 = """
     DELETE FROM asset_histograms WHERE asset_id NOT IN (SELECT id FROM assets);
+    """
+
+    // MARK: - v12
+
+    /// 命名保存的筛选（643）。`filter_json` 视为不透明字符串；name 唯一且大小写不敏感，
+    /// `IF NOT EXISTS` 让丢失版本戳的库重放为 no-op。
+    private static let v12 = """
+    CREATE TABLE IF NOT EXISTS saved_filters(
+      id          TEXT PRIMARY KEY,
+      name        TEXT NOT NULL,
+      filter_json TEXT NOT NULL,
+      sort        TEXT,
+      created_at  TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_filters_name
+        ON saved_filters(name COLLATE NOCASE);
     """
 }
