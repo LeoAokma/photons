@@ -8,6 +8,11 @@ import ImageIO
 //
 //   photonsctl export batch <pkg> --out <dir> --preset <preset.json>
 //                          [--ids id… | --rating N] [--limit N] [--concurrency 2] [--json]
+//                          [--sharpen-amount <num>] [--sharpen-radius <num>]
+//                          [--sharpen-masking <num>] [--resampling <area|lanczos3>]
+//
+// 658 — the optional override flags are applied on top of the loaded preset for this invocation
+// only; the preset file itself is never rewritten.
 //
 // One row per asset, rendered through the same graph as the screen (D12: export = scale 1,
 // headroom 1) and encoded by `Exporter`. Everything export-shaped lives in `PhotonsExport`; this
@@ -49,7 +54,9 @@ func cmdExport(_ a: Args) throws {
 func cmdExportBatch(_ a: Args) throws {
     guard a.positional.count >= 2 else {
         die("export batch <pkg> --out <dir> --preset <file.json> "
-            + "[--ids id… | --rating N] [--limit N] [--json]")
+            + "[--ids id… | --rating N] [--limit N] [--json] "
+            + "[--sharpen-amount <num>] [--sharpen-radius <num>] "
+            + "[--sharpen-masking <num>] [--resampling <area|lanczos3>]")
     }
     guard let outPath = a.value("--out") else { die("export batch needs --out <dir>") }
     guard let presetPath = exportFlag("--preset") else {
@@ -59,7 +66,34 @@ func cmdExportBatch(_ a: Args) throws {
     guard FileManager.default.fileExists(atPath: presetURL.path) else {
         die("no such preset: \(presetURL.path)")
     }
-    let preset = try ExportPreset.load(from: presetURL)
+    var preset = try ExportPreset.load(from: presetURL)
+
+    // MARK: 658 — per-invocation overrides on top of the preset file.
+    // The override flags are not in `Args.valueFlags` (main.swift), so like `--preset` and
+    // `--concurrency` they are also read directly from argv via `exportFlag`.
+    func stringOverride(_ flag: String) -> String? {
+        a.value(flag) ?? exportFlag(flag)
+    }
+    func doubleOverride(_ flag: String) -> Double? {
+        guard let raw = stringOverride(flag) else { return nil }
+        guard let v = Double(raw), v.isFinite else { die("\(flag) expects a number") }
+        return v
+    }
+    let resamplingRaw = stringOverride("--resampling")
+    var resamplingOverride: ExportResampling?
+    if let resamplingRaw {
+        guard let r = ExportResampling(rawValue: resamplingRaw) else {
+            die("--resampling must be one of area, lanczos3")
+        }
+        resamplingOverride = r
+    }
+    let overrides = ExportOverrides(
+        sharpeningAmount: doubleOverride("--sharpen-amount"),
+        sharpeningRadius: doubleOverride("--sharpen-radius"),
+        sharpeningMasking: doubleOverride("--sharpen-masking"),
+        resampling: resamplingOverride)
+    overrides.apply(to: &preset)
+
     let outDir = URL(fileURLWithPath: (outPath as NSString).expandingTildeInPath)
     let catalog = openLibrary(a, index: 1)
 
