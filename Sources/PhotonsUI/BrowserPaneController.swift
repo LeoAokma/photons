@@ -949,8 +949,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
             // silent for exactly this reason).
             if session.isOpen, !loggedMissingCache {
                 loggedMissingCache = true
-                FileHandle.standardError.write(Data(
-                    "photons: thumbnail cache unavailable for \(session.libraryURL?.path ?? "?") — the photo list cannot draw images\n".utf8))
+                PhotonsLog.ui.error("thumbnail cache unavailable for \(session.libraryURL?.path ?? "?") — the photo list cannot draw images")
             }
             return nil
         }

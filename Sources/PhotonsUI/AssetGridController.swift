@@ -1095,8 +1095,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
             // stayed invisible for a whole milestone.
             if session.isOpen, !loggedMissingCache {
                 loggedMissingCache = true
-                FileHandle.standardError.write(Data(
-                    "photons: thumbnail cache unavailable for \(session.libraryURL?.path ?? "?") — grid cells stay placeholders\n".utf8))
+                PhotonsLog.ui.error("thumbnail cache unavailable for \(session.libraryURL?.path ?? "?") — grid cells stay placeholders")
             }
             return nil
         }

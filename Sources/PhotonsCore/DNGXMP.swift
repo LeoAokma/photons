@@ -796,7 +796,7 @@ struct TIFFFile {
         if !failures.isEmpty {
             // One warning, not one per attribute, and never a thrown error: the image and the XMP are
             // already written; a metadata restore is best effort.
-            NSLog("photons: 保存已成功，但元数据未能全部还原（\(url.lastPathComponent)）：\(failures.joined(separator: "、"))")
+            PhotonsLog.decode.error("保存已成功，但元数据未能全部还原（\(url.lastPathComponent)）：\(failures.joined(separator: "、"))")
         }
     }
 
