@@ -26,22 +26,26 @@ final class SavedFilterMenu660Tests: XCTestCase {
             .saveCurrent,
             .apply("夜景"),
             .apply("人像"),
+            .rename("夜景"),
+            .rename("人像"),
             .delete("夜景"),
             .delete("人像"),
         ])
-        XCTAssertEqual(entries.map(\.enabled), [true, true, true, true, true])
-        guard entries.count == 5 else { return }
+        XCTAssertEqual(entries.map(\.enabled), [true, true, true, true, true, true, true])
+        guard entries.count == 7 else { return }
         XCTAssertTrue(entries[0].title.contains("保存当前筛选"))
         XCTAssertTrue(entries[1].title.contains("夜景"))
         XCTAssertTrue(entries[2].title.contains("人像"))
         XCTAssertTrue(entries[3].title.contains("夜景"))
         XCTAssertTrue(entries[4].title.contains("人像"))
+        XCTAssertTrue(entries[5].title.contains("夜景"))
+        XCTAssertTrue(entries[6].title.contains("人像"))
 
         bar.update(filter: .none, cameraKeys: [])
         entries = bar.savedFilterMenuEntries()
         XCTAssertEqual(entries.first?.command, .saveCurrent)
         XCTAssertEqual(entries.first?.enabled, false)
-        XCTAssertEqual(entries.count, 5, "其它条目仍在")
+        XCTAssertEqual(entries.count, 7, "其它条目仍在")
 
         names = []
         entries = bar.savedFilterMenuEntries()

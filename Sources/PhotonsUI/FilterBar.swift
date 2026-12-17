@@ -406,6 +406,7 @@ final class FilterChecklistController: NSViewController {
 public enum SavedFilterMenuCommand: Equatable, Sendable {
     case saveCurrent
     case apply(String)
+    case rename(String)
     case delete(String)
 }
 
@@ -509,6 +510,7 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
     public var savedFiltersProvider: (() -> [String])?
     public var onSaveSavedFilter: ((String) -> Void)?
     public var onApplySavedFilter: ((String) -> Void)?
+    public var onRenameSavedFilter: ((String, String) -> Void)?
     public var onDeleteSavedFilter: ((String) -> Void)?
 
     private let dimensionButton = NSButton(title: "", target: nil, action: nil)
@@ -1075,6 +1077,11 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
                                                 enabled: true))
         }
         for name in names {
+            entries.append(SavedFilterMenuEntry(title: Loc.t("重命名「{0}」…", name),
+                                                command: .rename(name),
+                                                enabled: true))
+        }
+        for name in names {
             entries.append(SavedFilterMenuEntry(title: Loc.t("删除「{0}」", name),
                                                 command: .delete(name),
                                                 enabled: true))
@@ -1098,6 +1105,17 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
             performSaveCurrentFilter(named: field.stringValue)
         case .apply(let name):
             onApplySavedFilter?(name)
+        case .rename(let old):
+            let alert = NSAlert()
+            alert.messageText = Loc.t("重命名已保存筛选")
+            alert.addButton(withTitle: Loc.t("好"))
+            alert.addButton(withTitle: Loc.t("取消"))
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+            field.stringValue = old
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            performRenameSavedFilter(from: old, to: field.stringValue)
         case .delete(let name):
             onDeleteSavedFilter?(name)
         }
@@ -1111,6 +1129,12 @@ public final class FilterBarView: NSView, NSPopoverDelegate {
 
     public func saveSavedFilterForTesting(named name: String) {
         performSaveCurrentFilter(named: name)
+    }
+
+    public func performRenameSavedFilter(from old: String, to new: String) {
+        let trimmed = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        onRenameSavedFilter?(old, trimmed)
     }
 
     public func savedFilterContextMenu() -> NSMenu {
