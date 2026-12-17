@@ -130,6 +130,21 @@ public enum FilterPersistence {
         return CatalogFilter(slots: slots)
     }
 
+    /// Deterministic (sorted keys) JSON for a `CatalogFilter`'s stored shape — the `filter_json` saved
+    /// in `Catalog.saved_filters` (643). Empty → nil.
+    public static func storedJSON(from filter: CatalogFilter) -> String? {
+        guard !filter.slots.isEmpty else { return nil }
+        return encoded(stored(from: filter))
+    }
+
+    /// `StoredFilter` JSON → `CatalogFilter`; same lossy/total rules as `filter(from:)` (unknown
+    /// dimension dropped, duplicate first wins, max 5 slots, version ≠ 1 → nil). Garbage → nil.
+    public static func filter(fromStoredJSON json: String) -> CatalogFilter? {
+        guard let data = json.data(using: .utf8),
+              let stored = try? JSONDecoder().decode(StoredFilter.self, from: data) else { return nil }
+        return filter(from: stored)
+    }
+
     /// Persist `filter` for one library. Returns whether anything was written — an unchanged blob is
     /// not rewritten, which is what keeps a restore from bouncing straight back into a save.
     @discardableResult
