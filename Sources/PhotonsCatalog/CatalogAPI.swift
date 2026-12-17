@@ -108,12 +108,17 @@ public struct AssetFilter: Sendable {
     /// `EXISTS` 让这条子句可以被单独摘掉（facet 的 `excluding` 不需要它），也不需要 `DISTINCT`。
     public var albumIds: [String]
 
+    /// 669 — case-insensitive ASCII substring match on `assets.filename` (SQLite `instr(lower(...))`).
+    /// `nil` or empty = no constraint. `%` / `_` are ordinary characters (no LIKE wildcards).
+    public var filenameContains: String?
+
     public init(ratingAtLeast: Int? = nil, cameraKey: String? = nil, sinceLocalDate: String? = nil,
                 includeDeleted: Bool = false, limit: Int = 200,
                 flagEquals: String? = nil, colorLabelEquals: String? = nil,
                 folders: [FolderSelection] = [],
                 criteria: [FilterCriterion] = [],
-                albumIds: [String] = []) {
+                albumIds: [String] = [],
+                filenameContains: String? = nil) {
         self.ratingAtLeast = ratingAtLeast
         self.cameraKey = cameraKey
         self.sinceLocalDate = sinceLocalDate
@@ -124,6 +129,7 @@ public struct AssetFilter: Sendable {
         self.folders = folders
         self.criteria = criteria
         self.albumIds = albumIds
+        self.filenameContains = filenameContains
     }
 
     /// `"day2/"` → `"day2"`, `"/day2//sub/"` → `"day2/sub"`, `""`/`nil` → `nil` (= the whole root).
