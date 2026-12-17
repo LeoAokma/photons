@@ -97,7 +97,11 @@ public struct MaskListPanel: View {
         // 139 — the picker is a mode on the canvas, so leaving the mask (or the photo) must not leave
         // it armed for a click that now means something else. Esc is handled by the canvas itself.
         .onChange(of: session.selectedMaskID) { _, _ in cancelMaskEyedropper() }
-        .onChange(of: session.anchorID) { _, _ in cancelMaskEyedropper() }
+        .onChange(of: session.anchorID) { _, _ in
+            cancelMaskEyedropper()
+            session.refreshSemanticAvailability()
+        }
+        .onAppear { session.refreshSemanticAvailability() }
         .onDisappear { cancelMaskEyedropper() }
     }
 
@@ -146,6 +150,10 @@ public struct MaskListPanel: View {
                             Button(semantic.displayName) {
                                 session.createMask(.semantic, semanticKind: semantic)
                             }
+                            .disabled(!session.isSemanticKindAvailable(semantic))
+                            .help(session.isSemanticKindAvailable(semantic)
+                                  ? ""
+                                  : Loc.t("该文件没有系统语义 matte（天空/头发/皮肤/牙齿/眼镜仅系统 matte 提供）"))
                         }
                     }
                 } else {
