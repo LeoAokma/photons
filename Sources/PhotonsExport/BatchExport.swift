@@ -615,6 +615,8 @@ public enum DisplayResample {
     /// 644 — Lanczos3: center-aligned coordinates, clamp-to-edge, 3-lobe windowed sinc,
     /// normalized weights, horizontal then vertical pass over RGBA. The linear companion is a
     /// passthrough (never resampled), matching the existing DisplayImage contract.
+    /// 667 — both passes run per-row via `concurrentPerform`; arithmetic is unchanged, output is
+    /// bit-identical to the serial implementation.
     private static func fitLanczos3(_ image: DisplayImage, tw: Int, th: Int) -> DisplayImage {
         func kernel(_ x: Double) -> Double {
             if x == 0 { return 1 }
@@ -642,39 +644,55 @@ public enum DisplayResample {
         }
 
         let w = image.width, h = image.height
+        guard w > 0, h > 0, tw > 0, th > 0 else {
+            return DisplayImage(width: tw, height: th,
+                                rgba: [Float16](repeating: 0, count: tw * th * 4),
+                                primaries: image.primaries, bitDepth: image.bitDepth,
+                                linear: image.linear)
+        }
         let src = image.rgba
+        let hs = (0..<tw).map { taps(dst: $0, srcSize: w, dstSize: tw) }
+        let vs = (0..<th).map { taps(dst: $0, srcSize: h, dstSize: th) }
         var horizontal = [Double](repeating: 0, count: h * tw * 4)
-        for y in 0..<h {
-            for x in 0..<tw {
-                let xs = taps(dst: x, srcSize: w, dstSize: tw)
-                let o = (y * tw + x) * 4
-                var r = 0.0, g = 0.0, b = 0.0, a = 0.0
-                for (sx, weight) in xs {
-                    let i = (y * w + sx) * 4
-                    r += Double(src[i]) * weight
-                    g += Double(src[i + 1]) * weight
-                    b += Double(src[i + 2]) * weight
-                    a += Double(src[i + 3]) * weight
+        src.withUnsafeBufferPointer { srcBuf in
+            horizontal.withUnsafeMutableBufferPointer { horizontalBuf in
+                DispatchQueue.concurrentPerform(iterations: h) { y in
+                    for x in 0..<tw {
+                        let xs = hs[x]
+                        let o = (y * tw + x) * 4
+                        var r = 0.0, g = 0.0, b = 0.0, a = 0.0
+                        for (sx, weight) in xs {
+                            let i = (y * w + sx) * 4
+                            r += Double(srcBuf[i]) * weight
+                            g += Double(srcBuf[i + 1]) * weight
+                            b += Double(srcBuf[i + 2]) * weight
+                            a += Double(srcBuf[i + 3]) * weight
+                        }
+                        horizontalBuf[o] = r; horizontalBuf[o + 1] = g
+                        horizontalBuf[o + 2] = b; horizontalBuf[o + 3] = a
+                    }
                 }
-                horizontal[o] = r; horizontal[o + 1] = g
-                horizontal[o + 2] = b; horizontal[o + 3] = a
             }
         }
         var out = [Float16](repeating: 0, count: tw * th * 4)
-        for y in 0..<th {
-            let ys = taps(dst: y, srcSize: h, dstSize: th)
-            for x in 0..<tw {
-                let o = (y * tw + x) * 4
-                var r = 0.0, g = 0.0, b = 0.0, a = 0.0
-                for (sy, weight) in ys {
-                    let i = (sy * tw + x) * 4
-                    r += horizontal[i] * weight
-                    g += horizontal[i + 1] * weight
-                    b += horizontal[i + 2] * weight
-                    a += horizontal[i + 3] * weight
+        horizontal.withUnsafeBufferPointer { horizontalBuf in
+            out.withUnsafeMutableBufferPointer { outBuf in
+                DispatchQueue.concurrentPerform(iterations: th) { y in
+                    let ys = vs[y]
+                    for x in 0..<tw {
+                        let o = (y * tw + x) * 4
+                        var r = 0.0, g = 0.0, b = 0.0, a = 0.0
+                        for (sy, weight) in ys {
+                            let i = (sy * tw + x) * 4
+                            r += horizontalBuf[i] * weight
+                            g += horizontalBuf[i + 1] * weight
+                            b += horizontalBuf[i + 2] * weight
+                            a += horizontalBuf[i + 3] * weight
+                        }
+                        outBuf[o] = clip01(r); outBuf[o + 1] = clip01(g)
+                        outBuf[o + 2] = clip01(b); outBuf[o + 3] = clip01(a)
+                    }
                 }
-                out[o] = clip01(r); out[o + 1] = clip01(g)
-                out[o + 2] = clip01(b); out[o + 3] = clip01(a)
             }
         }
         return DisplayImage(width: tw, height: th, rgba: out,
