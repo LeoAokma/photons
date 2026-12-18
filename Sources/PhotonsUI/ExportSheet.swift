@@ -120,6 +120,16 @@ public enum UIExportRenderer {
             guard let frame = try graph.render(edit, options: hdr).display else {
                 throw UIExportError.noPixels(item.name)
             }
+            // 752 — PQ/HLG `Exporter.write` only reads the linear companion (`HDREncoding`), so the
+            // SDR projection below (peak scan + Core Image tone map + OETF) would be thrown away.
+            // Return the linear frame as both halves; `.gainMap` still needs the real SDR base.
+            if preset.hdrKind == .hlg || preset.hdrKind == .pq {
+                return DisplayImage(width: frame.width, height: frame.height,
+                                    rgba: frame.rgba,
+                                    primaries: frame.primaries,
+                                    bitDepth: preset.effectiveBitDepth,
+                                    linear: LinearPixels(frame))
+            }
             // `s4_display_linear` already applied the primaries matrix, so this is tone map + OETF
             // only. 112 — the SDR base gets the same `-r`/`-R` global roll-off toGainMapHDR uses.
             return LinearPixels(frame).displaySDR(bitDepth: preset.effectiveBitDepth,

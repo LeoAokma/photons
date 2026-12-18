@@ -202,11 +202,39 @@ func cmdExportBatch(_ a: Args) throws {
                                                       whiteBalance: exportWhiteBalance),
                                     textureRetention: .none)
         defer { graph.releaseAllTextures() }
+        let renderScale = scale / Double(decodeScale)
+        let linearRender: () throws -> DisplayImage = {
+            let linearDisplay = DisplayOptions(primaries: preset.colorSpace,
+                                               bitDepth: 16,
+                                               headroom: 1,
+                                               linearOutput: true)
+            let linearResult = try graph.render(edit, options: RenderOptions(canvas: nil,
+                                                                             scale: renderScale,
+                                                                             display: linearDisplay,
+                                                                             useCache: false,
+                                                                             wantsPixels: true))
+            guard let linear = linearResult.display else {
+                throw BatchExportError.noPixels(item.name)
+            }
+            return linear
+        }
+        // 752 — PQ/HLG `Exporter.write` goes straight to `HDREncoding.write`, which reads only the
+        // linear companion. The SDR render below (and its full-frame readback) is discarded for
+        // those kinds, so do only the linear render and carry its pixels as the unused SDR base
+        // (same width/height/primaries, so sharpening/watermark keep their input shape).
+        if preset.isHDR && (preset.hdrKind == .hlg || preset.hdrKind == .pq) {
+            let linear = try linearRender()
+            return DisplayImage(width: linear.width, height: linear.height,
+                                rgba: linear.rgba,
+                                primaries: linear.primaries,
+                                bitDepth: preset.effectiveBitDepth,
+                                linear: LinearPixels(linear))
+        }
         let display = DisplayOptions(primaries: preset.colorSpace,
                                      bitDepth: preset.effectiveBitDepth,
                                      headroom: 1)
         let options = RenderOptions(canvas: nil,
-                                    scale: scale / Double(decodeScale),
+                                    scale: renderScale,
                                     display: display,
                                     useCache: false,
                                     wantsPixels: true)
@@ -221,18 +249,7 @@ func cmdExportBatch(_ a: Args) throws {
         // picture ceiling** — the exit clamps to `DisplayOptions.highlightCeiling` after the matrix,
         // so an HDR file cannot keep highlights the screen would have cut.
         guard preset.isHDR else { return pixels }
-        let linearDisplay = DisplayOptions(primaries: preset.colorSpace,
-                                           bitDepth: 16,
-                                           headroom: 1,
-                                           linearOutput: true)
-        let linearResult = try graph.render(edit, options: RenderOptions(canvas: nil,
-                                                                        scale: scale / Double(decodeScale),
-                                                                        display: linearDisplay,
-                                                                        useCache: false,
-                                                                        wantsPixels: true))
-        guard let linear = linearResult.display else {
-            throw BatchExportError.noPixels(item.name)
-        }
+        let linear = try linearRender()
         return pixels.withLinear(LinearPixels(linear))
     }
 
