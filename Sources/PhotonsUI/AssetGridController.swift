@@ -1047,7 +1047,8 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         if let previous = provider.placeholderImage(contentHash: asset.contentHash, display: display) {
             cell.cardView.applyThumbnail(previous, key: key, display: display)
         }
-        requestThumbnail(index: index, asset: asset, tier: tier, display: display, priority: .onScreen)
+        requestThumbnail(index: index, asset: asset, tier: tier, display: display, priority: .onScreen,
+                         document: document, key: key)
     }
 
     // MARK: thumbnails
@@ -1130,11 +1131,15 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
 
     @discardableResult
     private func requestThumbnail(index: Int, asset: Asset, tier: ThumbTier,
-                                  display: ImageSize, priority: ThumbPriority) -> Bool {
+                                  display: ImageSize, priority: ThumbPriority,
+                                  document precomputedDocument: EditModel? = nil,
+                                  key precomputedKey: ThumbKey? = nil) -> Bool {
         guard let provider = provider() else { return false }
         guard let session, let url = session.fileURL(for: asset) else { return false }
-        let document = document(for: asset)
-        let wanted = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        // 770 — `applyThumbnail` already decoded the document and derived its HD key in this tick;
+        // reuse both instead of decoding + fingerprinting the same row twice.
+        let document = precomputedDocument ?? self.document(for: asset)
+        let wanted = precomputedKey ?? ThumbnailProvider.hdJPEGKey(for: asset, document: document)
         if let pending = thumbRequests[index] {
             // Already asking for exactly this: one request per cell.
             guard pending.key.digest != wanted.digest else { return false }

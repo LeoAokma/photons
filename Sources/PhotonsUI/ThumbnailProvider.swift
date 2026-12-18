@@ -470,9 +470,66 @@ public final class ThumbnailProvider: @unchecked Sendable {
     /// The document a thumbnail must be rendered from: the live document for the anchor photo, the
     /// persisted `develop_json` for every other row. A damaged blob reads as `.neutral`, exactly like
     /// `Catalog.develop(forAsset:)` (never crash the grid on one bad row).
+    // 770 — process-wide decode cache keyed by the exact `develop_json` string (never by asset id:
+    // a row's blob changes when the edit commits, and the same id must yield the new document).
+    // Bounded to 1024 entries so importing a large library cannot grow it without limit. Bad JSON
+    // is cached as `.neutral`, exactly what the old guard returned.
+    private static let documentCacheLock = NSLock()
+    private static var documentCache: [String: EditModel] = [:]
+    private static var documentCacheOrder: [String] = []
+    private static let documentCacheLimit = 1024
+    private static var _documentDecodeCountForTesting = 0
+
+    /// 770 — decode seam for tests only; production never reads it.
+    static var documentDecodeCountForTesting: Int {
+        get {
+            documentCacheLock.lock(); defer { documentCacheLock.unlock() }
+            return _documentDecodeCountForTesting
+        }
+        set {
+            documentCacheLock.lock(); _documentDecodeCountForTesting = newValue; documentCacheLock.unlock()
+        }
+    }
+
+    /// 770 — clear the cache and the decode counter between tests.
+    static func resetDocumentCacheForTesting() {
+        documentCacheLock.lock()
+        documentCache.removeAll()
+        documentCacheOrder.removeAll()
+        _documentDecodeCountForTesting = 0
+        documentCacheLock.unlock()
+    }
+
     public static func document(from asset: Asset) -> EditModel {
-        guard let data = asset.developJson.data(using: .utf8),
-              let model = try? JSONDecoder().decode(EditModel.self, from: data) else { return .neutral }
+        let json = asset.developJson
+        documentCacheLock.lock()
+        if let cached = documentCache[json] {
+            documentCacheLock.unlock()
+            return cached
+        }
+        documentCacheLock.unlock()
+
+        let model: EditModel
+        if let data = json.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode(EditModel.self, from: data) {
+            model = decoded
+        } else {
+            model = .neutral
+        }
+
+        documentCacheLock.lock()
+        _documentDecodeCountForTesting += 1
+        if documentCache[json] == nil {
+            if documentCache.count >= documentCacheLimit {
+                let evict = min(documentCacheLimit / 2, documentCacheOrder.count)
+                for _ in 0 ..< evict {
+                    documentCache.removeValue(forKey: documentCacheOrder.removeFirst())
+                }
+            }
+            documentCache[json] = model
+            documentCacheOrder.append(json)
+        }
+        documentCacheLock.unlock()
         return model
     }
 

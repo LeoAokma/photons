@@ -680,7 +680,8 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
         if let previous = provider.placeholderImage(contentHash: asset.contentHash, display: display) {
             cell.cardView.applyThumbnail(previous, key: key, display: display)
         }
-        requestThumbnail(index: index, asset: asset, tier: tier, display: display, priority: .onScreen)
+        requestThumbnail(index: index, asset: asset, tier: tier, display: display, priority: .onScreen,
+                         document: document, key: key)
     }
 
     /// The live document for the photo on screen, the stored one for every other row (218's key
@@ -695,11 +696,14 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
     }
 
     private func requestThumbnail(index: Int, asset: Asset, tier: ThumbTier,
-                                  display: ImageSize, priority: ThumbPriority) {
+                                  display: ImageSize, priority: ThumbPriority,
+                                  document precomputedDocument: EditModel? = nil,
+                                  key precomputedKey: ThumbKey? = nil) {
         guard let provider = provider() else { return }
         guard let session, let url = session.fileURL(for: asset) else { return }
-        let document = document(for: asset)
-        let wanted = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        // 770 — reuse the document/key the cell just computed in this tick.
+        let document = precomputedDocument ?? self.document(for: asset)
+        let wanted = precomputedKey ?? ThumbnailProvider.hdJPEGKey(for: asset, document: document)
         if let pending = thumbRequests[index] {
             // One request per cell for one key.
             guard pending.key.digest != wanted.digest else { return }

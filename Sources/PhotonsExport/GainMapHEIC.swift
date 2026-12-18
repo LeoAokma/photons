@@ -149,16 +149,73 @@ public enum GainMapHEIC {
         return Double(peak)
     }
 
+    /// 772 — fuse `peak(of:)` and `coarsePeak(of:block:)` into one block-row-parallel scan, reading
+    /// each pixel once and accumulating both statistics with the exact same loop order as the two
+    /// original functions so the results are bit-identical.
+    static func peaks(of image: LinearPixels, block: Int = 3) -> (full: Double, coarse: Double) {
+        let w = image.width, h = image.height
+        let b = max(1, block)
+        guard w > 0, h > 0 else { return (0, 0) }
+        let blockRows = (h + b - 1) / b
+        let blockCols = (w + b - 1) / b
+        let rgba = image.rgba
+        var rowPeaks = [Float](repeating: 0, count: h)
+        var coarseRowPeaks = [Float](repeating: 0, count: blockRows)
+        rgba.withUnsafeBufferPointer { buf in
+            rowPeaks.withUnsafeMutableBufferPointer { fullOut in
+                coarseRowPeaks.withUnsafeMutableBufferPointer { coarseOut in
+                    DispatchQueue.concurrentPerform(iterations: blockRows) { row in
+                        let y0 = row * b
+                        var rSums = [Float](repeating: 0, count: blockCols)
+                        var gSums = [Float](repeating: 0, count: blockCols)
+                        var bSums = [Float](repeating: 0, count: blockCols)
+                        var counts = [Float](repeating: 0, count: blockCols)
+                        for yy in y0..<min(y0 + b, h) {
+                            var local: Float = 0
+                            let base = yy * w * 4
+                            var col = 0
+                            var nextColX = b
+                            for x in 0..<w {
+                                if x == nextColX { col += 1; nextColX += b }
+                                let o = base + x * 4
+                                let rr = Float(buf[o])
+                                let gg = Float(buf[o + 1])
+                                let bb = Float(buf[o + 2])
+                                local = max(local, max(rr, max(gg, bb)))
+                                rSums[col] += rr; gSums[col] += gg
+                                bSums[col] += bb; counts[col] += 1
+                            }
+                            fullOut[yy] = local
+                        }
+                        var peak: Float = 0
+                        for c in 0..<blockCols {
+                            let n = counts[c]
+                            if n > 0 { peak = max(peak, max(rSums[c] / n, max(gSums[c] / n, bSums[c] / n))) }
+                        }
+                        coarseOut[row] = peak
+                    }
+                }
+            }
+        }
+        var full: Float = 0
+        for v in rowPeaks { full = max(full, v) }
+        var coarse: Float = 0
+        for v in coarseRowPeaks { coarse = max(coarse, v) }
+        return (Double(full), Double(coarse))
+    }
+
     /// The headroom the map is normalized by: measured, then `min(full, coarse)` (spec §2.B.2), or the
     /// preset's manual value. Never below 1, so `log2` stays finite.
     public static func resolvedHeadroom(linear: LinearPixels,
                                         manual: HDRExport.Headroom) -> (peak: Double, used: Double) {
-        let full = peak(of: linear)
-        let coarse = coarsePeak(of: linear)
-        let measured = max(1.0, min(full, coarse == 0 ? full : coarse))
         switch manual {
-        case .auto: return (full, measured)
-        case .manual(let value): return (full, max(1.0, value))
+        case .auto:
+            let (full, coarse) = peaks(of: linear)
+            let measured = max(1.0, min(full, coarse == 0 ? full : coarse))
+            return (full, measured)
+        case .manual(let value):
+            let full = peak(of: linear)
+            return (full, max(1.0, value))
         }
     }
 
