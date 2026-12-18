@@ -188,7 +188,7 @@ func cmdLibrary(_ a: Args) throws {
 
     case "assets":
         guard a.positional.count >= 2 else {
-            die("library assets <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--saved-filter name] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--offset N] [--sort name|rating|date] [--json]")
+            die("library assets <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--saved-filter name] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--kind raw|jpeg|heic] [--limit N] [--offset N] [--sort name|rating|date] [--json]")
         }
         let catalog = openLibrary(a, index: 1)
         var filter = AssetFilter()
@@ -220,6 +220,13 @@ func cmdLibrary(_ a: Args) throws {
         }
         filter.ratingAtLeast = a.value("--rating").flatMap(Int.init)
         filter.filenameContains = a.value("--search")
+        if let raw = a.value("--kind") {
+            let k = raw.lowercased()
+            guard let kind = AssetKind(rawValue: k) else {
+                die("--kind must be raw, jpeg or heic")
+            }
+            filter.kindEquals = kind.rawValue
+        }
         filter.cameraKey = a.value("--camera")
         filter.sinceLocalDate = a.value("--since")
         filter.limit = a.value("--limit").flatMap(Int.init) ?? 200
