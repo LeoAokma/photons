@@ -195,9 +195,7 @@ func cmdLibrary(_ a: Args) throws {
         if let rawKey = a.value("--saved-filter") {
             let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
             if !key.isEmpty {
-                let saved = try catalog.savedFilters().first {
-                    $0.name.compare(key, options: .caseInsensitive) == .orderedSame
-                }
+                let saved = try? catalog.savedFilter(named: key)
                 guard let saved else { die("no saved filter named '\(key)'") }
                 let payload: SavedFilterPayload
                 do {

@@ -6039,9 +6039,8 @@ extension CatalogSession {
     @discardableResult
     public func applySavedFilter(named name: String) throws -> Bool {
         guard let catalog else { return false }
-        guard let saved = ((try? catalog.savedFilters()) ?? []).first(where: {
-            $0.name.compare(name, options: .caseInsensitive) == .orderedSame
-        }), let restored = FilterPersistence.filter(fromStoredJSON: saved.filterJSON) else { return false }
+        guard let saved = try? catalog.savedFilter(named: name),
+              let restored = FilterPersistence.filter(fromStoredJSON: saved.filterJSON) else { return false }
         applyFilter(restored)
         return true
     }
