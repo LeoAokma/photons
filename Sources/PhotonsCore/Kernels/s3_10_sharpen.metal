@@ -228,9 +228,10 @@ kernel void s3_10_sharpen_blur_h(texture2d<float, access::read> lum [[texture(0)
                                  texture2d<float, access::write> wideH [[texture(1)]],
                                  texture2d<float, access::write> fineH [[texture(2)]],
                                  constant SharpenParams &p [[buffer(0)]],
-                                 uint2 gid [[thread_position_in_grid]]) {
+                                 uint2 gid [[thread_position_in_grid]],
+                                 uint lid [[thread_index_in_threadgroup]],
+                                 uint2 tg [[threads_per_threadgroup]]) {
     int w = (p.b.x + p.d.z - 1) / max(p.d.z, 1), h = (p.b.y + p.d.z - 1) / max(p.d.z, 1);
-    if (int(gid.x) >= w || int(gid.y) >= h) { return; }
     // 191 — σ is in **plane texels**: the document's canvas σ divided by this plane's own stride
     // `p` (canvas px per texel), with **no floor**. The fine plane is exactly half the wide one, so
     // the ≥ σ/2 px band ratio survives every zoom; a σ below one texel is handled by
@@ -240,13 +241,31 @@ kernel void s3_10_sharpen_blur_h(texture2d<float, access::read> lum [[texture(0)
     float sF = sW * 0.5;
     int kW = min(int(ceil(2.0 * sW)) + 1, 12);
     int kF = min(int(ceil(2.0 * sF)) + 1, kW);
+    bool active = int(gid.x) < w && int(gid.y) < h;
+
+    // 769 — every pixel in this dispatch blurs with the **same** pure tap weights, so build the
+    // fixed 25-entry table once per threadgroup instead of recomputing `exp` up to 50 times per
+    // pixel. `kW ≤ 12` and `kF ≤ kW` (the clamps above) keep `i + 12` inside 0…24; if that clamp
+    // ever grows, grow this table with it. The fill and barrier run before `active` is consulted so
+    // out-of-range threads still reach the barrier (the dispatch is not an exact multiple of `tg`).
+    threadgroup float wWTab[25];
+    threadgroup float wFTab[25];
+    int n = int(tg.x * tg.y);
+    for (int k = int(lid); k < 25; k += n) {
+        float i = float(k - 12);
+        wWTab[k] = s3_10_tap(i, sW);
+        wFTab[k] = s3_10_tap(i, sF);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (!active) { return; }
+
     float accW = 0.0, accF = 0.0, sumW = 0.0, sumF = 0.0;
     for (int i = -kW; i <= kW; ++i) {
         float L = lum.read(uint2(clamp(int(gid.x) + i, 0, w - 1), uint(gid.y))).r;
-        float wW = s3_10_tap(float(i), sW);
+        float wW = wWTab[i + 12];
         accW += L * wW; sumW += wW;
         if (p.b.w != 0 && abs(i) <= kF) {
-            float wF = s3_10_tap(float(i), sF);
+            float wF = wFTab[i + 12];
             accF += L * wF; sumF += wF;
         }
     }
@@ -282,6 +301,10 @@ kernel void s3_10_sharpen_blur_v(texture2d<float, access::read> wideH [[texture(
 
     threadgroup float tileW[S3_10_TILE_W][S3_10_TILE_ROWS];
     threadgroup float tileF[S3_10_TILE_W][S3_10_TILE_ROWS];
+    // 769 — the same per-threadgroup tap table as `s3_10_sharpen_blur_h`: `kW/kF ≤ 12` keeps
+    // `i + 12` in 0…24 (grow the table with the clamp above if it ever changes).
+    threadgroup float wWTab[25];
+    threadgroup float wFTab[25];
 
     int x0 = int(tgid.x) * S3_10_TILE_W;
     int y0 = int(tgid.y) * S3_10_TILE_H;
@@ -296,6 +319,15 @@ kernel void s3_10_sharpen_blur_v(texture2d<float, access::read> wideH [[texture(
             tileF[col][r] = fineH.read(uint2(outX, y)).r;
         }
     }
+    {
+        int lid = int(tid.y) * int(tg.x) + int(tid.x);
+        int n = int(tg.x * tg.y);
+        for (int k = lid; k < 25; k += n) {
+            float i = float(k - 12);
+            wWTab[k] = s3_10_tap(i, sW);
+            wFTab[k] = s3_10_tap(i, sF);
+        }
+    }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (outX >= w) { return; }
 
@@ -305,10 +337,10 @@ kernel void s3_10_sharpen_blur_v(texture2d<float, access::read> wideH [[texture(
     float accW = 0.0, accF = 0.0, sumW = 0.0, sumF = 0.0;
     for (int i = -kW; i <= kW; ++i) {
         int r = int(tid.y) + kW + i;
-        float wW = s3_10_tap(float(i), sW);
+        float wW = wWTab[i + 12];
         accW += tileW[col][r] * wW; sumW += wW;
         if (p.b.w != 0 && abs(i) <= kF) {
-            float wF = s3_10_tap(float(i), sF);
+            float wF = wFTab[i + 12];
             accF += tileF[col][r] * wF; sumF += wF;
         }
     }
