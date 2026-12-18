@@ -187,6 +187,8 @@ func cmdLibrary(_ a: Args) throws {
                 "deleted": asset.deleted,
                 "keywords": try catalog.keywords(forAsset: asset.id),
                 "albumIds": albumIds,
+                "stackId": asset.stackId ?? "",
+                "stackRank": asset.stackRank,
             ]))
         } else {
             note("id  \(asset.id)")
@@ -344,6 +346,8 @@ func cmdLibrary(_ a: Args) throws {
                 "missing": $0.missing, "deleted": $0.deleted,
                 "keywords": keywordsByAsset[$0.id] ?? [],
                 "albumIds": albumIdsByAsset[$0.id] ?? [],
+                "stackId": $0.stackId ?? "",
+                "stackRank": $0.stackRank,
             ] }))
         } else {
             for asset in assets {
