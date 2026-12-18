@@ -508,11 +508,32 @@ func cmdLibrary(_ a: Args) throws {
         }
 
     case "album-assets":
-        guard a.positional.count >= 3 else { die("library album-assets <pkg> <album> [--json]") }
+        guard a.positional.count >= 3 else { die("library album-assets <pkg> <album> [--json] [--details]") }
         let catalog = openLibrary(a, index: 1)
         let album = try resolveAlbum(catalog, a.positional[2])
         let ids = try catalog.albumAssetIDs(album.id)
-        if a.has("--json") {
+        if a.has("--details") {
+            let keywordsByAsset = try catalog.keywords(forAssets: ids)
+            var rows: [[String: Any]] = []
+            for id in ids {
+                if let asset = try catalog.asset(id: id) {
+                    rows.append([
+                        "id": asset.id,
+                        "relPath": asset.relPath,
+                        "filename": asset.filename,
+                        "rating": asset.rating,
+                        "flag": asset.flag ?? "",
+                        "colorLabel": asset.colorLabel ?? "",
+                        "width": asset.width ?? 0,
+                        "height": asset.height ?? 0,
+                        "missing": asset.missing,
+                        "deleted": asset.deleted,
+                        "keywords": keywordsByAsset[asset.id] ?? [],
+                    ])
+                }
+            }
+            note(jsonLine(rows))
+        } else if a.has("--json") {
             note(jsonLine(ids))
         } else {
             for id in ids { note("member     \(id)") }
