@@ -481,8 +481,11 @@ func cmdLibrary(_ a: Args) throws {
             ? try catalog.addAssets(ids, toAlbum: album.id)
             : try catalog.removeAssets(ids, fromAlbum: album.id)
         let count = try catalog.albumAssetCount(album.id)
-        note("\(sub == "album-add" ? "added     " : "removed   ") \(changed)  album \(album.name) now \(count)")
-        if a.has("--json") { note(jsonLine(["album": album.id, "changed": changed, "count": count])) }
+        if a.has("--json") {
+            note(jsonLine(["album": album.id, "changed": changed, "count": count]))
+        } else {
+            note("\(sub == "album-add" ? "added     " : "removed   ") \(changed)  album \(album.name) now \(count)")
+        }
 
     case "album-assets":
         guard a.positional.count >= 3 else { die("library album-assets <pkg> <album> [--json]") }
