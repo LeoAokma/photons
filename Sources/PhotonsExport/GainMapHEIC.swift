@@ -580,19 +580,22 @@ struct GainMapPixels {
     private static func reduce(_ src: [Float], w: Int, h: Int, channels: Int) -> [Float] {
         let tw = max(1, w / 2), th = max(1, h / 2)
         var out = [Float](repeating: 0, count: tw * th * channels)
-        for y in 0..<th {
-            for x in 0..<tw {
-                for c in 0..<channels {
-                    var sum: Float = 0, n: Float = 0
-                    for dy in 0..<2 {
-                        let yy = min(h - 1, y * 2 + dy)
-                        for dx in 0..<2 {
-                            let xx = min(w - 1, x * 2 + dx)
-                            sum += src[(yy * w + xx) * channels + c]
-                            n += 1
+        let srcBuf = src
+        out.withUnsafeMutableBufferPointer { outBuf in
+            DispatchQueue.concurrentPerform(iterations: th) { y in
+                for x in 0..<tw {
+                    for c in 0..<channels {
+                        var sum: Float = 0, n: Float = 0
+                        for dy in 0..<2 {
+                            let yy = min(h - 1, y * 2 + dy)
+                            for dx in 0..<2 {
+                                let xx = min(w - 1, x * 2 + dx)
+                                sum += srcBuf[(yy * w + xx) * channels + c]
+                                n += 1
+                            }
                         }
+                        outBuf[(y * tw + x) * channels + c] = sum / n
                     }
-                    out[(y * tw + x) * channels + c] = sum / n
                 }
             }
         }
