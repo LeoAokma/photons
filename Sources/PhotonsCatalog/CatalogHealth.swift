@@ -18,13 +18,14 @@ public struct CatalogHealth: Sendable, Equatable {
     public let photoKeywordRows: Int
     public let albumRows: Int
     public let savedFilters: Int
+    public let missingAssets: Int
 
     public init(integrityOK: Bool, foreignKeyViolations: Int,
                 pageCount: Int, pageSize: Int, freelistCount: Int,
                 liveAssets: Int, deletedAssets: Int, assetRows: Int,
                 histogramRows: Int, historyRows: Int,
                 keywordRows: Int, photoKeywordRows: Int, albumRows: Int,
-                savedFilters: Int = 0) {
+                savedFilters: Int = 0, missingAssets: Int = 0) {
         self.integrityOK = integrityOK
         self.foreignKeyViolations = foreignKeyViolations
         self.pageCount = pageCount
@@ -39,6 +40,7 @@ public struct CatalogHealth: Sendable, Equatable {
         self.photoKeywordRows = photoKeywordRows
         self.albumRows = albumRows
         self.savedFilters = savedFilters
+        self.missingAssets = missingAssets
     }
 }
 
@@ -58,6 +60,7 @@ extension Catalog {
             let live = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM assets WHERE deleted = 0") ?? 0
             let deleted = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM assets WHERE deleted != 0") ?? 0
             let assets = try count("assets")
+            let missing = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM assets WHERE deleted = 0 AND missing != 0") ?? 0
 
             return CatalogHealth(
                 integrityOK: quick == "ok",
@@ -73,7 +76,8 @@ extension Catalog {
                 keywordRows: try count("keywords"),
                 photoKeywordRows: try count("photo_keywords"),
                 albumRows: try count("albums"),
-                savedFilters: try count("saved_filters"))
+                savedFilters: try count("saved_filters"),
+                missingAssets: missing)
         }
     }
 

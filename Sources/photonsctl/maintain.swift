@@ -36,6 +36,7 @@ func cmdMaintain(_ a: Args) throws {
             "photo_keywords": h.photoKeywordRows,
             "albums": h.albumRows,
             "saved_filters": h.savedFilters,
+            "missing_assets": h.missingAssets,
         ]))
     } else {
         note("integrity  \(h.integrityOK ? "ok" : "FAILED")")
@@ -43,6 +44,7 @@ func cmdMaintain(_ a: Args) throws {
         note("pages      \(h.pageCount) × \(h.pageSize) bytes  bytes \(h.pageCount * h.pageSize)")
         note("freelist   \(h.freelistCount) pages")
         note("assets     \(h.liveAssets) live  \(h.deletedAssets) deleted")
+        note("missing    \(h.missingAssets)")
         note("histograms \(h.histogramRows)")
         note("history    \(h.historyRows)")
         note("keywords   \(h.keywordRows)")
