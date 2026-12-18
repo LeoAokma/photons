@@ -55,6 +55,14 @@ extension Catalog {
         }
     }
 
+    /// 699 — keyword names for many assets at once (same order as `keywords(forAsset:)`); every requested id gets an entry.
+    public func keywords(forAssets ids: [String]) throws -> [String: [String]] {
+        guard !ids.isEmpty else { return [:] }
+        var out: [String: [String]] = [:]
+        for id in Set(ids) { out[id] = try keywords(forAsset: id) }
+        return out
+    }
+
     /// 给多个资产加关键词；name 先 trim 空白/换行、丢空串、去重（保首次出现顺序）。
     /// 不存在的 asset id 静默跳过（INSERT…SELECT FROM assets）。返回新增的 link 数。
     @discardableResult
