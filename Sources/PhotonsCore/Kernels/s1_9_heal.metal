@@ -507,15 +507,16 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
 
 // MARK: - pass 2: every source pixel, every spot in order
 
-kernel void s1_9_heal_apply(texture2d<float, access::read> src [[texture(0)]],
-                            texture2d<float, access::write> dst [[texture(1)]],
-                            texture2d<float, access::sample> samp [[texture(2)]],
-                            texture2d<float, access::read> low [[texture(3)]],
-                            constant HealSpotU *spots [[buffer(0)]],
-                            constant HealParamsU &p [[buffer(1)]],
-                            constant HealStatU *stats [[buffer(2)]],
-                            device const float *coef [[buffer(3)]],
-                            uint2 gid0 [[thread_position_in_grid]]) {
+template <typename SrcTex, typename DstTex>
+inline void s1_9_heal_apply_body(SrcTex src,
+                                 DstTex dst,
+                                 texture2d<float, access::sample> samp,
+                                 texture2d<float, access::read> low,
+                                 constant HealSpotU *spots,
+                                 constant HealParamsU &p,
+                                 constant HealStatU *stats,
+                                 device const float *coef,
+                                 uint2 gid0) {
     // 257 C2 — the only change to this kernel's coordinates: a per-spot dispatch starts at the
     // spot's bbox corner. The whole-source dispatch passes (0, 0), so every line below is the
     // pre-257 line with the same `gid`.
@@ -642,4 +643,27 @@ kernel void s1_9_heal_apply(texture2d<float, access::read> src [[texture(0)]],
         }
     }
     dst.write(v, gid);
+}
+
+kernel void s1_9_heal_apply(texture2d<float, access::read> src [[texture(0)]],
+                            texture2d<float, access::write> dst [[texture(1)]],
+                            texture2d<float, access::sample> samp [[texture(2)]],
+                            texture2d<float, access::read> low [[texture(3)]],
+                            constant HealSpotU *spots [[buffer(0)]],
+                            constant HealParamsU &p [[buffer(1)]],
+                            constant HealStatU *stats [[buffer(2)]],
+                            device const float *coef [[buffer(3)]],
+                            uint2 gid0 [[thread_position_in_grid]]) {
+    s1_9_heal_apply_body(src, dst, samp, low, spots, p, stats, coef, gid0);
+}
+
+kernel void s1_9_heal_apply_inplace(texture2d<float, access::read_write> io [[texture(0)]],
+                                    texture2d<float, access::sample> samp [[texture(2)]],
+                                    texture2d<float, access::read> low [[texture(3)]],
+                                    constant HealSpotU *spots [[buffer(0)]],
+                                    constant HealParamsU &p [[buffer(1)]],
+                                    constant HealStatU *stats [[buffer(2)]],
+                                    device const float *coef [[buffer(3)]],
+                                    uint2 gid0 [[thread_position_in_grid]]) {
+    s1_9_heal_apply_body(io, io, samp, low, spots, p, stats, coef, gid0);
 }
