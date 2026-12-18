@@ -61,12 +61,18 @@ public enum ExportSharpening {
         var src = [Float](repeating: 0, count: pixelCount * 3)
         var tmp = [Float](repeating: 0, count: pixelCount * 3)
         let rgba = image.rgba
-        for i in 0..<pixelCount {
-            let o = i * 4
-            let t = i * 3
-            src[t] = Float(rgba[o])
-            src[t + 1] = Float(rgba[o + 1])
-            src[t + 2] = Float(rgba[o + 2])
+        src.withUnsafeMutableBufferPointer { srcBuf in
+            DispatchQueue.concurrentPerform(iterations: h) { y in
+                let row = y * w
+                for x in 0..<w {
+                    let i = row + x
+                    let o = i * 4
+                    let t = i * 3
+                    srcBuf[t] = Float(rgba[o])
+                    srcBuf[t + 1] = Float(rgba[o + 1])
+                    srcBuf[t + 2] = Float(rgba[o + 2])
+                }
+            }
         }
 
         // Horizontal + vertical passes with clamped edges (per-row parallel, bit-identical).
