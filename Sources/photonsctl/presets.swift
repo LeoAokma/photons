@@ -8,9 +8,7 @@ func cmdExportPresets(_ a: Args) throws {
     if let raw = a.value("--dir") {
         dir = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
     } else {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        dir = base.appendingPathComponent("Photons/export-presets")
+        dir = ExportPresetLocation.defaultDirectory()
     }
 
     var isDir: ObjCBool = false
