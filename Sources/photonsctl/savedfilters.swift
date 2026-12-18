@@ -99,7 +99,7 @@ func cmdLibrarySavedFilterDelete() throws {
     }
     let catalog = openSavedFilterCatalog(cli.positional[2])
     let deleted = try catalog.deleteNamedFilter(name: cli.positional[3])
-    note(jsonLine(["deleted": deleted]))
+    note(jsonLine(["deleted": deleted, "name": cli.positional[3]]))
 }
 
 func cmdLibrarySavedFilterRename() throws {
