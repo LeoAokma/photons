@@ -198,6 +198,9 @@ func cmdLibrary(_ a: Args) throws {
                 "albumIds": albumIds,
                 "stackId": asset.stackId ?? "",
                 "stackRank": asset.stackRank,
+                "renderVersion": asset.renderVersion,
+                "importedAt": asset.importedAt,
+                "checkedAt": asset.checkedAt ?? "",
             ]))
         } else {
             note("id  \(asset.id)")
@@ -384,6 +387,9 @@ func cmdLibrary(_ a: Args) throws {
                 "developVersion": $0.developVersion,
                 "historyEnd": $0.historyEnd,
                 "editTime": $0.editTime ?? "",
+                "renderVersion": $0.renderVersion,
+                "importedAt": $0.importedAt,
+                "checkedAt": $0.checkedAt ?? "",
             ] }))
         } else {
             for asset in assets {
