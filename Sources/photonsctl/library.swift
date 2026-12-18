@@ -219,6 +219,12 @@ func cmdLibrary(_ a: Args) throws {
             note("contentHash  \(asset.contentHash)")
             note("size  \(asset.size)")
             note("mtime  \(asset.mtime)")
+            let assetKeywords = try catalog.keywords(forAsset: asset.id)
+            let assetAlbumIds = try catalog.albumMemberships(assetIDs: [asset.id])[asset.id] ?? []
+            note("keywords  \(assetKeywords.joined(separator: ","))")
+            note("albumIds  \(assetAlbumIds.joined(separator: ","))")
+            note("missing  \(asset.missing)")
+            note("deleted  \(asset.deleted)")
         }
 
     case "asset-delete":
