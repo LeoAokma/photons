@@ -105,6 +105,31 @@ class CheckMetalABITests(unittest.TestCase):
         self.assertIn("MissingParams", result.stdout)
         self.assertIn("OtherParams", result.stdout)
 
+    def testVerifyTargetRunsAbiCheck(self):
+        makefile = Path(__file__).resolve().parent.parent / "Makefile"
+        if not makefile.exists():
+            self.skipTest("Makefile not found")
+        lines = makefile.read_text(encoding="utf-8").splitlines()
+        verify_prereqs = None
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            if line.startswith("verify:"):
+                collected = line[len("verify:"):]
+                while collected.rstrip().endswith("\\") and i + 1 < len(lines):
+                    i += 1
+                    collected = collected.rstrip()[:-1] + " " + lines[i]
+                verify_prereqs = collected.split("#", 1)[0]
+                break
+            i += 1
+        self.assertIsNotNone(verify_prereqs, "Makefile has no verify: target")
+        tokens = verify_prereqs.split()
+        self.assertIn(
+            "abi-check",
+            tokens,
+            "verify: prerequisites must include abi-check: " + verify_prereqs,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
