@@ -181,14 +181,14 @@ kernel void s1_7_mask_blur_v(texture2d_array<float, access::read> src [[texture(
 struct RefineParams {
     int4   a;   // canvasW, canvasH, q, guided radius in the 1/q domain
     float4 b;   // epsilon, lumaR, lumaG, lumaB
-    float4 c;   // mix strength (0…1), pad, pad, pad
+    float4 c;   // mix strength (0…1), atlas slice, pad, pad
     int4   d;   // qW, qH, segment length, pad
 };
 
 /// Regression input: one texel per `q × q` block of (I, p, I², I·p), area-averaged.
 /// `I` is the guidance (S1's linear luma), `p` the pre-refine coverage of this slice.
 kernel void s1_7_refine_pack(texture2d<float, access::read> guide [[texture(0)]],
-                             texture2d<float, access::read> mask [[texture(1)]],
+                             texture2d_array<float, access::read> atlas [[texture(1)]],
                              texture2d<float, access::write> packed [[texture(2)]],
                              constant RefineParams &p [[buffer(0)]],
                              uint2 gid [[thread_position_in_grid]]) {
@@ -196,6 +196,7 @@ kernel void s1_7_refine_pack(texture2d<float, access::read> guide [[texture(0)]]
     if (int(gid.x) >= qW || int(gid.y) >= qH) { return; }
     int w = p.a.x, h = p.a.y;
     float3 lw = p.b.yzw;
+    int slice = int(p.c.y);
 
     float sumI = 0.0, sumP = 0.0, sumII = 0.0, sumIP = 0.0;
     int n = 0;
@@ -206,7 +207,7 @@ kernel void s1_7_refine_pack(texture2d<float, access::read> guide [[texture(0)]]
             // Headroom above 1 is "digital white" here too, exactly as in the luminance range (§4.5),
             // so a highlight does not pull the regression's slope around as the decode tier changes.
             float I = clamp(dot(max(guide.read(uint2(x, y)).rgb, 0.0), lw), 0.0, 1.0);
-            float m = mask.read(uint2(x, y)).r;
+            float m = atlas.read(uint2(x, y), uint(slice)).r;
             sumI += I; sumP += m; sumII += I * I; sumIP += I * m;
             n += 1;
         }
@@ -293,24 +294,24 @@ kernel void s1_7_refine_coeff(texture2d<float, access::read> stats [[texture(0)]
 /// not depend on MPS's internal one.
 kernel void s1_7_refine_apply(texture2d<float, access::read> guide [[texture(0)]],
                               texture2d<float, access::sample> coeff [[texture(1)]],
-                              texture2d<float, access::read> mask [[texture(2)]],
-                              texture2d<float, access::write> dst [[texture(3)]],
+                              texture2d_array<float, access::read_write> atlas [[texture(2)]],
                               constant RefineParams &p [[buffer(0)]],
                               uint2 gid [[thread_position_in_grid]]) {
     int w = p.a.x, h = p.a.y;
     if (int(gid.x) >= w || int(gid.y) >= h) { return; }
     constexpr sampler linearSampler(coord::normalized, filter::linear, address::clamp_to_edge);
     int q = max(p.a.z, 1);
+    int slice = int(p.c.y);
     float2 uv = float2((float(gid.x) + 0.5) / (float(q) * float(p.d.x)),
                        (float(gid.y) + 0.5) / (float(q) * float(p.d.y)));
     float4 ab = coeff.sample(linearSampler, uv);
 
     float I = clamp(dot(max(guide.read(gid).rgb, 0.0), p.b.yzw), 0.0, 1.0);
     float guided = clamp(ab.x * I + ab.y, 0.0, 1.0);
-    float before = clamp(mask.read(gid).r, 0.0, 1.0);
+    float before = clamp(atlas.read(gid, uint(slice)).r, 0.0, 1.0);
     // A strength mix rather than an epsilon-only knob: with `refine = 0` the pass does not exist at
     // all, and with `refine = 1` the guided result is used as-is.
     float v = mix(before, guided, clamp(p.c.x, 0.0, 1.0));
     v = clamp(v, 0.0, 1.0);
-    dst.write(float4(v, v, v, 1.0), gid);
+    atlas.write(float4(v, v, v, 1.0), gid, uint(slice));
 }

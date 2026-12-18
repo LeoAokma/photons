@@ -1615,27 +1615,49 @@ final class ThumbnailHDRDecoder: @unchecked Sendable {
     }
 
     /// Half-float read-back → `CGImage` in extended linear P3 with a measured content headroom.
-    private func makeCGImage(from texture: MTLTexture, space: CGColorSpace) -> CGImage? {
+    ///
+    /// 775 — one uninitialized byte buffer carries the read-back end to end: `getBytes` fills it,
+    /// the peak scan and row flip mutate it in place, and the same `Data` goes straight to
+    /// `CGDataProvider`. The old `[UInt16]` + zeroing + `Data(buffer:)` path held two full-frame
+    /// copies; peak/row-flip now run per row via `concurrentPerform`, bit-identical to the serial
+    /// nesting/order.
+    func makeCGImage(from texture: MTLTexture, space: CGColorSpace) -> CGImage? {
         let width = texture.width, height = texture.height
         guard width > 0, height > 0 else { return nil }
         let bytesPerRow = width * 8
-        var halves = [UInt16](repeating: 0, count: width * height * 4)
-        halves.withUnsafeMutableBytes { buffer in
-            texture.getBytes(buffer.baseAddress!, bytesPerRow: bytesPerRow,
-                             from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        }
+        let byteCount = bytesPerRow * height
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: 8)
+        texture.getBytes(raw, bytesPerRow: bytesPerRow,
+                         from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
 
         // The peak is both the acceptance number and the headroom the compositor may use: a cell
         // whose content reaches 1.3× white must say 1.3, or the SDR tone map will darken it anyway.
-        var peak: Float = 0
-        halves.withUnsafeBufferPointer { src in
-            var i = 0
-            while i < src.count {
-                peak = max(peak, max(Float(Float16(bitPattern: src[i])),
-                                     max(Float(Float16(bitPattern: src[i + 1])),
-                                         Float(Float16(bitPattern: src[i + 2])))))
+        let rowWords = width * 4
+        let words = raw.bindMemory(to: UInt16.self, capacity: height * rowWords)
+        let rowPeaks = UnsafeMutablePointer<Float>.allocate(capacity: height)
+        defer { rowPeaks.deallocate() }
+        let parallel = height >= 16 && byteCount >= 64 * 1024
+        let scanRow: (Int) -> Void = { y in
+            let end = (y + 1) * rowWords
+            var peak: Float = 0
+            var i = y * rowWords
+            while i < end {
+                peak = max(peak, max(Float(Float16(bitPattern: words[i])),
+                                     max(Float(Float16(bitPattern: words[i + 1])),
+                                         Float(Float16(bitPattern: words[i + 2])))))
                 i += 4
             }
+            rowPeaks[y] = peak
+        }
+        if parallel {
+            DispatchQueue.concurrentPerform(iterations: height, execute: scanRow)
+        } else {
+            for y in 0..<height { scanRow(y) }
+        }
+        // Fold row peaks in row order with the same `max(peak, …)` nesting as the serial scan.
+        var peak: Float = 0
+        for y in 0..<height {
+            peak = max(peak, rowPeaks[y])
         }
         let headroom = max(1, min(peak, 16))
 
@@ -1650,29 +1672,34 @@ final class ThumbnailHDRDecoder: @unchecked Sendable {
         // 238 removed the row flip inside `HDREncoding` (PQ exports were upside down). Until then
         // that flip had been cancelling this one for HD thumbnails, which is why the grid only
         // turned upside down after 238.
-        let rowBytes = width * 8
+        //
+        // 775 — row pairs run in parallel, each with a temporary one-row scratch buffer; swapping
+        // element by element cost 18 ms under debug on a 326×242 buffer, while this stays under
+        // 1 ms. Small images keep the serial path to avoid dispatch overhead.
+        let rowBytes = bytesPerRow
         if height > 1 {
-            halves.withUnsafeMutableBytes { raw in
-                guard let base = raw.baseAddress else { return }
-                // One row of scratch, then three whole-row copies per pair. Swapping element by
-                // element cost 18 ms under debug on a 326×242 buffer and pushed `decodeHD` past
-                // its 8 ms budget; `memcpy` keeps this step well under 1 ms.
-                let scratch = UnsafeMutableRawPointer.allocate(byteCount: rowBytes, alignment: 8)
-                defer { scratch.deallocate() }
-                for y in 0..<(height / 2) {
-                    let a = base + y * rowBytes
-                    let b = base + (height - 1 - y) * rowBytes
-                    memcpy(scratch, a, rowBytes)
+            let flipPair: (Int) -> Void = { y in
+                let a = raw + y * rowBytes
+                let b = raw + (height - 1 - y) * rowBytes
+                withUnsafeTemporaryAllocation(byteCount: rowBytes, alignment: 8) { scratch in
+                    guard let s = scratch.baseAddress else { return }
+                    memcpy(s, a, rowBytes)
                     memcpy(a, b, rowBytes)
-                    memcpy(b, scratch, rowBytes)
+                    memcpy(b, s, rowBytes)
                 }
+            }
+            if parallel {
+                DispatchQueue.concurrentPerform(iterations: height / 2, execute: flipPair)
+            } else {
+                for y in 0..<(height / 2) { flipPair(y) }
             }
         }
 
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue
                                       | CGBitmapInfo.floatComponents.rawValue
                                       | CGBitmapInfo.byteOrder16Little.rawValue)
-        let data = halves.withUnsafeBufferPointer { Data(buffer: $0) }
+        let data = Data(bytesNoCopy: raw, count: byteCount,
+                        deallocator: .custom { pointer, _ in pointer.deallocate() })
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         if #available(macOS 15.0, *) {
             // One allocation: `CGImageCreateCopyWithContentHeadroom` would copy the 630 KB buffer.
