@@ -84,7 +84,12 @@ func cmdLibrarySavedFilterSave() throws {
         filterJSON: cli.positional[4],
         sort: cli.value("--sort")
     )
-    note(jsonLine(["saved": true, "id": saved.id]))
+    note(jsonLine([
+        "saved": true,
+        "id": saved.id,
+        "name": saved.name,
+        "sort": saved.sort ?? "",
+    ]))
 }
 
 func cmdLibrarySavedFilterDelete() throws {
