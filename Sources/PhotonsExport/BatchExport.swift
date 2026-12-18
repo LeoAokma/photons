@@ -367,7 +367,12 @@ public enum BatchExporter {
             // 5. encode. Metadata travels with the first encode so the output's EXIF pixel size is
             //    the size we are actually writing (and 16-bit PNG keeps its depth: nothing re-encodes
             //    it afterwards).
-            var source = SourceMetadata.read(from: item.sourceURL)
+            // 777 — `.none` writes no source metadata at all (`properties`/`xmpMetadata` never read
+            // `source`, including HDR gain-map / HLG / PQ / PNG-strip paths), so skip the per-file
+            // ImageIO read instead of parsing and discarding it. `.copyright` does read source TIFF
+            // artist/copyright as a fallback, so it keeps the read.
+            var source: SourceMetadata? = preset.metadataLevel == .none
+                ? nil : SourceMetadata.read(from: item.sourceURL)
             if preset.removeLocation, var stripped = source {
                 // The EXIF GPS dictionary and the XMP mirrors travel separately; both go.
                 stripped.gps = [:]
