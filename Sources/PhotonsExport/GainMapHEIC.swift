@@ -90,12 +90,25 @@ public enum GainMapHEIC {
     /// Peak linear channel value, `max(r, g, b)` over every pixel — the same statistic as
     /// `CIAreaMaximum` on the HDR image (a hotspot is a peak even when it is one texel).
     public static func peak(of image: LinearPixels) -> Double {
-        var peak: Float = 0
-        let n = image.width * image.height
-        for i in 0..<n {
-            let o = i * 4
-            peak = max(peak, max(Float(image.rgba[o]), max(Float(image.rgba[o + 1]), Float(image.rgba[o + 2]))))
+        let w = image.width, h = image.height
+        guard w > 0, h > 0 else { return 0 }
+        let rgba = image.rgba
+        var rowPeaks = [Float](repeating: 0, count: h)
+        rgba.withUnsafeBufferPointer { buf in
+            rowPeaks.withUnsafeMutableBufferPointer { out in
+                DispatchQueue.concurrentPerform(iterations: h) { y in
+                    var local: Float = 0
+                    let base = y * w * 4
+                    for x in 0..<w {
+                        let o = base + x * 4
+                        local = max(local, max(Float(buf[o]), max(Float(buf[o + 1]), Float(buf[o + 2]))))
+                    }
+                    out[y] = local
+                }
+            }
         }
+        var peak: Float = 0
+        for v in rowPeaks { peak = max(peak, v) }
         return Double(peak)
     }
 
