@@ -55,11 +55,27 @@ extension Catalog {
         }
     }
 
-    /// 699 — keyword names for many assets at once (same order as `keywords(forAsset:)`); every requested id gets an entry.
+    /// 699/704 — keyword names for many assets at once (same per-asset order as `keywords(forAsset:)`);
+    /// one chunked SQL query instead of one query per id; every requested id gets an entry.
     public func keywords(forAssets ids: [String]) throws -> [String: [String]] {
         guard !ids.isEmpty else { return [:] }
+        let unique = Array(Set(ids))
         var out: [String: [String]] = [:]
-        for id in Set(ids) { out[id] = try keywords(forAsset: id) }
+        try dbQueue.read { db in
+            for chunk in SQLChunk.chunks(unique) {
+                let rows = try Row.fetchAll(db, sql: """
+                    SELECT pk.asset_id AS aid, k.name AS name
+                    FROM photo_keywords pk
+                    JOIN keywords k ON k.id = pk.keyword_id
+                    WHERE pk.asset_id IN (\(SQLChunk.marks(chunk.count)))
+                    ORDER BY k.name COLLATE NOCASE ASC
+                    """, arguments: StatementArguments(chunk))
+                for row in rows {
+                    out[row["aid"], default: []].append(row["name"])
+                }
+            }
+        }
+        for id in unique where out[id] == nil { out[id] = [] }
         return out
     }
 
