@@ -264,6 +264,16 @@ public enum Exporter {
         return Double(h) / Double(UInt32.max) - 0.5
     }
 
+    /// 780 — allocate a `Data` whose storage is not zero-filled. Callers must write every byte
+    /// before reading it; the deallocator is owned by `Data`. Mirrors the 747 HLG buffer.
+    private static func uninitializedData(byteCount: Int, alignment: Int) -> Data? {
+        if byteCount == 0 { return Data() }
+        guard byteCount > 0 else { return nil }
+        let base = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: alignment)
+        return Data(bytesNoCopy: base, count: byteCount,
+                    deallocator: .custom { ptr, _ in ptr.deallocate() })
+    }
+
     public static func cgImage(_ image: DisplayImage, bitDepth: Int,
                                space override: CGColorSpace? = nil,
                                dither: Bool = false) throws -> CGImage {
@@ -276,7 +286,12 @@ public enum Exporter {
         if bitDepth == 8 {
             // 631 — write the codes straight into the single `Data` the provider owns; the old
             // `[UInt8]` + `Data(bytes)` paid for a second full-frame copy (96 MB at 24 MP).
-            var data = Data(count: count)
+            // 780 — every byte is overwritten by the loop below, so skip `Data(count:)`'s
+            // full-frame zero-fill (241 MB at 60 MP).
+            guard var data = uninitializedData(byteCount: count,
+                                               alignment: MemoryLayout<UInt16>.alignment) else {
+                throw ExportError.bitmapContextFailed
+            }
             data.withUnsafeMutableBytes { raw in
                 let bytes = raw.bindMemory(to: UInt8.self)
                 if dither {
@@ -356,7 +371,12 @@ public enum Exporter {
         let maxValue: Float = storageDepth == 16 ? 65535 : 255
         // 631 — one `Data` for the 16-bit words (little-endian on this host, matching byteOrder16Little);
         // the old `[UInt16]` + `Data(buffer:)` copied the whole frame a second time.
-        var data = Data(count: count * 2)
+        // 780 — every word is written by the loop below, so skip `Data(count:)`'s zero-fill
+        // (483 MB at 60 MP).
+        guard var data = uninitializedData(byteCount: count * 2,
+                                           alignment: MemoryLayout<UInt16>.alignment) else {
+            throw ExportError.bitmapContextFailed
+        }
         data.withUnsafeMutableBytes { raw in
             let words = raw.bindMemory(to: UInt16.self)
             let base = words.baseAddress!
