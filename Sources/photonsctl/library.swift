@@ -33,7 +33,7 @@ func resolveAlbum(_ catalog: Catalog, _ key: String) throws -> AlbumSummary {
 func cmdLibrary(_ a: Args) throws {
     guard let sub = a.positional.first else {
         die("library needs a subcommand: create | import | rescan | asset | assets | stats | verify | develop"
-            + " | copy-settings | paste-settings | albums | album-create | album-rename | album-delete"
+            + " | copy-settings | paste-settings | albums | album-create | album-rename | album-sort | album-delete"
             + " | album-add | album-remove | album-assets"
             + " | keywords | keyword-add | keyword-remove | keyword-set"
             + " | keyword-rename | keyword-delete | keyword-prune"
@@ -348,6 +348,14 @@ func cmdLibrary(_ a: Args) throws {
         let renamed = try catalog.renameAlbum(id: album.id, to: a.positional[3])
         note("renamed    \(album.name) → \(renamed.name)  \(renamed.id)")
 
+    case "album-sort":
+        guard a.positional.count >= 4 else { die("library album-sort <pkg> <album> <sort>") }
+        let catalog = openLibrary(a, index: 1)
+        let album = try resolveAlbum(catalog, a.positional[2])
+        guard let sort = Int(a.positional[3]) else { die("album-sort needs an integer sort") }
+        let ok = try catalog.setAlbumSort(id: album.id, sort: sort)
+        note(jsonLine(["sorted": ok]))
+
     case "album-delete":
         guard a.positional.count >= 3 else { die("library album-delete <pkg> <album>") }
         let catalog = openLibrary(a, index: 1)
@@ -469,7 +477,7 @@ func cmdLibrary(_ a: Args) throws {
 
     default:
         die("unknown library subcommand '\(sub)' (create|import|rescan|asset|assets|stats|verify|develop"
-            + "|copy-settings|paste-settings|albums|album-create|album-rename|album-delete"
+            + "|copy-settings|paste-settings|albums|album-create|album-rename|album-sort|album-delete"
             + "|album-add|album-remove|album-assets"
             + "|keywords|keyword-add|keyword-remove|keyword-set"
             + "|keyword-rename|keyword-delete|keyword-prune"
