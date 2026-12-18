@@ -225,6 +225,19 @@ func cmdLibrary(_ a: Args) throws {
             note("albumIds  \(assetAlbumIds.joined(separator: ","))")
             note("missing  \(asset.missing)")
             note("deleted  \(asset.deleted)")
+            note("cameraMake  \(asset.cameraMake ?? "")")
+            note("cameraModel  \(asset.cameraModel ?? "")")
+            note("lens  \(asset.lens ?? "")")
+            note("captureTimeSource  \(asset.captureTimeSource ?? "")")
+            note("quickHash  \(asset.quickHash ?? "")")
+            note("developVersion  \(asset.developVersion)")
+            note("historyEnd  \(asset.historyEnd)")
+            note("editTime  \(asset.editTime ?? "")")
+            note("stackId  \(asset.stackId ?? "")")
+            note("stackRank  \(asset.stackRank)")
+            note("renderVersion  \(asset.renderVersion)")
+            note("importedAt  \(asset.importedAt)")
+            note("checkedAt  \(asset.checkedAt ?? "")")
         }
 
     case "asset-delete":
