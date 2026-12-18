@@ -38,7 +38,7 @@ extension Catalog {
     public func keywordCounts() throws -> [KeywordCount] {
         try dbQueue.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT k.id AS id, k.name AS name, COUNT(DISTINCT a.id) AS n
+                SELECT k.id AS id, k.name AS name, COUNT(*) AS n
                 FROM keywords k
                 JOIN photo_keywords pk ON pk.keyword_id = k.id
                 JOIN assets a ON a.id = pk.asset_id AND a.deleted = 0
