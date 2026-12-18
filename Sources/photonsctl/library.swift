@@ -165,6 +165,7 @@ func cmdLibrary(_ a: Args) throws {
         let id = a.positional[2]
         guard let asset = try catalog.asset(id: id) else { die("no asset with id '\(id)'") }
         if a.has("--json") {
+            let albumIds = try catalog.albumMemberships(assetIDs: [asset.id])[asset.id] ?? []
             note(jsonLine([
                 "id": asset.id,
                 "relPath": asset.relPath,
@@ -183,6 +184,7 @@ func cmdLibrary(_ a: Args) throws {
                 "size": asset.size,
                 "mtime": asset.mtime,
                 "keywords": try catalog.keywords(forAsset: asset.id),
+                "albumIds": albumIds,
             ]))
         } else {
             note("id  \(asset.id)")
@@ -329,6 +331,7 @@ func cmdLibrary(_ a: Args) throws {
 
         if a.has("--json") {
             let keywordsByAsset = try catalog.keywords(forAssets: assets.map(\.id))
+            let albumIdsByAsset = try catalog.albumMemberships(assetIDs: assets.map(\.id))
             note(jsonLine(assets.map { [
                 "id": $0.id, "relPath": $0.relPath, "rating": $0.rating,
                 "cameraKey": $0.cameraKey ?? "", "capture": $0.captureTime ?? "",
@@ -337,6 +340,7 @@ func cmdLibrary(_ a: Args) throws {
                 "flag": $0.flag ?? "", "colorLabel": $0.colorLabel ?? "",
                 "width": $0.width ?? 0, "height": $0.height ?? 0,
                 "keywords": keywordsByAsset[$0.id] ?? [],
+                "albumIds": albumIdsByAsset[$0.id] ?? [],
             ] }))
         } else {
             for asset in assets {
