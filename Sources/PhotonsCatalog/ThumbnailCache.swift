@@ -332,6 +332,9 @@ public struct ThumbKey: Hashable, Sendable {
     /// and the legacy key string is byte-identical to the pre-218 one (the tier ladder's cache is
     /// not invalidated by this feature); for `hd` keys it is the edit identity.
     public let editFingerprint: String
+    /// 745 — cached at construction: `sha256Hex(keyString)` is a pure function of the six fields
+    /// above, so `digest`/`shard0`/`shard1`/`relativePath` no longer rehash on every access.
+    public let digest: String
 
     /// `p` or `g-<fingerprint>`: the directory this key's file lives in (P1f).
     public var namespace: String {
@@ -350,6 +353,10 @@ public struct ThumbKey: Hashable, Sendable {
         self.recipeDigest = pipeline == .preview ? ThumbRecipe.placeholderDigest : recipeDigest
         self.spec = spec
         self.editFingerprint = spec.isHDFamily ? editFingerprint : ThumbRecipe.placeholderDigest
+        self.digest = sha256Hex(Self.keyString(
+            contentHash: self.contentHash, tier: self.tier, pipeline: self.pipeline,
+            recipeDigest: self.recipeDigest, spec: self.spec,
+            editFingerprint: self.editFingerprint))
     }
 
     public static func preview(contentHash: String, tier: ThumbTier) -> ThumbKey {
@@ -389,6 +396,13 @@ public struct ThumbKey: Hashable, Sendable {
     /// The exact string that gets hashed. Kept public and stable so `grep` on a cache directory
     /// explains itself and so the format can be asserted in a unit test.
     public var keyString: String {
+        Self.keyString(contentHash: contentHash, tier: tier, pipeline: pipeline,
+                       recipeDigest: recipeDigest, spec: spec, editFingerprint: editFingerprint)
+    }
+
+    private static func keyString(contentHash: String, tier: ThumbTier, pipeline: ThumbPipeline,
+                                  recipeDigest: String, spec: ThumbSpec,
+                                  editFingerprint: String) -> String {
         if spec == .legacy {
             return "thumb|v1|\(contentHash)|\(tier.rawValue)|\(pipeline.rawValue)|\(recipeDigest)"
         }
@@ -396,9 +410,27 @@ public struct ThumbKey: Hashable, Sendable {
             + "|\(tier.rawValue)|\(pipeline.rawValue)|\(recipeDigest)|\(editFingerprint)"
     }
 
-    /// 64 hex chars; also the file name (minus the spec's extension).
-    public var digest: String { sha256Hex(keyString) }
+    /// 745 — equality and hashing deliberately combine only the six source fields, not the cached
+    /// `digest`, preserving the pre-745 collision semantics.
+    public static func == (lhs: ThumbKey, rhs: ThumbKey) -> Bool {
+        lhs.contentHash == rhs.contentHash
+            && lhs.tier == rhs.tier
+            && lhs.pipeline == rhs.pipeline
+            && lhs.recipeDigest == rhs.recipeDigest
+            && lhs.spec == rhs.spec
+            && lhs.editFingerprint == rhs.editFingerprint
+    }
 
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(contentHash)
+        hasher.combine(tier)
+        hasher.combine(pipeline)
+        hasher.combine(recipeDigest)
+        hasher.combine(spec)
+        hasher.combine(editFingerprint)
+    }
+
+    /// 64 hex chars; also the file name (minus the spec's extension).
     public var shard0: String { String(digest.prefix(2)) }
     public var shard1: String {
         let s = digest
@@ -433,8 +465,17 @@ public struct ThumbKey: Hashable, Sendable {
 
 // MARK: - digest helpers
 
+private let sha256HexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
 func sha256Hex(_ s: String) -> String {
-    SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+    let digest = SHA256.hash(data: Data(s.utf8))
+    var hex = [UInt8]()
+    hex.reserveCapacity(64)
+    for byte in digest {
+        hex.append(sha256HexDigits[Int(byte >> 4)])
+        hex.append(sha256HexDigits[Int(byte & 0x0f)])
+    }
+    return String(decoding: hex, as: UTF8.self)
 }
 
 // MARK: - cache
