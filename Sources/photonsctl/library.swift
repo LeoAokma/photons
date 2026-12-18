@@ -302,6 +302,9 @@ func cmdLibrary(_ a: Args) throws {
                 "id": $0.id, "relPath": $0.relPath, "rating": $0.rating,
                 "cameraKey": $0.cameraKey ?? "", "capture": $0.captureTime ?? "",
                 "localDate": $0.captureLocalDate ?? "", "kind": $0.kind.rawValue,
+                "filename": $0.filename, "ext": $0.ext,
+                "flag": $0.flag ?? "", "colorLabel": $0.colorLabel ?? "",
+                "width": $0.width ?? 0, "height": $0.height ?? 0,
             ] }))
         } else {
             for asset in assets {
