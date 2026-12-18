@@ -539,6 +539,17 @@ struct GainMapPixels {
                        intent: .defaultIntent)
     }
 
+    /// All 65 536 `Float16` bit patterns through the sRGB piecewise EOTF, built once per process.
+    /// A display frame arrives as `[Float16]`, so a table read keyed by `bitPattern` is bit-identical
+    /// to `GainMapHEIC.srgbToLinear(Float(half))` without a `pow` per pixel.
+    static let srgbHalfTable: [Float] = {
+        var table = [Float](repeating: 0, count: 1 << 16)
+        for bits in 0..<(1 << 16) {
+            table[bits] = GainMapHEIC.srgbToLinear(Float(Float16(bitPattern: UInt16(bits))))
+        }
+        return table
+    }()
+
     init(sdr: DisplayImage, linear: LinearPixels, headroom: Double,
          mode: HDRExport.GainMap, halfSize: Bool) throws {
         let hdrMax = Float(max(1.0001, headroom))
@@ -551,26 +562,59 @@ struct GainMapPixels {
         // quantity near an edge.
         var full = [Float](repeating: 0, count: w * h * (mode == .iso ? 3 : 1))
         let channels = mode == .iso ? 3 : 1
+        let srgbTable = GainMapPixels.srgbHalfTable
         full.withUnsafeMutableBufferPointer { fullBuf in
             sdr.rgba.withUnsafeBufferPointer { sBuf in
                 linear.rgba.withUnsafeBufferPointer { lBuf in
-                    DispatchQueue.concurrentPerform(iterations: h) { y in
-                        for x in 0..<w {
-                            let o = (y * w + x) * 4
-                            let s = (0..<3).map { GainMapHEIC.srgbToLinear(Float(sBuf[o + $0])) }
-                            let l = (0..<3).map { Float(lBuf[o + $0]) }
-                            switch mode {
-                            case .iso:
-                                for c in 0..<3 {
-                                    fullBuf[(y * w + x) * 3 + c] = GainMapPixels.isoGain(hdr: l[c], sdr: s[c], logMax: logMax)
-                                }
-                            case .mono:
-                                let g = GainMapPixels.isoGain(hdr: GainMapPixels.luma(l), sdr: GainMapPixels.luma(s), logMax: logMax)
-                                fullBuf[y * w + x] = g
-                            case .apple:
-                                let hdrL = GainMapPixels.luma(l), sdrL = GainMapPixels.luma(s)
+                    switch mode {
+                    case .iso:
+                        DispatchQueue.concurrentPerform(iterations: h) { y in
+                            let rowBase = y * w
+                            for x in 0..<w {
+                                let o = (rowBase + x) * 4
+                                let s0 = srgbTable[Int(sBuf[o].bitPattern)]
+                                let s1 = srgbTable[Int(sBuf[o + 1].bitPattern)]
+                                let s2 = srgbTable[Int(sBuf[o + 2].bitPattern)]
+                                let l0 = Float(lBuf[o])
+                                let l1 = Float(lBuf[o + 1])
+                                let l2 = Float(lBuf[o + 2])
+                                let i = (rowBase + x) * 3
+                                fullBuf[i] = GainMapPixels.isoGain(hdr: l0, sdr: s0, logMax: logMax)
+                                fullBuf[i + 1] = GainMapPixels.isoGain(hdr: l1, sdr: s1, logMax: logMax)
+                                fullBuf[i + 2] = GainMapPixels.isoGain(hdr: l2, sdr: s2, logMax: logMax)
+                            }
+                        }
+                    case .mono:
+                        DispatchQueue.concurrentPerform(iterations: h) { y in
+                            let rowBase = y * w
+                            for x in 0..<w {
+                                let o = (rowBase + x) * 4
+                                let s0 = srgbTable[Int(sBuf[o].bitPattern)]
+                                let s1 = srgbTable[Int(sBuf[o + 1].bitPattern)]
+                                let s2 = srgbTable[Int(sBuf[o + 2].bitPattern)]
+                                let l0 = Float(lBuf[o])
+                                let l1 = Float(lBuf[o + 1])
+                                let l2 = Float(lBuf[o + 2])
+                                let hdrL = 0.2126 * l0 + 0.7152 * l1 + 0.0722 * l2
+                                let sdrL = 0.2126 * s0 + 0.7152 * s1 + 0.0722 * s2
+                                fullBuf[rowBase + x] = GainMapPixels.isoGain(hdr: hdrL, sdr: sdrL, logMax: logMax)
+                            }
+                        }
+                    case .apple:
+                        DispatchQueue.concurrentPerform(iterations: h) { y in
+                            let rowBase = y * w
+                            for x in 0..<w {
+                                let o = (rowBase + x) * 4
+                                let s0 = srgbTable[Int(sBuf[o].bitPattern)]
+                                let s1 = srgbTable[Int(sBuf[o + 1].bitPattern)]
+                                let s2 = srgbTable[Int(sBuf[o + 2].bitPattern)]
+                                let l0 = Float(lBuf[o])
+                                let l1 = Float(lBuf[o + 1])
+                                let l2 = Float(lBuf[o + 2])
+                                let hdrL = 0.2126 * l0 + 0.7152 * l1 + 0.0722 * l2
+                                let sdrL = 0.2126 * s0 + 0.7152 * s1 + 0.0722 * s2
                                 let ratio = sdrL <= 0 ? 1 : hdrL / sdrL
-                                fullBuf[y * w + x] = GainMapPixels.appleGain(ratio: ratio, hdrMax: hdrMax)
+                                fullBuf[rowBase + x] = GainMapPixels.appleGain(ratio: ratio, hdrMax: hdrMax)
                             }
                         }
                     }
