@@ -328,6 +328,7 @@ func cmdLibrary(_ a: Args) throws {
         }
 
         if a.has("--json") {
+            let keywordsByAsset = try catalog.keywords(forAssets: assets.map(\.id))
             note(jsonLine(assets.map { [
                 "id": $0.id, "relPath": $0.relPath, "rating": $0.rating,
                 "cameraKey": $0.cameraKey ?? "", "capture": $0.captureTime ?? "",
@@ -335,6 +336,7 @@ func cmdLibrary(_ a: Args) throws {
                 "filename": $0.filename, "ext": $0.ext,
                 "flag": $0.flag ?? "", "colorLabel": $0.colorLabel ?? "",
                 "width": $0.width ?? 0, "height": $0.height ?? 0,
+                "keywords": keywordsByAsset[$0.id] ?? [],
             ] }))
         } else {
             for asset in assets {
