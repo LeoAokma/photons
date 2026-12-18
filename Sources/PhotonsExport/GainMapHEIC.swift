@@ -565,12 +565,18 @@ struct GainMapPixels {
         self.height = th
         self.channels = channels == 3 ? 4 : 1
         var bytes = [UInt8](repeating: 0, count: tw * th * self.channels)
-        for i in 0..<(tw * th) {
-            if channels == 3 {
-                bytes[i * 4] = 255
-                for c in 0..<3 { bytes[i * 4 + 1 + c] = GainMapPixels.encode(reduced[i * 3 + c]) }
-            } else {
-                bytes[i] = GainMapPixels.encode(reduced[i])
+        let encodedPixels = reduced
+        bytes.withUnsafeMutableBufferPointer { buf in
+            DispatchQueue.concurrentPerform(iterations: th) { y in
+                for x in 0..<tw {
+                    let i = y * tw + x
+                    if channels == 3 {
+                        buf[i * 4] = 255
+                        for c in 0..<3 { buf[i * 4 + 1 + c] = GainMapPixels.encode(encodedPixels[i * 3 + c]) }
+                    } else {
+                        buf[i] = GainMapPixels.encode(encodedPixels[i])
+                    }
+                }
             }
         }
         self.data = Data(bytes)
