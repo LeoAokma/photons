@@ -788,8 +788,8 @@ extension JSONEncoder {
 
 // MARK: - entry
 
-let argv = Array(CommandLine.arguments.dropFirst())
-guard let cmd = argv.first else {
+/// Print the top-level usage text and exit 0 (no-arg, `help`, `--help`, `-h` share this one literal).
+func printUsage() -> Never {
     print("""
     photonsctl — Photons acceptance harness
 
@@ -852,6 +852,12 @@ guard let cmd = argv.first else {
     """)
     exit(0)
 }
+
+let argv = Array(CommandLine.arguments.dropFirst())
+if let first = argv.first, ["help", "--help", "-h"].contains(first) {
+    printUsage()
+}
+guard let cmd = argv.first else { printUsage() }
 
 func cmdProbeHDR(_ a: Args) throws {
     guard #available(macOS 15.0, *) else { die("probe-hdr needs macOS 15 (ISO gain map API)") }
