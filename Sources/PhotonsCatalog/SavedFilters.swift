@@ -51,6 +51,29 @@ extension Catalog {
         }
     }
 
+    /// Look up one saved filter by name: trims whitespace/newlines, matches case-insensitively (NOCASE).
+    /// Empty/whitespace-only name or no match → nil.
+    public func savedFilter(named rawName: String) throws -> SavedFilter? {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        return try dbQueue.read { db in
+            try Row.fetchOne(db, sql: """
+                SELECT id, name, filter_json, sort, created_at
+                FROM saved_filters
+                WHERE name = ? COLLATE NOCASE
+                LIMIT 1
+                """, arguments: [name]).map {
+                    SavedFilter(
+                        id: $0["id"],
+                        name: $0["name"],
+                        filterJSON: $0["filter_json"],
+                        sort: $0["sort"],
+                        createdAt: $0["created_at"]
+                    )
+                }
+        }
+    }
+
     /// Upsert by name (NOCASE): trim whitespace/newlines; empty → throw `emptyName`.
     /// Existing row: update filter_json/sort (and name to the trimmed spelling), keep its id & created_at.
     /// New row: fresh UUID id, ISO8601.now() created_at.
