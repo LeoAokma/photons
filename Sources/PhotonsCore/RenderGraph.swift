@@ -1456,7 +1456,7 @@ private struct MaskBlurParams {
 private struct RefineParams {
     var a: SIMD4<Int32>   // canvasW, canvasH, q, guided radius in the 1/q domain
     var b: SIMD4<Float>   // epsilon, lumaR, lumaG, lumaB
-    var c: SIMD4<Float>   // strength, pad, pad, pad
+    var c: SIMD4<Float>   // strength, atlas slice, pad, pad
     var d: SIMD4<Int32>   // qW, qH, segment length, pad
 }
 
@@ -6983,8 +6983,6 @@ private func dispatchSharpenTile(_ enc: MTLComputeCommandEncoder, _ size: ImageS
         let q = 4
         let qW = (canvas.width + q - 1) / q
         let qH = (canvas.height + q - 1) / q
-        let inTex = try scratch("refine-in", width: canvas.width, height: canvas.height, format: .r16Float)
-        let outTex = try scratch("refine-out", width: canvas.width, height: canvas.height, format: .r16Float)
         let packed = try scratch("refine-packed", width: qW, height: qH, format: .rgba16Float)
         let statsA = try scratch("refine-statsA", width: qW, height: qH, format: .rgba16Float)
         let statsB = try scratch("refine-statsB", width: qW, height: qH, format: .rgba16Float)
@@ -7001,22 +6999,18 @@ private func dispatchSharpenTile(_ enc: MTLComputeCommandEncoder, _ size: ImageS
                 b: SIMD4(Float(MaskRadius.guidedEpsilon(Double(strength))),
                          Float(HDRCurve.lumaWeights.r), Float(HDRCurve.lumaWeights.g),
                          Float(HDRCurve.lumaWeights.b)),
-                c: SIMD4(strength, 0, 0, 0),
+                c: SIMD4(strength, Float(slice), 0, 0),
                 // One thread per column/row in the 1/q domain: the q-domain rows are at most a few
                 // hundred texels, so a single running sum per thread beats a segmented dispatch.
                 d: SIMD4(Int32(qW), Int32(qH), 1, 0))
 
-            // (a) the slice is an array layer; the guided filter works on 2-D textures, so it is
-            //     copied out and back rather than viewed (views of `.shared` array slices are not
-            //     writable on every family, a blob is one code path).
-            try copy(cb: cb, from: atlas, slice: slice, to: inTex, size: canvas)
-
-            // (b) pack (I, p, I², I·p) at 1/q, then the two separable box means of the window.
+            // (a) pack (I, p, I², I·p) at 1/q directly from the atlas slice, then the two separable
+            //     box means of the window.
             let pack = try kernels.pipeline(file: "s1_7_mask_neighbourhood", function: "s1_7_refine_pack")
             guard let e0 = cb.makeComputeCommandEncoder() else { throw RenderError.commandBufferFailed }
             e0.setComputePipelineState(pack)
             e0.setTexture(guide, index: 0)
-            e0.setTexture(inTex, index: 1)
+            e0.setTexture(atlas, index: 1)
             e0.setTexture(packed, index: 2)
             e0.setBytes(&rp, length: MemoryLayout<RefineParams>.stride, index: 0)
             dispatch(e0, pack, ImageSize(width: qW, height: qH))
@@ -7050,16 +7044,11 @@ private func dispatchSharpenTile(_ enc: MTLComputeCommandEncoder, _ size: ImageS
             e2.setComputePipelineState(apply)
             e2.setTexture(guide, index: 0)
             e2.setTexture(coeffA, index: 1)
-            e2.setTexture(inTex, index: 2)
-            e2.setTexture(outTex, index: 3)
+            e2.setTexture(atlas, index: 2)
             e2.setBytes(&rp, length: MemoryLayout<RefineParams>.stride, index: 0)
             dispatch(e2, apply, canvas)
             e2.endEncoding()
             report.atlasPasses.append("s1_7_refine_apply")
-
-            // (e) back into the slice. The blit is what makes the refine transparent to every later
-            //     consumer: same texture, same layout, one extra neighbourhood applied.
-            try copy(cb: cb, from: outTex, to: atlas, slice: slice, size: canvas)
         }
     }
 
