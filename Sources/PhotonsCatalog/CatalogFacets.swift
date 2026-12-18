@@ -165,12 +165,25 @@ enum FilterSQL {
 
 extension Catalog {
 
+    /// 776 — the distinct raw shutter spellings currently in the library. One scan per
+    /// `constraints()` call, shared by every `.shutter` value in the same filter.
+    private static func shutterRawValues(in db: Database) throws -> [String] {
+        try String.fetchAll(db, sql: """
+            SELECT DISTINCT m.shutter FROM assets a
+            JOIN asset_metadata m ON m.asset_id = a.id
+            WHERE a.deleted = 0 AND m.shutter IS NOT NULL
+            """)
+    }
+
     /// Compile one criterion into `(sql, args)`. The clause never contains a user value.
     ///
     /// `db` is needed for exactly one dimension (快门速度), whose stored spelling is not the value
     /// the user picked: the clause has to name every raw string in the library that normalises to
     /// that shutter, so it asks the catalogue what those are. Everything else is a pure expression.
-    static func clause(for criterion: FilterCriterion, in db: Database) throws -> (sql: String, args: FilterSQL.Args) {
+    /// Callers compiling several `.shutter` criteria in one query pass `shutterRaws` so the
+    /// distinct scan runs once instead of once per value (776).
+    static func clause(for criterion: FilterCriterion, in db: Database,
+                       shutterRaws: [String]? = nil) throws -> (sql: String, args: FilterSQL.Args) {
         let v = criterion.value
         switch criterion.dimension {
         case .month:
@@ -208,11 +221,7 @@ extension Catalog {
         case .iso:
             return ("m.iso = CAST(? AS INTEGER)", [v])
         case .shutter:
-            let raws = try String.fetchAll(db, sql: """
-                SELECT DISTINCT m.shutter FROM assets a
-                JOIN asset_metadata m ON m.asset_id = a.id
-                WHERE a.deleted = 0 AND m.shutter IS NOT NULL
-                """)
+            let raws = try shutterRaws ?? shutterRawValues(in: db)
             let matching = raws.filter { ShutterFormat.standard(from: $0) == v }
             guard !matching.isEmpty else { return ("0", []) }        // 没有一排能是这个快门 → 空集
             let marks = Array(repeating: "?", count: matching.count).joined(separator: ", ")
@@ -325,11 +334,13 @@ extension Catalog {
             valuesByDimension[criterion.dimension, default: []].append(criterion.value)
             if criterion.dimension.needsMetadata { needsMetadata = true }
         }
+        let shutterRaws = valuesByDimension[.shutter] != nil ? try shutterRawValues(in: db) : nil
         for dimension in dimensionOrder {
             var parts: [String] = []
             var partArgs: FilterSQL.Args = []
             for value in valuesByDimension[dimension] ?? [] {
-                let compiled = try clause(for: FilterCriterion(dimension: dimension, value: value), in: db)
+                let compiled = try clause(for: FilterCriterion(dimension: dimension, value: value),
+                                          in: db, shutterRaws: shutterRaws)
                 parts.append(compiled.sql)
                 partArgs.append(contentsOf: compiled.args)
             }
