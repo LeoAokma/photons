@@ -114,5 +114,9 @@ func cmdLibrarySavedFilterRename() throws {
     } catch {
         die("\(error.localizedDescription)")
     }
-    note(jsonLine(["renamed": renamed]))
+    note(jsonLine([
+        "renamed": renamed,
+        "oldName": cli.positional[3],
+        "newName": cli.positional[4],
+    ]))
 }
