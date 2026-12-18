@@ -334,8 +334,15 @@ public enum Exporter {
         var data = Data(count: count * 2)
         data.withUnsafeMutableBytes { raw in
             let words = raw.bindMemory(to: UInt16.self)
-            for i in 0..<count {
-                words[i] = UInt16(min(max(Float(image.rgba[i]), 0), 1) * maxValue + 0.5)
+            let base = words.baseAddress!
+            let rgba = image.rgba
+            let maxValue = maxValue
+            DispatchQueue.concurrentPerform(iterations: h) { y in
+                let start = y * w * 4
+                let end = start + w * 4
+                for i in start..<end {
+                    base[i] = UInt16(min(max(Float(rgba[i]), 0), 1) * maxValue + 0.5)
+                }
             }
         }
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue
