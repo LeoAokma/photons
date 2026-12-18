@@ -187,6 +187,7 @@ public struct FolderNode: Equatable, Hashable, Sendable, Identifiable {
 public struct CatalogStats: Sendable {
     public var total = 0
     public var deleted = 0
+    public var missing = 0
     public var rated = 0
     public var byKind: [String: Int] = [:]
     public var byRoot: [(root: String, status: String, count: Int)] = []
@@ -650,6 +651,7 @@ extension Catalog {
             var s = CatalogStats()
             s.total = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM assets WHERE deleted = 0") ?? 0
             s.deleted = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM assets WHERE deleted = 1") ?? 0
+            s.missing = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM assets WHERE deleted = 0 AND missing = 1") ?? 0
             s.rated = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM assets WHERE deleted = 0 AND rating > 0") ?? 0
             s.sessions = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM import_sessions") ?? 0
             s.keywords = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM keywords") ?? 0

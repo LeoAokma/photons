@@ -551,7 +551,8 @@ func cmdLibrary(_ a: Args) throws {
         let integrity = try catalog.integrityCheck()
         if a.has("--json") {
             note(jsonLine([
-                "assets": stats.total, "deleted": stats.deleted, "rated": stats.rated,
+                "assets": stats.total, "deleted": stats.deleted, "missing": stats.missing,
+                "rated": stats.rated,
                 "bytes": stats.bytes, "sessions": stats.sessions, "keywords": stats.keywords,
                 "albums": stats.albums, "savedFilters": stats.savedFilters,
                 "byKind": stats.byKind, "integrity": integrity,
@@ -563,6 +564,7 @@ func cmdLibrary(_ a: Args) throws {
             note("schema     v\(catalog.schemaVersionApplied)  integrity \(integrity)")
             note("assets     \(stats.total)  deleted \(stats.deleted)  rated \(stats.rated)"
                  + String(format: "  %.1f MB", Double(stats.bytes) / 1e6))
+            note("missing    \(stats.missing)")
             note("kinds      " + stats.byKind.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: "  "))
             for r in stats.byRoot { note("root       \(r.root)  \(r.status)  \(r.count)") }
             note("sessions   \(stats.sessions)   keywords \(stats.keywords)")
