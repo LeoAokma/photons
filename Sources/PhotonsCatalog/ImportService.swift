@@ -44,6 +44,15 @@ public struct ImportOptions: Sendable {
     }
 }
 
+/// 676 — everything the serial import loop reads per file, prefetched in the same chunk window as
+/// 664's SHA-256: attributes (size/mtime), quick hash, and full content hash.
+private struct PrefetchedFile: Sendable {
+    let size: Int
+    let mtime: Double
+    let quick: String?
+    let sha: String?
+}
+
 /// The import pipeline: walk → hash → dedupe → metadata → copy (optional) → one transaction per file.
 ///
 /// Order matters: the file is materialised *before* the row is written. The other way round a crash
@@ -54,7 +63,8 @@ public struct ImportOptions: Sendable {
 /// hook, which is written before the run starts and read only by that run. `ImportCoordinator` runs
 /// one instance on one serial queue, which is what makes the unchecked claim true. 664's prefetch
 /// only reads files concurrently and writes a local dictionary under a lock; `catalog` is still
-/// touched only on the serial import loop's thread.
+/// touched only on the serial import loop's thread. 676 extends that same prefetch window to cover
+/// attributes (size/mtime) and quickHash as well as SHA-256.
 public final class ImportService: @unchecked Sendable {
     private let catalog: Catalog
     private let fm = FileManager.default
@@ -143,7 +153,7 @@ public final class ImportService: @unchecked Sendable {
 
         var processed = 0
         let window = min(max(options.hashPrefetchWindow, 0), 256)
-        var prefetched: [String: String] = [:]
+        var table: [String: PrefetchedFile] = [:]
         for (index, file) in files.enumerated() {
             if shouldCancel?() == true {
                 // Between two files, never inside one: what landed stays landed and the session says
@@ -160,26 +170,32 @@ public final class ImportService: @unchecked Sendable {
                 if options.interruptAfter == nil, shouldCancel?() != true {
                     let chunk = Array(files[index ..< min(index + window, files.count)])
                     if chunk.count > 1 {
-                        // 664 — pre-compute full hashes for this window off the main loop. Each
-                        // iteration reads one file and only writes its own key under the lock, so
-                        // the dictionary is thread-safe; the catalog is never touched here.
+                        // 664/676 — pre-compute attrs, quick hash and full hash for this window off
+                        // the main loop. Each iteration reads one file and only writes its own key
+                        // under the lock, so the dictionary is thread-safe; the catalog is never
+                        // touched here.
                         let lock = NSLock()
-                        var table: [String: String] = [:]
-                        table.reserveCapacity(chunk.count)
+                        var fetched: [String: PrefetchedFile] = [:]
+                        fetched.reserveCapacity(chunk.count)
                         DispatchQueue.concurrentPerform(iterations: chunk.count) { i in
                             let url = chunk[i]
-                            if let hash = try? FileHasher.sha256(of: url) {
-                                lock.lock()
-                                table[url.standardizedFileURL.path] = hash
-                                lock.unlock()
-                            }
+                            let fm = FileManager.default
+                            let attrs = try? fm.attributesOfItem(atPath: url.path)
+                            let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+                            let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+                            let quick = try? FileHasher.quickHash(of: url, size: size, mtime: mtime)
+                            let sha = try? FileHasher.sha256(of: url)
+                            let item = PrefetchedFile(size: size, mtime: mtime, quick: quick, sha: sha)
+                            lock.lock()
+                            fetched[url.standardizedFileURL.path] = item
+                            lock.unlock()
                         }
-                        prefetched = table
+                        table = fetched
                     } else {
-                        prefetched = [:]
+                        table = [:]
                     }
                 } else {
-                    prefetched = [:]
+                    table = [:]
                 }
             }
             processed += 1
@@ -187,7 +203,7 @@ public final class ImportService: @unchecked Sendable {
             do {
                 let outcome = try importOne(file, root: try rootContaining(file), options: options,
                                             sessionId: session.id, summary: &summary,
-                                            prefetchedHash: prefetched[file.standardizedFileURL.path])
+                                            prefetched: table[file.standardizedFileURL.path])
                 switch outcome {
                 case .added: summary.added += 1
                 case .duplicate: summary.duplicate += 1
@@ -265,15 +281,27 @@ public final class ImportService: @unchecked Sendable {
 
     private func importOne(_ url: URL, root: SourceRoot, options: ImportOptions,
                            sessionId: String, summary: inout ImportSummary,
-                           prefetchedHash: String? = nil) throws -> ImportOutcome {
-        let attrs = try fm.attributesOfItem(atPath: url.path)
-        let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
-        let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+                           prefetched: PrefetchedFile? = nil) throws -> ImportOutcome {
+        let size: Int
+        let mtime: Double
+        if let prefetched {
+            size = prefetched.size
+            mtime = prefetched.mtime
+        } else {
+            let attrs = try fm.attributesOfItem(atPath: url.path)
+            size = (attrs[.size] as? NSNumber)?.intValue ?? 0
+            mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        }
 
         // 1. Cheap pre-screen: identical size+mtime+ends ⇒ nothing to do — but only when the row we
         // matched *is this very file*. A byte-identical copy elsewhere must fall through to the
         // full hash, otherwise it would be recorded as "unchanged" while no row points at it.
-        let quick = try? FileHasher.quickHash(of: url, size: size, mtime: mtime)
+        let quick: String?
+        if let prefetched {
+            quick = prefetched.quick
+        } else {
+            quick = try? FileHasher.quickHash(of: url, size: size, mtime: mtime)
+        }
         if let quick, let hit = try catalog.assetUnchangedCandidate(quickHash: quick, size: size, mtime: mtime),
            let hitURL = try? catalog.fileURL(for: hit),
            hitURL.standardizedFileURL.path == url.standardizedFileURL.path {
@@ -284,7 +312,7 @@ public final class ImportService: @unchecked Sendable {
 
         // 2. Identity: full-file SHA-256.
         let hash: String
-        if let prefetchedHash { hash = prefetchedHash }
+        if let h = prefetched?.sha { hash = h }
         else { hash = try FileHasher.sha256(of: url) }
         if let existing = try catalog.asset(contentHash: hash) {
             // Same bytes. If the row's file is gone and the bytes turned up elsewhere, it moved —
