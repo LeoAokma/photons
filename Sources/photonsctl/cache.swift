@@ -6,10 +6,12 @@ import PhotonsCore
 
 func cmdCache(_ a: Args) throws {
     if let first = a.positional.first {
-        guard first == "trim" else {
-            die("unknown cache subcommand '\(first)' (try: cache [--dir <dir>] [--evict --limit-gb N] | cache trim <pkg>)")
+        switch first {
+        case "trim": try cmdCacheTrim(a)
+        case "sweep": try cmdCacheSweep(a)
+        default:
+            die("unknown cache subcommand '\(first)' (try: cache [--dir <dir>] [--evict --limit-gb N] | cache trim <pkg> | cache sweep <pkg>)")
         }
-        try cmdCacheTrim(a)
     } else {
         try cmdLinearCache(a)
     }
@@ -76,5 +78,55 @@ private func cmdCacheTrim(_ a: Args) throws {
         note("evicted    \(report.evicted)")
         note("freed_bytes \(report.freedBytes)")
         note("temp_files \(report.tempFiles)")
+    }
+}
+
+// MARK: - photonsctl cache sweep <pkg> [--json]  (680)
+
+private func cmdCacheSweep(_ a: Args) throws {
+    guard a.positional.count >= 2 else {
+        die("cache sweep <pkg> [--json]")
+    }
+    let pkg = URL(fileURLWithPath: (a.positional[1] as NSString).expandingTildeInPath)
+    var isDir: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: pkg.path, isDirectory: &isDir), isDir.boolValue else {
+        die("no such library: \(pkg.path)")
+    }
+    let catalog = openLibrary(a, index: 1)
+    let cache: ThumbnailCache
+    do {
+        cache = try ThumbnailCache(layout: catalog.layout)
+    } catch {
+        die("cannot open thumbnail cache: \(error.localizedDescription)")
+    }
+    // Keep deleted assets' reachable keys: undeleting an asset must still hit its thumbnail.
+    var filter = AssetFilter()
+    filter.limit = Int.max
+    filter.includeDeleted = true
+    let assets = try catalog.assets(filter)
+    var keys: [ThumbKey] = []
+    var skipped = 0
+    for asset in assets {
+        let doc: EditModel
+        do {
+            doc = try catalog.develop(forAsset: asset.id)
+        } catch {
+            skipped += 1
+            err("warning: skipping asset \(asset.id): \(error.localizedDescription)")
+            continue
+        }
+        keys.append(ThumbKey.hdJPEG(contentHash: asset.contentHash, document: doc))
+        // Retain the older HD HEIC family too, so this sweep never deletes files it does not own.
+        keys.append(ThumbKey.hd(contentHash: asset.contentHash, document: doc))
+    }
+    let removed = cache.sweepUnreachable(knownKeys: keys)
+    if a.has("--json") {
+        note(jsonLine([
+            "removed": removed,
+            "keys": keys.count,
+            "skipped": skipped,
+        ]))
+    } else {
+        note("removed \(removed) (reachable keys \(keys.count), skipped \(skipped))")
     }
 }
