@@ -641,6 +641,14 @@ public struct ExportPreset: Sendable, Equatable {
             parts.append(Loc.t("水印 ") + watermarkPosition.displayName + " "
                          + String(Int(watermarkOpacity.rounded())) + "%")
         }
+        // 691 — only when non-default, so an older preset's summary string is untouched.
+        if resampling != .area {
+            parts.append(resampling.displayName)
+        }
+        if outputSharpening.isActive {
+            let amount = Int(outputSharpening.amount.rounded())
+            parts.append(Loc.t("锐化 {0}%", String(describing: amount)))
+        }
         return parts.joined(separator: " · ")
     }
 
