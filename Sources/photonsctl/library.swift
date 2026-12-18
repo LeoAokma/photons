@@ -411,11 +411,16 @@ func cmdLibrary(_ a: Args) throws {
         }
 
     case "album-create":
-        guard a.positional.count >= 3 else { die("library album-create <pkg> <name> [--json]") }
+        guard a.positional.count >= 3 else { die("library album-create <pkg> <name> [--parent <album>] [--json]") }
         let catalog = openLibrary(a, index: 1)
-        let album = try catalog.createAlbum(named: a.positional[2])
+        var parentId: String? = nil
+        if let raw = a.value("--parent") {
+            parentId = try resolveAlbum(catalog, raw).id
+        }
+        let album = try catalog.createAlbum(named: a.positional[2], parentId: parentId)
         if a.has("--json") {
-            note(jsonLine(["id": album.id, "name": album.name, "count": 0]))
+            note(jsonLine(["id": album.id, "name": album.name, "count": 0,
+                           "parentId": album.parentId ?? ""]))
         } else {
             note("created    \(album.name)  \(album.id)")
         }
