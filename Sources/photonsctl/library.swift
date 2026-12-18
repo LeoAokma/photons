@@ -185,6 +185,10 @@ func cmdLibrary(_ a: Args) throws {
                 "width": asset.width ?? 0,
                 "height": asset.height ?? 0,
                 "contentHash": asset.contentHash,
+                "quickHash": asset.quickHash ?? "",
+                "developVersion": asset.developVersion,
+                "historyEnd": asset.historyEnd,
+                "editTime": asset.editTime ?? "",
                 "size": asset.size,
                 "mtime": asset.mtime,
                 "missing": asset.missing,
@@ -357,6 +361,10 @@ func cmdLibrary(_ a: Args) throws {
                 "albumIds": albumIdsByAsset[$0.id] ?? [],
                 "stackId": $0.stackId ?? "",
                 "stackRank": $0.stackRank,
+                "quickHash": $0.quickHash ?? "",
+                "developVersion": $0.developVersion,
+                "historyEnd": $0.historyEnd,
+                "editTime": $0.editTime ?? "",
             ] }))
         } else {
             for asset in assets {
