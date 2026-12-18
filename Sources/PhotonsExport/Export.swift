@@ -286,21 +286,39 @@ public enum Exporter {
                     // picture is never pushed more than one code.
                     // 719 — rows run in parallel via `concurrentPerform`; the per-byte formula and
                     // order are unchanged, so output is bit-identical to the serial loop.
+                    // 750 — nested y → x → channel(0..<4) drops the per-sample integer div/mod and
+                    // hoists the x/y hash terms per pixel, keeping the UInt32 `&*`/`^` finaliser and
+                    // quantiser expressions bit-identical to `ditherUniform`.
                     let rgba = image.rgba
+                    let chTerm: [UInt32] = (0..<4).map { UInt32($0) &* 0xC2B2_AE3D }
                     rgba.withUnsafeBufferPointer { rgbaBuf in
                         DispatchQueue.concurrentPerform(iterations: h) { y in
-                            let start = y * w * 4
-                            let end = start + w * 4
-                            for i in start..<end {
-                                let pixel = i >> 2
-                                let x = pixel % w
-                                let py = pixel / w
-                                let channel = i & 3
-                                let u1 = ditherUniform(x: x, y: py, channel: channel, salt: 0xA511_E9B3)
-                                let u2 = ditherUniform(x: x, y: py, channel: channel, salt: 0x63D8_3595)
-                                let n = (u1 + u2) / 2
-                                let v = Double(min(max(Float(rgbaBuf[i]), 0), 1)) * 255 + n
-                                bytes[i] = UInt8(min(max(v, 0), 255).rounded())
+                            let rowBase = y * w * 4
+                            let yTerm = UInt32(truncatingIfNeeded: y) &* 0x85EB_CA77
+                            for x in 0..<w {
+                                let hxy = (UInt32(truncatingIfNeeded: x) &* 0x9E37_79B1) ^ yTerm
+                                let pixelBase = rowBase + x * 4
+                                for c in 0..<4 {
+                                    let ch = chTerm[c]
+                                    var h1 = (hxy ^ ch) ^ 0xA511_E9B3
+                                    h1 ^= h1 >> 16
+                                    h1 &*= 0x7FEB_352D
+                                    h1 ^= h1 >> 15
+                                    h1 &*= 0x846C_A68B
+                                    h1 ^= h1 >> 16
+                                    var h2 = (hxy ^ ch) ^ 0x63D8_3595
+                                    h2 ^= h2 >> 16
+                                    h2 &*= 0x7FEB_352D
+                                    h2 ^= h2 >> 15
+                                    h2 &*= 0x846C_A68B
+                                    h2 ^= h2 >> 16
+                                    let u1 = Double(h1) / Double(UInt32.max) - 0.5
+                                    let u2 = Double(h2) / Double(UInt32.max) - 0.5
+                                    let n = (u1 + u2) / 2
+                                    let i = pixelBase + c
+                                    let v = Double(min(max(Float(rgbaBuf[i]), 0), 1)) * 255 + n
+                                    bytes[i] = UInt8(min(max(v, 0), 255).rounded())
+                                }
                             }
                         }
                     }
