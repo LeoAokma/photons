@@ -115,6 +115,9 @@ public struct AssetFilter: Sendable {
     /// 674 — rows to skip after ORDER BY/LIMIT's ordering (pages beyond `limit`). Negative = 0.
     public var offset: Int
 
+    /// 688 — exact match on `assets.kind` (`"raw"` / `"jpeg"` / `"heic"`); nil/empty = any.
+    public var kindEquals: String?
+
     public init(ratingAtLeast: Int? = nil, cameraKey: String? = nil, sinceLocalDate: String? = nil,
                 includeDeleted: Bool = false, limit: Int = 200,
                 flagEquals: String? = nil, colorLabelEquals: String? = nil,
@@ -122,7 +125,8 @@ public struct AssetFilter: Sendable {
                 criteria: [FilterCriterion] = [],
                 albumIds: [String] = [],
                 filenameContains: String? = nil,
-                offset: Int = 0) {
+                offset: Int = 0,
+                kindEquals: String? = nil) {
         self.ratingAtLeast = ratingAtLeast
         self.cameraKey = cameraKey
         self.sinceLocalDate = sinceLocalDate
@@ -135,6 +139,7 @@ public struct AssetFilter: Sendable {
         self.albumIds = albumIds
         self.filenameContains = filenameContains
         self.offset = offset
+        self.kindEquals = kindEquals
     }
 
     /// `"day2/"` → `"day2"`, `"/day2//sub/"` → `"day2/sub"`, `""`/`nil` → `nil` (= the whole root).

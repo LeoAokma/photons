@@ -261,6 +261,10 @@ extension Catalog {
             clauses.append("instr(lower(a.filename), lower(?)) > 0")
             args.append(needle)
         }
+        if let kind = filter.kindEquals?.trimmingCharacters(in: .whitespacesAndNewlines), !kind.isEmpty {
+            clauses.append("a.kind = ?")
+            args.append(kind.lowercased())
+        }
         if let c = filter.cameraKey, isKept(.camera) {
             clauses.append("a.camera_key = ?"); args.append(c.lowercased())
         }
