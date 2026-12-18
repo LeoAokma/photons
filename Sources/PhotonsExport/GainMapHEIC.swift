@@ -117,25 +117,35 @@ public enum GainMapHEIC {
     public static func coarsePeak(of image: LinearPixels, block: Int = 3) -> Double {
         let w = image.width, h = image.height
         let b = max(1, block)
-        var peak: Float = 0
-        var y = 0
-        while y < h {
-            var x = 0
-            while x < w {
-                var r: Float = 0, g: Float = 0, bl: Float = 0
-                var n: Float = 0
-                for yy in y..<min(y + b, h) {
-                    for xx in x..<min(x + b, w) {
-                        let o = (yy * w + xx) * 4
-                        r += Float(image.rgba[o]); g += Float(image.rgba[o + 1])
-                        bl += Float(image.rgba[o + 2]); n += 1
+        guard w > 0, h > 0 else { return 0 }
+        let blockRows = (h + b - 1) / b
+        let rgba = image.rgba
+        var rowPeaks = [Float](repeating: 0, count: blockRows)
+        rgba.withUnsafeBufferPointer { buf in
+            rowPeaks.withUnsafeMutableBufferPointer { out in
+                DispatchQueue.concurrentPerform(iterations: blockRows) { row in
+                    var peak: Float = 0
+                    let y = row * b
+                    var x = 0
+                    while x < w {
+                        var r: Float = 0, g: Float = 0, bl: Float = 0
+                        var n: Float = 0
+                        for yy in y..<min(y + b, h) {
+                            for xx in x..<min(x + b, w) {
+                                let o = (yy * w + xx) * 4
+                                r += Float(buf[o]); g += Float(buf[o + 1])
+                                bl += Float(buf[o + 2]); n += 1
+                            }
+                        }
+                        if n > 0 { peak = max(peak, max(r / n, max(g / n, bl / n))) }
+                        x += b
                     }
+                    out[row] = peak
                 }
-                if n > 0 { peak = max(peak, max(r / n, max(g / n, bl / n))) }
-                x += b
             }
-            y += b
         }
+        var peak: Float = 0
+        for v in rowPeaks { peak = max(peak, v) }
         return Double(peak)
     }
 
