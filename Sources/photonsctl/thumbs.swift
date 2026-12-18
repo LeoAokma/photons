@@ -287,9 +287,15 @@ func cmdThumbs(_ a: Args) throws {
     let outDir = URL(fileURLWithPath: (outPath as NSString).expandingTildeInPath)
     try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-    let tierArg = ThumbsTierArg(rawValue: a.value("--tier") ?? "grid") ?? .grid
+    let tierRaw = a.value("--tier") ?? "grid"
+    guard let tierArg = ThumbsTierArg(rawValue: tierRaw) else {
+        die("--tier must be one of \(ThumbsTierArg.allCases.map(\.rawValue).joined(separator: "|"))")
+    }
     let tier = tierArg.tier
-    let strategy = ThumbsStrategyArg(rawValue: a.value("--strategy") ?? "preview") ?? .preview
+    let strategyRaw = a.value("--strategy") ?? "preview"
+    guard let strategy = ThumbsStrategyArg(rawValue: strategyRaw) else {
+        die("--strategy must be one of \(ThumbsStrategyArg.allCases.map(\.rawValue).joined(separator: "|"))")
+    }
     let catalog = openLibrary(a, index: 0)
 
     let visibleCount = positiveIntArg(a, "--visible", default: 20)
