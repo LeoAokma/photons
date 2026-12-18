@@ -30,7 +30,7 @@ private func cmdLinearCache(_ a: Args) throws {
 
 private func cmdCacheTrim(_ a: Args) throws {
     guard a.positional.count >= 2 else {
-        die("cache trim <pkg> [--json]")
+        die("cache trim <pkg> [--json] [--budget-mb N] [--max-files N]")
     }
     let pkg = URL(fileURLWithPath: (a.positional[1] as NSString).expandingTildeInPath)
     var isDir: ObjCBool = false
@@ -43,6 +43,20 @@ private func cmdCacheTrim(_ a: Args) throws {
         cache = try ThumbnailCache(layout: layout)
     } catch {
         die("cannot open thumbnail cache: \(error.localizedDescription)")
+    }
+    if let raw = a.value("--budget-mb") {
+        guard let mb = Double(raw), mb.isFinite, mb >= 0 else {
+            die("--budget-mb expects a non-negative number")
+        }
+        let scaled = mb * 1_000_000
+        let bytes: Int64 = scaled >= Double(Int64.max) ? Int64.max : Int64(scaled)
+        cache.policy.budgetBytes = bytes
+    }
+    if let raw = a.value("--max-files") {
+        guard let n = Int(raw), n >= 0 else {
+            die("--max-files expects a non-negative integer")
+        }
+        cache.policy.maxFiles = n
     }
     let report = cache.trim()
     if a.has("--json") {

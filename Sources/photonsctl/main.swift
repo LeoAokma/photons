@@ -34,6 +34,7 @@ let valueFlags: Set<String> = [
     "--ceiling", "--nr", "--cnr",
     "--search", "--keyword", "--flag", "--color", "--saved-filter",
     "--sort", "--offset",
+    "--budget-mb", "--max-files",
 ]
 
 func parseArgs(_ argv: [String]) -> Args {
@@ -798,7 +799,7 @@ guard let cmd = argv.first else {
       photonsctl decode <raw> --out <dir> [options]
       photonsctl golden record|check <raw> [--dir Tests/Golden] [options]
       photonsctl cache  [--dir <dir>] [--evict --limit-gb 20]
-      photonsctl cache trim <pkg> [--json]
+      photonsctl cache trim <pkg> [--json] [--budget-mb N] [--max-files N]
 
       photonsctl render <raw> --edit <json> [--edit <json> …] --out <file> [options]
       photonsctl bench  <raw> [--viewport 2560x1600] [--iterations 60] [options]
