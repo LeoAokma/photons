@@ -284,16 +284,25 @@ public enum Exporter {
                     // not a RNG: the same picture must export to the same bytes on every run. The
                     // amplitude is ±0.5 LSB, so the rounding boundary is crossed on purpose but the
                     // picture is never pushed more than one code.
-                    for i in 0..<count {
-                        let pixel = i >> 2
-                        let x = pixel % w
-                        let y = pixel / w
-                        let channel = i & 3
-                        let u1 = ditherUniform(x: x, y: y, channel: channel, salt: 0xA511_E9B3)
-                        let u2 = ditherUniform(x: x, y: y, channel: channel, salt: 0x63D8_3595)
-                        let n = (u1 + u2) / 2
-                        let v = Double(min(max(Float(image.rgba[i]), 0), 1)) * 255 + n
-                        bytes[i] = UInt8(min(max(v, 0), 255).rounded())
+                    // 719 — rows run in parallel via `concurrentPerform`; the per-byte formula and
+                    // order are unchanged, so output is bit-identical to the serial loop.
+                    let rgba = image.rgba
+                    rgba.withUnsafeBufferPointer { rgbaBuf in
+                        DispatchQueue.concurrentPerform(iterations: h) { y in
+                            let start = y * w * 4
+                            let end = start + w * 4
+                            for i in start..<end {
+                                let pixel = i >> 2
+                                let x = pixel % w
+                                let py = pixel / w
+                                let channel = i & 3
+                                let u1 = ditherUniform(x: x, y: py, channel: channel, salt: 0xA511_E9B3)
+                                let u2 = ditherUniform(x: x, y: py, channel: channel, salt: 0x63D8_3595)
+                                let n = (u1 + u2) / 2
+                                let v = Double(min(max(Float(rgbaBuf[i]), 0), 1)) * 255 + n
+                                bytes[i] = UInt8(min(max(v, 0), 255).rounded())
+                            }
+                        }
                     }
                 } else {
                     // The pre-206 expression, kept verbatim so `dither8Bit = false` is byte-identical.
