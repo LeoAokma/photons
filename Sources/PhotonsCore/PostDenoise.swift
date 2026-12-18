@@ -1070,8 +1070,11 @@ enum PostDenoise {
                                    uint2 tid [[thread_position_in_threadgroup]],
                                    uint2 grp [[threadgroup_position_in_grid]]) {
         threadgroup float sY[32 * 32];
+        threadgroup float wsTab[81];
         int w = p.size.x, h = p.size.y, r = p.dim.z;
         int rw = 16 + 2 * r;
+        int side = 2 * r + 1;
+        float invSpatial = 1.0f / 32.0f;   // spatial sigma = 4 px
         int ox = int(grp.x) * 16, oy = int(grp.y) * 16;
         int sx = ox - r, sy = oy - r;
         for (int i = int(tid.y); i < rw; i += 16) {
@@ -1079,6 +1082,14 @@ enum PostDenoise {
                 int gx = clamp(sx + j, 0, w - 1);
                 int gy = clamp(sy + i, 0, h - 1);
                 sY[i * rw + j] = gmw_f(src.read(uint2(gx, gy)).x);
+            }
+        }
+        int lane = int(tid.y) * 16 + int(tid.x);
+        if (r <= 4) {
+            for (int idx = lane; idx < side * side; idx += 256) {
+                int ty = idx / side, tx = idx - ty * side;
+                int dx = tx - r, dy = ty - r;
+                wsTab[idx] = exp(-float(dx * dx + dy * dy) * invSpatial);
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -1104,16 +1115,31 @@ enum PostDenoise {
         // at any single multiple.
         float sr = p.xtra.x * max(st->g.y, 1e-6f);
         float invRange = 1.0f / (2.0f * sr * sr);
-        float invSpatial = 1.0f / 32.0f;   // spatial sigma = 4 px
         float sum = 0.0f, weight = 0.0f;
-        for (int dy = -r; dy <= r; ++dy) {
-            for (int dx = -r; dx <= r; ++dx) {
-                float v = sY[(ci + dy) * rw + (cj + dx)];
-                float d = v - zc;
-                float ws = exp(-float(dx * dx + dy * dy) * invSpatial);
-                float wr = exp(-(d * d) * invRange);
-                sum += ws * wr * v;
-                weight += ws * wr;
+        if (r <= 4) {
+            {
+                #pragma METAL fp math_mode(safe)
+                for (int dy = -r; dy <= r; ++dy) {
+                    for (int dx = -r; dx <= r; ++dx) {
+                        float v = sY[(ci + dy) * rw + (cj + dx)];
+                        float d = v - zc;
+                        float ws = wsTab[(dy + r) * side + (dx + r)];
+                        float wr = fast::exp(-(d * d) * invRange);
+                        sum += ws * wr * v;
+                        weight += ws * wr;
+                    }
+                }
+            }
+        } else {
+            for (int dy = -r; dy <= r; ++dy) {
+                for (int dx = -r; dx <= r; ++dx) {
+                    float v = sY[(ci + dy) * rw + (cj + dx)];
+                    float d = v - zc;
+                    float ws = exp(-float(dx * dx + dy * dy) * invSpatial);
+                    float wr = exp(-(d * d) * invRange);
+                    sum += ws * wr * v;
+                    weight += ws * wr;
+                }
             }
         }
         float q = sum / max(weight, 1e-20f);
@@ -1174,9 +1200,11 @@ enum PostDenoise {
         }
         smoothOut.write(smooth, uint2(gx, gy));
 
-        float4 d = cur.read(uint2(gx, gy)) - smooth;
+        int curIdx = ((int(tid.y) + 2 * s) * rw + (int(tid.x) + 2 * s)) * 4;
+        float4 curC = float4(smem[curIdx], smem[curIdx + 1], smem[curIdx + 2], smem[curIdx + 3]);
+        float4 d = curC - smooth;
         // 657 — local σ(y) at this pixel's luma for all three planes.
-        float ly = cur.read(uint2(gx, gy)).x;
+        float ly = curC.x;
         float syLut = max(gmw_lut(lut, 0, ly), 1e-6f);
         float skl = max(gmw_lut(lut, 1, ly), 1e-6f);
         float sml = max(gmw_lut(lut, 2, ly), 1e-6f);
