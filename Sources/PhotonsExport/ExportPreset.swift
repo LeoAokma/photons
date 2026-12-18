@@ -652,6 +652,25 @@ public struct ExportPreset: Sendable, Equatable {
         return parts.joined(separator: " · ")
     }
 
+    /// 696 — flat `preset` block of `photonsctl export batch --json`; existing keys keep their names/types.
+    public var reportFields: [String: Any] {
+        [
+            "format": format.rawValue,
+            "longEdge": longEdge ?? 0,
+            "quality": quality,
+            "bitDepth": effectiveBitDepth,
+            "colorSpace": colorSpace.rawValue,
+            "hdr": hdr?.enabled == true
+                ? "\(hdr!.gainMap.rawValue)\(hdr!.halfSize ? "-half" : "")" : "",
+            "writeXMP": writeXMP,
+            "nameTemplate": nameTemplate,
+            "resampling": resampling.rawValue,
+            "sharpenAmount": outputSharpening.amount,
+            "sharpenRadius": outputSharpening.radius,
+            "sharpenMasking": outputSharpening.masking,
+        ]
+    }
+
     // MARK: validation
 
     public func validated() throws -> ExportPreset {
