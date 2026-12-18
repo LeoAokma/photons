@@ -325,7 +325,10 @@ func cmdLibrary(_ a: Args) throws {
         let catalog = openLibrary(a, index: 1)
         let albums = try catalog.albums()
         if a.has("--json") {
-            note(jsonLine(albums.map { ["id": $0.id, "name": $0.name, "count": $0.count, "sort": $0.sort] }))
+            note(jsonLine(albums.map {
+                ["id": $0.id, "name": $0.name, "count": $0.count, "sort": $0.sort,
+                 "parentId": $0.parentId ?? "", "createdAt": $0.createdAt]
+            }))
         } else {
             for album in albums { note("album      \(album.count)\t\(album.name)\t\(album.id)") }
             note("albums     \(albums.count)  memberships \(albums.reduce(0) { $0 + $1.count })")
