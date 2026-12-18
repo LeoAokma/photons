@@ -305,9 +305,16 @@ public enum Exporter {
                         }
                     }
                 } else {
-                    // The pre-206 expression, kept verbatim so `dither8Bit = false` is byte-identical.
-                    for i in 0..<count {
-                        bytes[i] = UInt8(min(max(Float(image.rgba[i]), 0), 1) * 255 + 0.5)
+                    // 721 — rows run in parallel via `concurrentPerform`; the pre-206 formula and
+                    // order are unchanged, so `dither8Bit = false` stays byte-identical.
+                    let rgba = image.rgba
+                    let base = bytes.baseAddress!
+                    DispatchQueue.concurrentPerform(iterations: h) { y in
+                        let start = y * w * 4
+                        let end = start + w * 4
+                        for i in start..<end {
+                            base[i] = UInt8(min(max(Float(rgba[i]), 0), 1) * 255 + 0.5)
+                        }
                     }
                 }
             }
