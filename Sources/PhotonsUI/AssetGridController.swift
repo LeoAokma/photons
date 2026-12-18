@@ -1210,10 +1210,11 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
     /// same bitmap is a no-op inside the card, so this is cheap for an unchanged list.
     private func refreshVisibleThumbnails() {
         guard let session else { return }
+        let indexByID = AssetLookup.assetIndexMap(session.assets)
         for path in collectionView.indexPathsForVisibleItems() {
             guard let cell = collectionView.item(at: path) as? AssetGridItem,
                   let asset = cell.cardView.asset,
-                  let index = session.assets.firstIndex(where: { $0.id == asset.id }) else { continue }
+                  let index = indexByID[asset.id] else { continue }
             // 363 — the catalog row, not the cell's configured copy: the thumbnail key is derived
             // from `develop_json`, and the copy in the card is only as fresh as the last
             // `configure`. Reading it here is what reverted an edited photo to its pre-edit key.
