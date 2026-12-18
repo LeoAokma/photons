@@ -165,26 +165,18 @@ public enum HDREncoding {
         }
     }
 
+    /// 747 — Float16 bit pattern → HLG signal lookup table, built lazily once per process.
+    /// Each entry is the default `HLGCurve.signal` of the decoded half-float, so the hot loop
+    /// trades a `pow`/`log` pair per channel for one indexed load.
+    static let hlgSignalTable: [Double] = (0..<65536).map { bits in
+        HLGCurve.signal(forLinear: Double(Float(Float16(bitPattern: UInt16(bits)))))
+    }
+
     /// RGBA16 with the BT.2100 HLG signal already in the samples; ImageIO only packs it.
     private static func hlgCGImage(_ linear: LinearPixels,
                                    colorSpace: CGColorSpace) throws -> CGImage {
         let w = linear.width, h = linear.height
-        // 640 — write directly into the single `Data` that backs the provider; no intermediate
-        // `[UInt16]` plus full-frame copy (483 MB at 60 MP).
-        var data = Data(count: w * h * 4 * MemoryLayout<UInt16>.size)
-        data.withUnsafeMutableBytes { raw in
-            let words = raw.bindMemory(to: UInt16.self)
-            for i in stride(from: 0, to: words.count, by: 4) {
-                let alpha = Double(min(max(Float(linear.rgba[i + 3]), 0), 1))
-                for c in 0..<3 {
-                    let signal = HLGCurve.signal(forLinear: Double(Float(linear.rgba[i + c])))
-                    // premultipliedLast: the exporter's frames are opaque, but keep the semantics.
-                    let code = min(max((signal * alpha * 65535.0).rounded(), 0), 65535)
-                    words[i + c] = UInt16(code)
-                }
-                words[i + 3] = UInt16((alpha * 65535.0).rounded())
-            }
-        }
+        let data = hlgEncodedData(linear)
         // DisplayImage is top-row first, which is also CGImage's row order — no flip here.
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue
                                 | CGBitmapInfo.byteOrder16Little.rawValue)
@@ -196,6 +188,44 @@ public enum HDREncoding {
             throw ExportError.bitmapContextFailed
         }
         return cg
+    }
+
+    /// 640 — write directly into the single `Data` that backs the provider; no intermediate
+    /// `[UInt16]` plus full-frame copy (483 MB at 60 MP).
+    ///
+    /// 747 — the buffer comes from `UnsafeMutableRawPointer.allocate` (no 483 MB zero-fill: every
+    /// word is written below), the signal comes from the lazy `hlgSignalTable`, and rows run in
+    /// parallel. Each row owns the disjoint word range `[y*w*4, (y+1)*w*4)`, so no atomics are
+    /// needed and the output is byte-identical to the serial formula.
+    static func hlgEncodedData(_ linear: LinearPixels) -> Data {
+        let w = linear.width, h = linear.height
+        let byteCount = w * h * 4 * MemoryLayout<UInt16>.size
+        if byteCount == 0 { return Data() }
+        let base = UnsafeMutableRawPointer.allocate(byteCount: byteCount,
+                                                    alignment: MemoryLayout<UInt16>.alignment)
+        var data = Data(bytesNoCopy: base, count: byteCount,
+                        deallocator: .custom { ptr, _ in ptr.deallocate() })
+        let table = hlgSignalTable
+        data.withUnsafeMutableBytes { raw in
+            let words = raw.bindMemory(to: UInt16.self)
+            let out = words.baseAddress!
+            let rgba = linear.rgba
+            DispatchQueue.concurrentPerform(iterations: h) { y in
+                let start = y * w * 4
+                let end = start + w * 4
+                for i in stride(from: start, to: end, by: 4) {
+                    let alpha = Double(min(max(Float(rgba[i + 3]), 0), 1))
+                    for c in 0..<3 {
+                        let signal = table[Int(rgba[i + c].bitPattern)]
+                        // premultipliedLast: the exporter's frames are opaque, but keep the semantics.
+                        let code = min(max((signal * alpha * 65535.0).rounded(), 0), 65535)
+                        out[i + c] = UInt16(code)
+                    }
+                    out[i + 3] = UInt16((alpha * 65535.0).rounded())
+                }
+            }
+        }
+        return data
     }
 
     /// Write a PQ/HLG file. Returns non-fatal notes (empty on the normal path).
