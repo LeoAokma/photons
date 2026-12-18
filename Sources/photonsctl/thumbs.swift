@@ -263,9 +263,16 @@ struct ThumbsReport: Codable {
 /// `--concurrency N` / `--visible N` are values this subcommand reads itself: `main.swift`'s
 /// `valueFlags` predates them, and the parse falls back to the leftover positional token when the
 /// flag was recorded as a bare flag. (The first positional stays the library path.)
-private func intArg(_ a: Args, _ flag: String, default fallback: Int) -> Int {
-    if let v = a.value(flag).flatMap(Int.init) { return v }
-    if a.has(flag), let v = a.positional.dropFirst().compactMap(Int.init).last { return v }
+/// Both flags require a positive integer; invalid values die instead of falling back or clamping.
+private func positiveIntArg(_ a: Args, _ flag: String, default fallback: Int) -> Int {
+    if let raw = a.value(flag) {
+        guard let v = Int(raw), v > 0 else { die("\(flag) expects a positive integer") }
+        return v
+    }
+    if a.has(flag), let raw = a.positional.dropFirst().last {
+        guard let v = Int(raw), v > 0 else { die("\(flag) expects a positive integer") }
+        return v
+    }
     return fallback
 }
 
@@ -285,8 +292,8 @@ func cmdThumbs(_ a: Args) throws {
     let strategy = ThumbsStrategyArg(rawValue: a.value("--strategy") ?? "preview") ?? .preview
     let catalog = openLibrary(a, index: 0)
 
-    let visibleCount = max(1, intArg(a, "--visible", default: 20))
-    let concurrency = min(8, max(1, intArg(a, "--concurrency", default: 3)))
+    let visibleCount = positiveIntArg(a, "--visible", default: 20)
+    let concurrency = min(8, positiveIntArg(a, "--concurrency", default: 3))
     let wantReport = a.has("--report")
 
     var filter = AssetFilter()
