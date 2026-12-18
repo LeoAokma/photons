@@ -669,6 +669,7 @@ public struct ExportPreset: Sendable, Equatable {
             "sharpenRadius": outputSharpening.radius,
             "sharpenMasking": outputSharpening.masking,
             "summary": summary,
+            "name": name ?? "",
         ]
     }
 
