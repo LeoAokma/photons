@@ -3,12 +3,19 @@ import GRDB
 
 /// 一个仍被引用的关键词及其（未删除）资产数。`keywordCounts()` 只返回 `assetCount > 0` 的行。
 public struct KeywordCount: Sendable, Equatable {
+    public let id: String
     public let name: String
     public let assetCount: Int
 
-    public init(name: String, assetCount: Int) {
+    public init(id: String = "", name: String, assetCount: Int) {
+        self.id = id
         self.name = name
         self.assetCount = assetCount
+    }
+
+    /// 兼容 717 之前只按 name/assetCount 构造并比较的调用方；id 不参与相等判定。
+    public static func == (lhs: KeywordCount, rhs: KeywordCount) -> Bool {
+        lhs.name == rhs.name && lhs.assetCount == rhs.assetCount
     }
 }
 
@@ -31,14 +38,14 @@ extension Catalog {
     public func keywordCounts() throws -> [KeywordCount] {
         try dbQueue.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT k.name AS name, COUNT(DISTINCT a.id) AS n
+                SELECT k.id AS id, k.name AS name, COUNT(DISTINCT a.id) AS n
                 FROM keywords k
                 JOIN photo_keywords pk ON pk.keyword_id = k.id
                 JOIN assets a ON a.id = pk.asset_id AND a.deleted = 0
                 GROUP BY k.id
                 HAVING n > 0
                 ORDER BY n DESC, k.name ASC
-                """).map { KeywordCount(name: $0["name"], assetCount: $0["n"]) }
+                """).map { KeywordCount(id: $0["id"], name: $0["name"], assetCount: $0["n"]) }
         }
     }
 

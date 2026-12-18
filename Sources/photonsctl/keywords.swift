@@ -6,7 +6,7 @@ func cmdLibraryKeywords(_ a: Args) throws {
     let catalog = openLibrary(a, index: 1)
     let keywords = try catalog.keywordCounts()
     if a.has("--json") {
-        note(jsonLine(keywords.map { ["name": $0.name, "count": $0.assetCount] }))
+        note(jsonLine(keywords.map { ["id": $0.id, "name": $0.name, "count": $0.assetCount] }))
     } else {
         for keyword in keywords { note("\(keyword.name)\t\(keyword.assetCount)") }
     }
