@@ -11,6 +11,9 @@ import ImageIO
 //                          [--sharpen-amount <num>] [--sharpen-radius <num>]
 //                          [--sharpen-masking <num>] [--resampling <area|lanczos3>]
 //
+// 679 — `--preset` also accepts a file name (with or without `.json`) from the default preset
+// directory (`~/Library/Application Support/Photons/export-presets`).
+//
 // 658 — the optional override flags are applied on top of the loaded preset for this invocation
 // only; the preset file itself is never rewritten.
 //
@@ -63,9 +66,9 @@ func cmdExportBatch(_ a: Args) throws {
     guard let presetPath = exportFlag("--preset") else {
         die("export batch needs --preset <file.json>  (a saved ExportPreset; see docs)")
     }
-    let presetURL = URL(fileURLWithPath: (presetPath as NSString).expandingTildeInPath)
-    guard FileManager.default.fileExists(atPath: presetURL.path) else {
-        die("no such preset: \(presetURL.path)")
+    guard let presetURL = ExportPresetLocation.resolve(presetPath) else {
+        die("no such preset: \(presetPath) (also tried "
+            + "\(ExportPresetLocation.defaultDirectory().path)/\(presetPath)[.json])")
     }
     var preset = try ExportPreset.load(from: presetURL)
 
