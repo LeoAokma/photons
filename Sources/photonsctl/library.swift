@@ -420,6 +420,7 @@ func cmdLibrary(_ a: Args) throws {
             note(jsonLine([
                 "assets": stats.total, "deleted": stats.deleted, "rated": stats.rated,
                 "bytes": stats.bytes, "sessions": stats.sessions, "keywords": stats.keywords,
+                "albums": stats.albums, "savedFilters": stats.savedFilters,
                 "byKind": stats.byKind, "integrity": integrity,
                 "roots": stats.byRoot.map { ["name": $0.root, "status": $0.status, "count": $0.count] },
                 "schemaVersion": catalog.schemaVersionApplied,
@@ -432,6 +433,7 @@ func cmdLibrary(_ a: Args) throws {
             note("kinds      " + stats.byKind.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: "  "))
             for r in stats.byRoot { note("root       \(r.root)  \(r.status)  \(r.count)") }
             note("sessions   \(stats.sessions)   keywords \(stats.keywords)")
+            note("albums     \(stats.albums)  saved_filters \(stats.savedFilters)")
         }
 
     case "verify":

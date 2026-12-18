@@ -188,6 +188,8 @@ public struct CatalogStats: Sendable {
     public var sessions = 0
     public var keywords = 0
     public var bytes = 0
+    public var albums = 0
+    public var savedFilters = 0
 }
 
 public struct VerifyReport: Sendable {
@@ -647,6 +649,8 @@ extension Catalog {
             s.sessions = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM import_sessions") ?? 0
             s.keywords = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM keywords") ?? 0
             s.bytes = try Int.fetchOne(db, sql: "SELECT COALESCE(SUM(size), 0) FROM assets WHERE deleted = 0") ?? 0
+            s.albums = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM albums") ?? 0
+            s.savedFilters = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM saved_filters") ?? 0
             for row in try Row.fetchAll(db, sql: "SELECT kind, COUNT(*) AS n FROM assets WHERE deleted = 0 GROUP BY kind") {
                 s.byKind[row["kind"]] = row["n"]
             }
