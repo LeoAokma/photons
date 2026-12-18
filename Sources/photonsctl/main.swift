@@ -827,7 +827,7 @@ func printUsage() -> Never {
       photonsctl xmp export <pkg> --out <dir> [--ids id…|--rating N] [--embed] [--json]
       photonsctl export batch <pkg> --out <dir> --preset <file.json> [--ids id…|--rating N] [--json]
       photonsctl export presets [--dir <dir>] [--json]
-      photonsctl thumbs <pkg> --out <dir> [--tier grid|filmstrip|full] [--limit N] [--strategy auto|filter|thumbnail] [--reset] [--json]
+      photonsctl thumbs <pkg> --out <dir> [--tier \(ThumbsTierArg.allCases.map(\.rawValue).joined(separator: "|"))] [--limit N] [--strategy \(ThumbsStrategyArg.allCases.map(\.rawValue).joined(separator: "|"))] [--reset] [--json]
       photonsctl fixtures <dir> [--count 100] [--dupes 10] [--size 320x240]
 
     render options:
