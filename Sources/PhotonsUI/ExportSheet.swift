@@ -75,7 +75,7 @@ public enum UIExportRenderer {
         // showed the adjusted ones. The export must ask for the document's development, not a subset.
         let inputs = edit.decodeInputs
         let exportWhiteBalance = inputs.whiteBalance
-        let decoded = try decoder.decode(url, options: DecodeOptions(
+        let outcome = try decoder.decodeDetailed(url, options: DecodeOptions(
             decoderVersion: inputs.decoderVersion,
             decoderVersionPolicy: inputs.decoderVersionPolicy,
             decoderStoredVersion: inputs.decoderStoredVersion,
@@ -84,6 +84,7 @@ public enum UIExportRenderer {
             scale: decodeScale,
             whiteBalance: exportWhiteBalance,
             detail: inputs.detail))
+        let decoded = outcome.image
 
         let identity = "export|\(item.id)|v\(decoded.decoderVersion)"
             + String(format: "|s%.4f", decodeScale)
@@ -99,6 +100,7 @@ public enum UIExportRenderer {
         //     20 × the export's own working set.
         let graph = try RenderGraph(input: RenderInput(image: decoded, identity: identity,
                                                       sourceURL: url,
+                                                      lensProfile: outcome.lensProfile,
                                                       whiteBalance: exportWhiteBalance),
                                     textureRetention: .none)
         defer { graph.releaseAllTextures() }
