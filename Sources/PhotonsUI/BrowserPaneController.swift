@@ -1000,7 +1000,8 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         if let previous = provider.placeholderImage(contentHash: asset.contentHash, display: display) {
             cell.applyThumbnail(previous, key: key, display: display)
         }
-        requestThumbnail(row: row, asset: asset, tier: tier, display: display, priority: .onScreen)
+        requestThumbnail(row: row, asset: asset, tier: tier, display: display, priority: .onScreen,
+                         document: document, key: key)
     }
 
     /// The live document for the anchor photo, the stored one for every other row (218 key input).
@@ -1011,11 +1012,14 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
     }
 
     private func requestThumbnail(row: Int, asset: Asset, tier: ThumbTier,
-                                  display: ImageSize, priority: ThumbPriority) {
+                                  display: ImageSize, priority: ThumbPriority,
+                                  document precomputedDocument: EditModel? = nil,
+                                  key precomputedKey: ThumbKey? = nil) {
         guard let provider = provider() else { return }
         guard let session, let url = session.fileURL(for: asset) else { return }
-        let document = document(for: asset)
-        let wanted = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
+        // 770 — reuse the document/key the cell just computed in this tick.
+        let document = precomputedDocument ?? self.document(for: asset)
+        let wanted = precomputedKey ?? ThumbnailProvider.hdJPEGKey(for: asset, document: document)
         if let pending = thumbRequests[row] {
             // One request per row for one key.
             guard pending.key.digest != wanted.digest else { return }
