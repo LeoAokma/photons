@@ -24,8 +24,16 @@ private func cmdLinearCache(_ a: Args) throws {
     note(String(format: "cache dir   %@", dir.path))
     note(String(format: "total       %.1f MB", Double(store.totalBytes()) / 1e6))
     if a.has("--evict") {
-        let gb = Double(a.value("--limit-gb") ?? "20") ?? 20
-        store.evict(keepingBytes: Int64(gb * 1e9))
+        var gb = 20.0
+        if let raw = a.value("--limit-gb") {
+            guard let v = Double(raw), v.isFinite, v >= 0 else {
+                die("--limit-gb expects a non-negative number")
+            }
+            gb = v
+        }
+        let scaled = gb * 1_000_000_000
+        let keepBytes: Int64 = scaled >= Double(Int64.max) ? Int64.max : Int64(scaled)
+        store.evict(keepingBytes: keepBytes)
         note(String(format: "after evict %.1f MB (limit %.0f GB)", Double(store.totalBytes()) / 1e6, gb))
     }
 }
