@@ -290,7 +290,10 @@ func cmdThumbs(_ a: Args) throws {
     let wantReport = a.has("--report")
 
     var filter = AssetFilter()
-    filter.limit = a.value("--limit").flatMap(Int.init) ?? 200
+    if let raw = a.value("--limit") {
+        guard let n = Int(raw), n > 0 else { die("--limit expects a positive integer") }
+        filter.limit = n
+    }
     let assets = try catalog.assets(filter)
     guard !assets.isEmpty else { die("no assets matched") }
 
