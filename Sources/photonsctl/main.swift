@@ -34,7 +34,7 @@ let valueFlags: Set<String> = [
     "--ceiling", "--nr", "--cnr",
     "--search", "--keyword", "--flag", "--color", "--saved-filter",
     "--kind", "--sort", "--offset",
-    "--budget-mb", "--max-files",
+    "--budget-mb", "--max-files", "--parent",
 ]
 
 func parseArgs(_ argv: [String]) -> Args {
