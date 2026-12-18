@@ -182,7 +182,7 @@ func cmdExportBatch(_ a: Args) throws {
         // v9, and shipped the untouched NR/detail amounts while the screen showed the adjusted ones.
         let inputs = edit.decodeInputs
         let exportWhiteBalance = inputs.whiteBalance
-        let decoded = try decoder.decode(url, options: DecodeOptions(
+        let outcome = try decoder.decodeDetailed(url, options: DecodeOptions(
             decoderVersion: inputs.decoderVersion,
             decoderVersionPolicy: inputs.decoderVersionPolicy,
             decoderStoredVersion: inputs.decoderStoredVersion,
@@ -190,6 +190,7 @@ func cmdExportBatch(_ a: Args) throws {
             scale: decodeScale,
             whiteBalance: exportWhiteBalance,
             detail: inputs.detail))
+        let decoded = outcome.image
 
         let identity = "export|\(item.id)|v\(decoded.decoderVersion)"
             + String(format: "|s%.4f", decodeScale)
@@ -199,6 +200,7 @@ func cmdExportBatch(_ a: Args) throws {
         // working set instead of accumulating one per image.
         let graph = try RenderGraph(input: RenderInput(image: decoded, identity: identity,
                                                       sourceURL: url,
+                                                      lensProfile: outcome.lensProfile,
                                                       whiteBalance: exportWhiteBalance),
                                     textureRetention: .none)
         defer { graph.releaseAllTextures() }
