@@ -557,96 +557,131 @@ struct GainMapPixels {
         guard logMax > 0 else { throw GainMapHEICError.gainMapFailed("headroom must exceed 1") }
 
         let w = sdr.width, h = sdr.height
-        // Gain at full resolution first, then (for `halfSize`) a 2×2 box average of the **gain**,
-        // not of the pixels: averaging two linear pictures and then taking their ratio is a different
-        // quantity near an edge.
-        var full = [Float](repeating: 0, count: w * h * (mode == .iso ? 3 : 1))
+        // Gain at full resolution -> (for `halfSize`) a 2×2 box average of the **gain**, not of
+        // the pixels: averaging two linear pictures and then taking their ratio is a different
+        // quantity near an edge. Both stages are fused into one row-parallel pass that writes the
+        // final encoded bytes directly; no `full`/`reduced` Float arrays nor `[UInt8]` copy.
         let channels = mode == .iso ? 3 : 1
-        let srgbTable = GainMapPixels.srgbHalfTable
-        full.withUnsafeMutableBufferPointer { fullBuf in
-            sdr.rgba.withUnsafeBufferPointer { sBuf in
-                linear.rgba.withUnsafeBufferPointer { lBuf in
-                    switch mode {
-                    case .iso:
-                        DispatchQueue.concurrentPerform(iterations: h) { y in
-                            let rowBase = y * w
-                            for x in 0..<w {
-                                let o = (rowBase + x) * 4
-                                let s0 = srgbTable[Int(sBuf[o].bitPattern)]
-                                let s1 = srgbTable[Int(sBuf[o + 1].bitPattern)]
-                                let s2 = srgbTable[Int(sBuf[o + 2].bitPattern)]
-                                let l0 = Float(lBuf[o])
-                                let l1 = Float(lBuf[o + 1])
-                                let l2 = Float(lBuf[o + 2])
-                                let i = (rowBase + x) * 3
-                                fullBuf[i] = GainMapPixels.isoGain(hdr: l0, sdr: s0, logMax: logMax)
-                                fullBuf[i + 1] = GainMapPixels.isoGain(hdr: l1, sdr: s1, logMax: logMax)
-                                fullBuf[i + 2] = GainMapPixels.isoGain(hdr: l2, sdr: s2, logMax: logMax)
-                            }
-                        }
-                    case .mono:
-                        DispatchQueue.concurrentPerform(iterations: h) { y in
-                            let rowBase = y * w
-                            for x in 0..<w {
-                                let o = (rowBase + x) * 4
-                                let s0 = srgbTable[Int(sBuf[o].bitPattern)]
-                                let s1 = srgbTable[Int(sBuf[o + 1].bitPattern)]
-                                let s2 = srgbTable[Int(sBuf[o + 2].bitPattern)]
-                                let l0 = Float(lBuf[o])
-                                let l1 = Float(lBuf[o + 1])
-                                let l2 = Float(lBuf[o + 2])
-                                let hdrL = 0.2126 * l0 + 0.7152 * l1 + 0.0722 * l2
-                                let sdrL = 0.2126 * s0 + 0.7152 * s1 + 0.0722 * s2
-                                fullBuf[rowBase + x] = GainMapPixels.isoGain(hdr: hdrL, sdr: sdrL, logMax: logMax)
-                            }
-                        }
-                    case .apple:
-                        DispatchQueue.concurrentPerform(iterations: h) { y in
-                            let rowBase = y * w
-                            for x in 0..<w {
-                                let o = (rowBase + x) * 4
-                                let s0 = srgbTable[Int(sBuf[o].bitPattern)]
-                                let s1 = srgbTable[Int(sBuf[o + 1].bitPattern)]
-                                let s2 = srgbTable[Int(sBuf[o + 2].bitPattern)]
-                                let l0 = Float(lBuf[o])
-                                let l1 = Float(lBuf[o + 1])
-                                let l2 = Float(lBuf[o + 2])
-                                let hdrL = 0.2126 * l0 + 0.7152 * l1 + 0.0722 * l2
-                                let sdrL = 0.2126 * s0 + 0.7152 * s1 + 0.0722 * s2
-                                let ratio = sdrL <= 0 ? 1 : hdrL / sdrL
-                                fullBuf[rowBase + x] = GainMapPixels.appleGain(ratio: ratio, hdrMax: hdrMax)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 163 §1.6 — the base has already been made even (`GainMapSizing`), so the map is exactly
-        // `floor(base / 2)` per axis. The 2×2 box average then has no clamped edge row/column.
+        let outChannels = channels == 3 ? 4 : 1
         let tw = halfSize ? max(1, w / 2) : w
         let th = halfSize ? max(1, h / 2) : h
-        let reduced = halfSize ? GainMapPixels.reduce(full, w: w, h: h, channels: channels)
-                                : full
-        self.width = tw
-        self.height = th
-        self.channels = channels == 3 ? 4 : 1
-        var bytes = [UInt8](repeating: 0, count: tw * th * self.channels)
-        let encodedPixels = reduced
-        bytes.withUnsafeMutableBufferPointer { buf in
-            DispatchQueue.concurrentPerform(iterations: th) { y in
-                for x in 0..<tw {
-                    let i = y * tw + x
-                    if channels == 3 {
-                        buf[i * 4] = 255
-                        for c in 0..<3 { buf[i * 4 + 1 + c] = GainMapPixels.encode(encodedPixels[i * 3 + c]) }
+        let srgbTable = GainMapPixels.srgbHalfTable
+        let byteCount = tw * th * outChannels
+        let raw = malloc(max(1, byteCount))!
+        let out = raw.assumingMemoryBound(to: UInt8.self)
+        sdr.rgba.withUnsafeBufferPointer { sBuf in
+            linear.rgba.withUnsafeBufferPointer { lBuf in
+                DispatchQueue.concurrentPerform(iterations: th) { y in
+                    if halfSize {
+                        for x in 0..<tw {
+                            let y0 = min(h - 1, y * 2)
+                            let y1 = min(h - 1, y * 2 + 1)
+                            let x0 = min(w - 1, x * 2)
+                            let x1 = min(w - 1, x * 2 + 1)
+                            let g00 = GainMapPixels.gains(sBuf: sBuf, lBuf: lBuf,
+                                                          table: srgbTable,
+                                                          pixel: y0 * w + x0, mode: mode,
+                                                          hdrMax: hdrMax, logMax: logMax)
+                            let g01 = GainMapPixels.gains(sBuf: sBuf, lBuf: lBuf,
+                                                          table: srgbTable,
+                                                          pixel: y0 * w + x1, mode: mode,
+                                                          hdrMax: hdrMax, logMax: logMax)
+                            let g10 = GainMapPixels.gains(sBuf: sBuf, lBuf: lBuf,
+                                                          table: srgbTable,
+                                                          pixel: y1 * w + x0, mode: mode,
+                                                          hdrMax: hdrMax, logMax: logMax)
+                            let g11 = GainMapPixels.gains(sBuf: sBuf, lBuf: lBuf,
+                                                          table: srgbTable,
+                                                          pixel: y1 * w + x1, mode: mode,
+                                                          hdrMax: hdrMax, logMax: logMax)
+                            let i = y * tw + x
+                            if channels == 3 {
+                                out[i * 4] = 255
+                                var s0: Float = 0
+                                s0 += g00.r; s0 += g01.r; s0 += g10.r; s0 += g11.r
+                                out[i * 4 + 1] = GainMapPixels.encode(s0 / 4)
+                                var s1: Float = 0
+                                s1 += g00.g; s1 += g01.g; s1 += g10.g; s1 += g11.g
+                                out[i * 4 + 2] = GainMapPixels.encode(s1 / 4)
+                                var s2: Float = 0
+                                s2 += g00.b; s2 += g01.b; s2 += g10.b; s2 += g11.b
+                                out[i * 4 + 3] = GainMapPixels.encode(s2 / 4)
+                            } else {
+                                var s: Float = 0
+                                s += g00.r; s += g01.r; s += g10.r; s += g11.r
+                                out[i] = GainMapPixels.encode(s / 4)
+                            }
+                        }
                     } else {
-                        buf[i] = GainMapPixels.encode(encodedPixels[i])
+                        for x in 0..<tw {
+                            let g = GainMapPixels.gains(sBuf: sBuf, lBuf: lBuf,
+                                                        table: srgbTable,
+                                                        pixel: y * w + x, mode: mode,
+                                                        hdrMax: hdrMax, logMax: logMax)
+                            let i = y * tw + x
+                            if channels == 3 {
+                                out[i * 4] = 255
+                                out[i * 4 + 1] = GainMapPixels.encode(g.r)
+                                out[i * 4 + 2] = GainMapPixels.encode(g.g)
+                                out[i * 4 + 3] = GainMapPixels.encode(g.b)
+                            } else {
+                                out[i] = GainMapPixels.encode(g.r)
+                            }
+                        }
                     }
                 }
             }
         }
-        self.data = Data(bytes)
+        self.width = tw
+        self.height = th
+        self.channels = outChannels
+        self.data = Data(bytesNoCopy: raw, count: byteCount, deallocator: .free)
+    }
+
+    /// Per-source-pixel gain(s): 3 channels for `.iso`, one luminance gain replicated for
+    /// `.mono`/`.apple`. Same table lookup and Float expressions as the pre-fusion pass.
+    @inline(__always)
+    private static func gains(sBuf: UnsafeBufferPointer<Float16>,
+                              lBuf: UnsafeBufferPointer<Float16>,
+                              table: [Float], pixel: Int,
+                              mode: HDRExport.GainMap,
+                              hdrMax: Float, logMax: Float) -> (r: Float, g: Float, b: Float) {
+        let o = pixel * 4
+        switch mode {
+        case .iso:
+            let s0 = table[Int(sBuf[o].bitPattern)]
+            let s1 = table[Int(sBuf[o + 1].bitPattern)]
+            let s2 = table[Int(sBuf[o + 2].bitPattern)]
+            let l0 = Float(lBuf[o])
+            let l1 = Float(lBuf[o + 1])
+            let l2 = Float(lBuf[o + 2])
+            return (isoGain(hdr: l0, sdr: s0, logMax: logMax),
+                    isoGain(hdr: l1, sdr: s1, logMax: logMax),
+                    isoGain(hdr: l2, sdr: s2, logMax: logMax))
+        case .mono:
+            let s0 = table[Int(sBuf[o].bitPattern)]
+            let s1 = table[Int(sBuf[o + 1].bitPattern)]
+            let s2 = table[Int(sBuf[o + 2].bitPattern)]
+            let l0 = Float(lBuf[o])
+            let l1 = Float(lBuf[o + 1])
+            let l2 = Float(lBuf[o + 2])
+            let hdrL = 0.2126 * l0 + 0.7152 * l1 + 0.0722 * l2
+            let sdrL = 0.2126 * s0 + 0.7152 * s1 + 0.0722 * s2
+            let v = isoGain(hdr: hdrL, sdr: sdrL, logMax: logMax)
+            return (v, v, v)
+        case .apple:
+            let s0 = table[Int(sBuf[o].bitPattern)]
+            let s1 = table[Int(sBuf[o + 1].bitPattern)]
+            let s2 = table[Int(sBuf[o + 2].bitPattern)]
+            let l0 = Float(lBuf[o])
+            let l1 = Float(lBuf[o + 1])
+            let l2 = Float(lBuf[o + 2])
+            let hdrL = 0.2126 * l0 + 0.7152 * l1 + 0.0722 * l2
+            let sdrL = 0.2126 * s0 + 0.7152 * s1 + 0.0722 * s2
+            let ratio = sdrL <= 0 ? 1 : hdrL / sdrL
+            let v = appleGain(ratio: ratio, hdrMax: hdrMax)
+            return (v, v, v)
+        }
     }
 
     /// 2×2 box average, per channel. Base dimensions are even by construction (163 §1.6).
