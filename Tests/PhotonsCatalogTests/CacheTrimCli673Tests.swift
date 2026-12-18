@@ -103,10 +103,23 @@ final class CacheTrimCli673Tests: XCTestCase {
 
         let badSub = try run(["cache", "nope", pkgURL.path])
         XCTAssertNotEqual(badSub.status, 0)
-        XCTAssertTrue((badSub.stderr + badSub.stdout).contains("cache needs a subcommand: trim"),
+        XCTAssertTrue((badSub.stderr + badSub.stdout).contains("unknown cache subcommand"),
                       "stderr: \(badSub.stderr) stdout: \(badSub.stdout)")
 
         let missing = try run(["cache", "trim", "/nonexistent/pkg"])
         XCTAssertNotEqual(missing.status, 0)
     }
+
+    /// 673 回归：不得顶掉既有线性缓存命令 `photonsctl cache [--dir …] [--evict --limit-gb …]`。
+    func testOldLinearCacheCommandStillWorks() throws {
+        let dir = workDir.appendingPathComponent("linear-cache", isDirectory: true)
+        let plain = try run(["cache", "--dir", dir.path])
+        XCTAssertEqual(plain.status, 0, "stderr: \(plain.stderr)")
+        XCTAssertTrue(plain.stdout.contains("cache dir"), "stdout: \(plain.stdout)")
+        XCTAssertTrue(plain.stdout.contains("total"), "stdout: \(plain.stdout)")
+        let evict = try run(["cache", "--dir", dir.path, "--evict", "--limit-gb", "1"])
+        XCTAssertEqual(evict.status, 0, "stderr: \(evict.stderr)")
+        XCTAssertTrue(evict.stdout.contains("after evict"), "stdout: \(evict.stdout)")
+    }
+
 }

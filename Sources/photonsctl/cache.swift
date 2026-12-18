@@ -1,12 +1,34 @@
 import Foundation
 import PhotonsCatalog
+import PhotonsCore
 
 // MARK: - photonsctl cache trim <pkg> [--json]  (673)
 
 func cmdCache(_ a: Args) throws {
-    guard let sub = a.positional.first, sub == "trim" else {
-        die("cache needs a subcommand: trim")
+    if let first = a.positional.first {
+        guard first == "trim" else {
+            die("unknown cache subcommand '\(first)' (try: cache [--dir <dir>] [--evict --limit-gb N] | cache trim <pkg>)")
+        }
+        try cmdCacheTrim(a)
+    } else {
+        try cmdLinearCache(a)
     }
+}
+
+/// 既有线性解码缓存命令（`photonsctl cache [--dir <dir>] [--evict --limit-gb 20]`），673 原样保留。
+private func cmdLinearCache(_ a: Args) throws {
+    let dir = URL(fileURLWithPath: ((a.value("--dir") ?? "~/Library/Caches/Photons/linear") as NSString).expandingTildeInPath)
+    let store = try LinearImageStore(directory: dir)
+    note(String(format: "cache dir   %@", dir.path))
+    note(String(format: "total       %.1f MB", Double(store.totalBytes()) / 1e6))
+    if a.has("--evict") {
+        let gb = Double(a.value("--limit-gb") ?? "20") ?? 20
+        store.evict(keepingBytes: Int64(gb * 1e9))
+        note(String(format: "after evict %.1f MB (limit %.0f GB)", Double(store.totalBytes()) / 1e6, gb))
+    }
+}
+
+private func cmdCacheTrim(_ a: Args) throws {
     guard a.positional.count >= 2 else {
         die("cache trim <pkg> [--json]")
     }

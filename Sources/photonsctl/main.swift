@@ -796,6 +796,7 @@ guard let cmd = argv.first else {
       photonsctl hash   <raw> [--version V] [--ev F] [--scale F] [--draft]
       photonsctl decode <raw> --out <dir> [options]
       photonsctl golden record|check <raw> [--dir Tests/Golden] [options]
+      photonsctl cache  [--dir <dir>] [--evict --limit-gb 20]
       photonsctl cache trim <pkg> [--json]
 
       photonsctl render <raw> --edit <json> [--edit <json> …] --out <file> [options]
