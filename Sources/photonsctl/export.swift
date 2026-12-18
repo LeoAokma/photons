@@ -101,6 +101,14 @@ func cmdExportBatch(_ a: Args) throws {
     let outDir = URL(fileURLWithPath: (outPath as NSString).expandingTildeInPath)
     let catalog = openLibrary(a, index: 1)
 
+    // 718 — parse/validate before selection so a bad --concurrency fails fast (not after an export scan).
+    var requestedConcurrency = BatchExporter.defaultConcurrency
+    if let raw = exportFlag("--concurrency") {
+        guard let n = Int(raw), n > 0 else { die("--concurrency expects a positive integer") }
+        requestedConcurrency = n
+    }
+    let concurrency = min(max(requestedConcurrency, 1), 2)
+
     // MARK: selection — the same filter the other CLI verbs use, so "rating ≥ 3" means one thing.
     var assets: [Asset] = []
     let ids = a.all("--ids")
@@ -230,8 +238,6 @@ func cmdExportBatch(_ a: Args) throws {
 
     // M5's ceiling is two: the flag exists to *lower* it (serial for debugging), never to raise it.
     // `BatchExporter` itself accepts up to 8 so a later UI can make a different call.
-    let concurrency = min(max(exportFlag("--concurrency").flatMap(Int.init)
-                             ?? BatchExporter.defaultConcurrency, 1), 2)
     let t0 = CFAbsoluteTimeGetCurrent()
     let report = BatchExporter.run(items: items, preset: preset, outputDirectory: outDir,
                                    concurrency: concurrency, render: renderer)
