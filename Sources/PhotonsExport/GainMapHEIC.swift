@@ -528,23 +528,29 @@ struct GainMapPixels {
         // quantity near an edge.
         var full = [Float](repeating: 0, count: w * h * (mode == .iso ? 3 : 1))
         let channels = mode == .iso ? 3 : 1
-        for y in 0..<h {
-            for x in 0..<w {
-                let o = (y * w + x) * 4
-                let s = (0..<3).map { GainMapHEIC.srgbToLinear(Float(sdr.rgba[o + $0])) }
-                let l = (0..<3).map { Float(linear.rgba[o + $0]) }
-                switch mode {
-                case .iso:
-                    for c in 0..<3 {
-                        full[(y * w + x) * 3 + c] = GainMapPixels.isoGain(hdr: l[c], sdr: s[c], logMax: logMax)
+        full.withUnsafeMutableBufferPointer { fullBuf in
+            sdr.rgba.withUnsafeBufferPointer { sBuf in
+                linear.rgba.withUnsafeBufferPointer { lBuf in
+                    DispatchQueue.concurrentPerform(iterations: h) { y in
+                        for x in 0..<w {
+                            let o = (y * w + x) * 4
+                            let s = (0..<3).map { GainMapHEIC.srgbToLinear(Float(sBuf[o + $0])) }
+                            let l = (0..<3).map { Float(lBuf[o + $0]) }
+                            switch mode {
+                            case .iso:
+                                for c in 0..<3 {
+                                    fullBuf[(y * w + x) * 3 + c] = GainMapPixels.isoGain(hdr: l[c], sdr: s[c], logMax: logMax)
+                                }
+                            case .mono:
+                                let g = GainMapPixels.isoGain(hdr: GainMapPixels.luma(l), sdr: GainMapPixels.luma(s), logMax: logMax)
+                                fullBuf[y * w + x] = g
+                            case .apple:
+                                let hdrL = GainMapPixels.luma(l), sdrL = GainMapPixels.luma(s)
+                                let ratio = sdrL <= 0 ? 1 : hdrL / sdrL
+                                fullBuf[y * w + x] = GainMapPixels.appleGain(ratio: ratio, hdrMax: hdrMax)
+                            }
+                        }
                     }
-                case .mono:
-                    let g = GainMapPixels.isoGain(hdr: GainMapPixels.luma(l), sdr: GainMapPixels.luma(s), logMax: logMax)
-                    full[y * w + x] = g
-                case .apple:
-                    let hdrL = GainMapPixels.luma(l), sdrL = GainMapPixels.luma(s)
-                    let ratio = sdrL <= 0 ? 1 : hdrL / sdrL
-                    full[y * w + x] = GainMapPixels.appleGain(ratio: ratio, hdrMax: hdrMax)
                 }
             }
         }
