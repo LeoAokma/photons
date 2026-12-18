@@ -22,6 +22,22 @@ func openLibrary(_ a: Args, index: Int) -> Catalog {
     do { return try Catalog.open(at: url) } catch { die("\(error.localizedDescription)") }
 }
 
+/// 695 — strict `YYYY-MM-DD` calendar date for `library assets --since` (no `2026-02-30`, no `2026-1-1`).
+private func isValidLocalDateArgument(_ s: String) -> Bool {
+    let scalars = Array(s.unicodeScalars)
+    guard scalars.count == 10, scalars[4] == "-", scalars[7] == "-" else { return false }
+    for (i, u) in scalars.enumerated() where i != 4 && i != 7 {
+        guard u.value >= 48, u.value <= 57 else { return false }   // ASCII digits only
+    }
+    func number(_ range: Range<Int>) -> Int {
+        range.reduce(0) { $0 * 10 + Int(scalars[$1].value - 48) }
+    }
+    let y = number(0..<4), m = number(5..<7), d = number(8..<10)
+    guard (1...12).contains(m), (1...31).contains(d) else { return false }
+    var comps = DateComponents(); comps.year = y; comps.month = m; comps.day = d
+    return comps.isValidDate(in: Calendar(identifier: .gregorian))
+}
+
 /// `<名字或 id>` → 相册行。名字大小写不敏感、必须唯一命中；打错名字是错误而不是"什么都不做"，
 /// 因为一个静默的空操作会让人以为照片进了相册。
 func resolveAlbum(_ catalog: Catalog, _ key: String) throws -> AlbumSummary {
@@ -233,7 +249,10 @@ func cmdLibrary(_ a: Args) throws {
             filter.kindEquals = kind.rawValue
         }
         filter.cameraKey = a.value("--camera")
-        filter.sinceLocalDate = a.value("--since")
+        if let raw = a.value("--since") {
+            guard isValidLocalDateArgument(raw) else { die("--since expects a date as YYYY-MM-DD") }
+            filter.sinceLocalDate = raw
+        }
         if let raw = a.value("--limit") {
             guard let n = Int(raw), n > 0 else {
                 die("--limit expects a positive integer")
