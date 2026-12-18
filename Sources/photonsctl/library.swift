@@ -168,6 +168,7 @@ func cmdLibrary(_ a: Args) throws {
             let albumIds = try catalog.albumMemberships(assetIDs: [asset.id])[asset.id] ?? []
             note(jsonLine([
                 "id": asset.id,
+                "sourceRootId": asset.sourceRootId,
                 "relPath": asset.relPath,
                 "filename": asset.filename,
                 "ext": asset.ext,
@@ -361,14 +362,16 @@ func cmdLibrary(_ a: Args) throws {
             let keywordsByAsset = try catalog.keywords(forAssets: assets.map(\.id))
             let albumIdsByAsset = try catalog.albumMemberships(assetIDs: assets.map(\.id))
             note(jsonLine(assets.map { [
-                "id": $0.id, "relPath": $0.relPath, "rating": $0.rating,
+                "id": $0.id, "sourceRootId": $0.sourceRootId,
+                "relPath": $0.relPath, "rating": $0.rating,
                 "cameraKey": $0.cameraKey ?? "",
                 "cameraMake": $0.cameraMake ?? "",
                 "cameraModel": $0.cameraModel ?? "",
                 "lens": $0.lens ?? "",
                 "captureTimeSource": $0.captureTimeSource ?? "",
                 "capture": $0.captureTime ?? "",
-                "localDate": $0.captureLocalDate ?? "", "kind": $0.kind.rawValue,
+                "localDate": $0.captureLocalDate ?? "",
+                "captureLocalDate": $0.captureLocalDate ?? "", "kind": $0.kind.rawValue,
                 "filename": $0.filename, "ext": $0.ext,
                 "flag": $0.flag ?? "", "colorLabel": $0.colorLabel ?? "",
                 "width": $0.width ?? 0, "height": $0.height ?? 0,
