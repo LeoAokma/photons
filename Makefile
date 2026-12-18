@@ -96,7 +96,7 @@ bench: build
 render: build
 	@$(BIN) render "$(RAW)" --edit $(EDIT_DIR)/edit-push.json --out /tmp/photons-render.jpg --scale 0.25 --trace-stages
 
-verify: build test l1 l2 l3 catalog bench
+verify: build test l1 l2 l3 catalog bench abi-check
 	@echo "------------------------------------------------"
 	@echo "ALL GREEN: build + unit tests + L1/L2 decode + L3 graph + M2 catalog + bench"
 
