@@ -2573,6 +2573,16 @@ public final class RenderGraph {
         stage != .display && stage != .sceneLinear && stage != .maskAtlas && stage != .localApply
     }
 
+    /// 753 — the dead-S0 short-circuit is only valid when the stage right after `.geometry` is
+    /// `.sceneLinear`: S0's output has exactly one consumer, and if a future stage were inserted
+    /// between them it would read S0's texture rather than S1's slot. Checked against
+    /// `RenderStage.order` instead of assumed.
+    private static let geometryIsImmediatelyFollowedBySceneLinear: Bool = {
+        guard let i = RenderStage.order.firstIndex(of: .geometry),
+              i + 1 < RenderStage.order.count else { return false }
+        return RenderStage.order[i + 1] == .sceneLinear
+    }()
+
     private func s1Key(_ edit: EditModel, _ plan: Plan) -> String {
         guard !s1KeyIncludesRedGroup else {
             return plan.keys.key(for: .sceneLinear) + gmwMaterialSuffix(edit)
@@ -2874,13 +2884,33 @@ public final class RenderGraph {
                                          transientOnly: options.stopBefore != nil)
             }
         }
-        for stage in stages[firstStage...] {
+        for stageIndex in stages.indices.dropFirst(firstStage) {
+            let stage = stages[stageIndex]
             // 256 — the point-colour dropper asks for the bytes S3.6b reads. The cutoff is a
             // *position*: a document without a `.pointColour` stage still stops where it would have
             // been, so the probe never accidentally runs S4.
             if let cutoff = options.stopBefore, stage.index >= cutoff.index {
                 finish = current
                 break
+            }
+            // 753 — S1's dedicated slot hitting means S0's output is dead: the S1 hit branch below
+            // reads `s1Entry`, not `current`, and no other stage consumes S0's texture. When the
+            // generic cache is squeezed (a 60 Mpx export keeps only the last few canvas-sized
+            // entries) S0 used to run its full pass just to be discarded. Skip it only when the
+            // very next rendered stage is `.sceneLinear` — the decode-only `[.geometry, .display]`
+            // path has no S1 hit branch to pick the slot up. The condition is the same one S1's
+            // own hit branch uses, and the skipped stage is recorded with `executed: false`.
+            if stage == .geometry {
+                let nextIsSceneLinear = stageIndex + 1 < stages.count
+                    && stages[stageIndex + 1] == .sceneLinear
+                if RenderGraph.geometryIsImmediatelyFollowedBySceneLinear, nextIsSceneLinear {
+                    let s1Key = self.s1Key(edit, plan)
+                    if usesStageCache, let e = s1Entry, e.key == s1Key,
+                       e.texture.width == plan.canvas.width, e.texture.height == plan.canvas.height {
+                        trace.record(stage, executed: false)
+                        continue
+                    }
+                }
             }
             // The environment suffix has to reach **every** stage the atlas feeds, not just the two
             // mask stages: the document's key chain cannot know that a matte appeared (it is not in
