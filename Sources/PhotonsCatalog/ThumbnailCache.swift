@@ -251,7 +251,11 @@ public enum ThumbRecipe {
     }
 
     /// The neutral document's fingerprint, for callers that have no document (a missing row, a probe).
-    public static var neutralEditFingerprint: String { editFingerprint(.neutral) }
+    public static let neutralEditFingerprint: String = editFingerprint(.neutral)
+    /// 754 — the neutral document's fingerprint for the JPEG family. Its spec token differs from
+    /// `hd`, so it is a second cached value rather than re-running the 20-stage material on every
+    /// `removeAll`.
+    static let neutralHDJPEGFingerprint: String = editFingerprint(.neutral, spec: .hdJPEG)
 
     static func canonicalJSON(_ s: String) -> String? {
         guard let data = s.data(using: .utf8),
@@ -1099,15 +1103,19 @@ public final class ThumbnailCache {
         var removed = 0
         lock.lock(); audit.removeAllCalls += 1; lock.unlock()
         let recipes = developJSONs.isEmpty ? ["{}"] : Array(Set(developJSONs))
+        let recipeDigests = recipes.map { ThumbRecipe.recipeDigest(developJSON: $0) }
+        var candidatePaths: [String] = []
         for tier in ThumbTier.allCases {
-            var keys = [ThumbKey.preview(contentHash: contentHash, tier: tier)]
-            for json in recipes {
-                keys.append(.graph(contentHash: contentHash, tier: tier, developJSON: json))
-            }
-            for key in keys {
-                let path = url(for: key)
-                guard fm.fileExists(atPath: path.path) else { continue }
-                if (try? fm.removeItem(at: path)) != nil { removed += 1 }
+            let previewPath = url(for: .preview(contentHash: contentHash, tier: tier)).path
+            candidatePaths.append(previewPath)
+            if (try? fm.removeItem(atPath: previewPath)) != nil { removed += 1 }
+            for digest in recipeDigests {
+                // Same fields as `ThumbKey.graph`, with `recipeDigest` computed once per JSON above.
+                let key = ThumbKey(contentHash: contentHash, tier: tier, pipeline: .graph,
+                                   recipeDigest: digest)
+                let path = url(for: key).path
+                candidatePaths.append(path)
+                if (try? fm.removeItem(atPath: path)) != nil { removed += 1 }
             }
         }
         // 218 — the HD file is one per known document recipe, not per tier. Undo's older keys are
@@ -1119,29 +1127,47 @@ public final class ThumbnailCache {
                 documents.append(decoded)
             }
         }
-        for document in documents {
+        for (index, document) in documents.enumerated() {
             // 308 — both families: the 1920 HEIC and the 512 JPEG of every known document.
-            for key in [ThumbKey.hd(contentHash: contentHash, document: document),
-                        ThumbKey.hdJPEG(contentHash: contentHash, document: document)] {
-                let path = url(for: key)
-                guard fm.fileExists(atPath: path.path) else { continue }
-                if (try? fm.removeItem(at: path)) != nil { removed += 1 }
+            let keys: [ThumbKey]
+            if index == 0 {
+                // Neutral document: reuse the cached per-spec fingerprints instead of re-running
+                // the 20-stage material for the same document every time.
+                keys = [
+                    ThumbKey(contentHash: contentHash, tier: .t2048, pipeline: .graph,
+                             recipeDigest: ThumbRecipe.placeholderDigest, spec: .hd,
+                             editFingerprint: ThumbRecipe.neutralEditFingerprint),
+                    ThumbKey(contentHash: contentHash, tier: .t2048, pipeline: .graph,
+                             recipeDigest: ThumbRecipe.placeholderDigest, spec: .hdJPEG,
+                             editFingerprint: ThumbRecipe.neutralHDJPEGFingerprint),
+                ]
+            } else {
+                keys = [ThumbKey.hd(contentHash: contentHash, document: document),
+                        ThumbKey.hdJPEG(contentHash: contentHash, document: document)]
+            }
+            for key in keys {
+                let path = url(for: key).path
+                candidatePaths.append(path)
+                if (try? fm.removeItem(atPath: path)) != nil { removed += 1 }
             }
         }
         // 308 — and every *other* HD file this photo owns: one content-hash shard is one directory, so
         // "deleted the library entry, its pixels are gone" is now a scan of one directory instead of a
         // guess at the documents an undo stack may have left behind. Both extensions are scanned:
         // `.heic` and `.jpg` are two families of the same photo.
-        let hdShard = ThumbKey.hd(contentHash: contentHash, document: .neutral).relativePath(in: root)
-            .deletingLastPathComponent()
+        let hdShard = root
+            .appendingPathComponent(ThumbNamespace.hd, isDirectory: true)
+            .appendingPathComponent(String(contentHash.prefix(2)), isDirectory: true)
+            .appendingPathComponent(String(contentHash.dropFirst(2).prefix(2)), isDirectory: true)
         for name in (try? fm.contentsOfDirectory(atPath: hdShard.path)) ?? []
         where name.hasSuffix(".heic") || name.hasSuffix(".jpg") {
             let path = hdShard.appendingPathComponent(name).path
             guard Self.hdOwner(ofFileAt: path) == contentHash else { continue }
+            candidatePaths.append(path)
             if (try? fm.removeItem(atPath: path)) != nil { removed += 1 }
         }
         lock.lock()
-        touched = touched.filter { !$0.contains(contentHash) }
+        for path in candidatePaths { touched.remove(path) }
         lock.unlock()
         if removed > 0 {
             lock.lock(); audit.deletedByRemoveAll[contentHash, default: 0] += removed; lock.unlock()
@@ -1180,6 +1206,46 @@ public final class ThumbnailCache {
     private static func isThumbPayload(_ ext: String) -> Bool {
         let e = ext.lowercased()
         return e == "jpg" || e == "heic"
+    }
+
+    /// 754 — one walk over the cache tree for both of `trim`'s questions: the payload list
+    /// (exactly what `inventory()` returns) and the stale `.tmp-…` leftovers `cleanTempFiles` would
+    /// delete. Hidden entries cannot be skipped during the walk because the writer's temp names
+    /// start with `.`; they are filtered out of the payload list by relative path segment instead.
+    private func scan(now: Date) -> (items: [(url: URL, bytes: Int64, modified: Date)], temps: [URL]) {
+        let keySet: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        let keyList = Array(keySet)
+        var stack: [(url: URL, hidden: Bool)] = [(root, false)]
+        var items: [(url: URL, bytes: Int64, modified: Date)] = []
+        var temps: [URL] = []
+        while let dir = stack.popLast() {
+            let children = (try? fm.contentsOfDirectory(at: dir.url,
+                                                        includingPropertiesForKeys: keyList,
+                                                        options: [])) ?? []
+            for u in children {
+                let name = u.lastPathComponent
+                let hidden = dir.hidden || name.hasPrefix(".")
+                let v = try? u.resourceValues(forKeys: keySet)
+                let isDir = v?.isDirectory ?? false
+                if !hidden && Self.isThumbPayload(u.pathExtension) {
+                    items.append((url: u, bytes: Int64(v?.fileSize ?? 0),
+                                  modified: v?.contentModificationDate ?? .distantPast))
+                }
+                if isDir {
+                    stack.append((u, hidden))
+                } else if name.contains(".tmp-") {
+                    let mtime = v?.contentModificationDate ?? .distantPast
+                    if now.timeIntervalSince(mtime) > 3600 { temps.append(u) }
+                }
+            }
+        }
+        return (items.sorted { $0.modified < $1.modified }, temps)
+    }
+
+    private func removeTempFiles(_ temps: [URL], report: inout TrimReport) {
+        for url in temps where (try? fm.removeItem(at: url)) != nil {
+            report.tempFiles += 1
+        }
     }
 
     public func totalBytes() -> Int64 { inventory().reduce(0) { $0 + $1.bytes } }
@@ -1236,7 +1302,8 @@ public final class ThumbnailCache {
         var report = TrimReport()
         lock.lock(); audit.trimCalls += 1; lock.unlock()
         var trimmedOwners: [String: Int] = [:]
-        let items = inventory()
+        let scanned = scan(now: now)
+        let items = scanned.items
         report.totalBefore = items.reduce(0) { $0 + $1.bytes }
 
         var keyOf: [String: ThumbKey] = [:]
@@ -1252,7 +1319,7 @@ public final class ThumbnailCache {
         guard report.totalBefore > policy.budgetBytes
                 || (policy.maxFiles > 0 && items.count > policy.maxFiles) else {
             report.totalAfter = report.totalBefore
-            cleanTempFiles(now: now, report: &report)
+            removeTempFiles(scanned.temps, report: &report)
             return report
         }
 
@@ -1311,32 +1378,13 @@ public final class ThumbnailCache {
             if freed > 0 { report.lru += 1; report.evicted += 1; report.freedBytes += freed }
         }
 
-        cleanTempFiles(now: now, report: &report)
+        removeTempFiles(scanned.temps, report: &report)
         report.totalAfter = remaining
         lock.lock()
         counters.evicted += report.evicted
         for (owner, count) in trimmedOwners { audit.deletedByTrim[owner, default: 0] += count }
         lock.unlock()
         return report
-    }
-
-    /// Crash leftovers: a `.tmp-…` older than an hour lost its writer.
-    private func cleanTempFiles(now: Date, report: inout TrimReport) {
-        var stack: [URL] = [root]
-        while let dir = stack.popLast() {
-            let children = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys:
-                            [.isDirectoryKey, .contentModificationDateKey])) ?? []
-            for child in children {
-                let isDir = (try? child.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
-                if isDir { stack.append(child); continue }
-                guard child.lastPathComponent.contains(".tmp-") else { continue }
-                let mtime = (try? child.resourceValues(forKeys: [.contentModificationDateKey]))?
-                    .contentModificationDate ?? .distantPast
-                if now.timeIntervalSince(mtime) > 3600, (try? fm.removeItem(at: child)) != nil {
-                    report.tempFiles += 1
-                }
-            }
-        }
     }
 
     // MARK: stats
