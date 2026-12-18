@@ -52,9 +52,14 @@ final class AutoLightSubject441Tests: XCTestCase {
     /// 的护栏拦下，所以「量的那一半」用 0.9 / 0.02 原样（`testSubjectMetricCutsTheBrightHalf…`），
     /// plan 这一半用上面的分段网格。两条验收因此不互相矛盾。
     private struct Model {
-        var sky: Float = 1.0
-        var body: Float = 0.28
-        var dark: Float = 0.01
+        // **1218（Manila 标定）**：三档都缩到 1/4。A 类现在有 +1.8 EV 的曝光地板
+        // （`AutoLight.highKeyMinExposureEV`）；原网格 as-shot p95 = 1.0 ⇒ 旧锚点只给 +0.14 EV，
+        // 地板会把曝光直接顶到 +1.8、主体自己就过亮（A① 的「靠中间调提主体」不再发生）。
+        // 缩 1/4 后 p95 = 0.25 ⇒ 锚点给 +2.14 EV（在地板之上），**曝光后的网格与原网格逐值同量级**
+        // （0.25·4.4 ≈ 1.1），A① 的场景不变：10 % 天空过白 ⇒ A 类，主体仍远低于地板。
+        var sky: Float = 0.25
+        var body: Float = 0.07
+        var dark: Float = 0.0025
         var darkFraction: Double = 0.485
         var bodyFraction: Double = 0.415
         var midGainPer100: Double = 21.0
