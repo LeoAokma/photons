@@ -112,13 +112,17 @@ public struct AssetFilter: Sendable {
     /// `nil` or empty = no constraint. `%` / `_` are ordinary characters (no LIKE wildcards).
     public var filenameContains: String?
 
+    /// 674 — rows to skip after ORDER BY/LIMIT's ordering (pages beyond `limit`). Negative = 0.
+    public var offset: Int
+
     public init(ratingAtLeast: Int? = nil, cameraKey: String? = nil, sinceLocalDate: String? = nil,
                 includeDeleted: Bool = false, limit: Int = 200,
                 flagEquals: String? = nil, colorLabelEquals: String? = nil,
                 folders: [FolderSelection] = [],
                 criteria: [FilterCriterion] = [],
                 albumIds: [String] = [],
-                filenameContains: String? = nil) {
+                filenameContains: String? = nil,
+                offset: Int = 0) {
         self.ratingAtLeast = ratingAtLeast
         self.cameraKey = cameraKey
         self.sinceLocalDate = sinceLocalDate
@@ -130,6 +134,7 @@ public struct AssetFilter: Sendable {
         self.criteria = criteria
         self.albumIds = albumIds
         self.filenameContains = filenameContains
+        self.offset = offset
     }
 
     /// `"day2/"` → `"day2"`, `"/day2//sub/"` → `"day2/sub"`, `""`/`nil` → `nil` (= the whole root).

@@ -139,7 +139,7 @@ func cmdLibrary(_ a: Args) throws {
 
     case "assets":
         guard a.positional.count >= 2 else {
-            die("library assets <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--json]")
+            die("library assets <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--offset N] [--sort name|rating|date] [--json]")
         }
         let catalog = openLibrary(a, index: 1)
         var filter = AssetFilter()
@@ -148,6 +148,16 @@ func cmdLibrary(_ a: Args) throws {
         filter.cameraKey = a.value("--camera")
         filter.sinceLocalDate = a.value("--since")
         filter.limit = a.value("--limit").flatMap(Int.init) ?? 200
+        if let rawOffset = a.value("--offset") {
+            guard let n = Int(rawOffset), n >= 0 else {
+                die("--offset expects a non-negative integer")
+            }
+            filter.offset = n
+        }
+        let sortRaw = a.value("--sort")
+        if let sortRaw, !["name", "rating", "date"].contains(sortRaw) {
+            die("--sort must be name, rating or date")
+        }
         filter.includeDeleted = a.has("--deleted")
         for raw in a.all("--keyword") {
             let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -177,8 +187,33 @@ func cmdLibrary(_ a: Args) throws {
         }
 
         let started = CFAbsoluteTimeGetCurrent()
-        let assets = try catalog.assets(filter)
+        var assets = try catalog.assets(filter)
         let elapsed = (CFAbsoluteTimeGetCurrent() - started) * 1000
+        if let sortRaw {
+            func byName(_ lhs: Asset, _ rhs: Asset) -> Bool {
+                let c = lhs.filename.localizedStandardCompare(rhs.filename)
+                if c != .orderedSame { return c == .orderedAscending }
+                return lhs.id < rhs.id
+            }
+            switch sortRaw {
+            case "name":
+                assets.sort(by: byName)
+            case "rating":
+                assets.sort { lhs, rhs in
+                    if lhs.rating != rhs.rating { return lhs.rating > rhs.rating }
+                    return byName(lhs, rhs)
+                }
+            case "date":
+                assets.sort { lhs, rhs in
+                    let lt = lhs.captureTime ?? ""
+                    let rt = rhs.captureTime ?? ""
+                    if lt != rt { return lt > rt }
+                    return byName(lhs, rhs)
+                }
+            default:
+                break
+            }
+        }
 
         if a.has("--json") {
             note(jsonLine(assets.map { [

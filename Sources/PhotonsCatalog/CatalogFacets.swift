@@ -341,10 +341,18 @@ extension Catalog {
         var sql = "SELECT a.* FROM assets a"
         if needsMetadata { sql += " LEFT JOIN asset_metadata m ON m.asset_id = a.id" }
         sql += " WHERE " + (clauses.isEmpty ? "1 = 1" : clauses.joined(separator: " AND "))
-        sql += " ORDER BY a.capture_time DESC, a.id LIMIT ?"
-        var bound = args
-        bound.append(filter.limit)
-        return (sql, bound)
+        let off = max(0, filter.offset)
+        if off > 0 {
+            sql += " ORDER BY a.capture_time DESC, a.id LIMIT ? OFFSET ?"
+            var bound = args
+            bound.append(filter.limit); bound.append(off)
+            return (sql, bound)
+        } else {
+            sql += " ORDER BY a.capture_time DESC, a.id LIMIT ?"
+            var bound = args
+            bound.append(filter.limit)
+            return (sql, bound)
+        }
     }
 }
 
