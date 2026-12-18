@@ -314,8 +314,13 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
                             constant HealParamsU &p [[buffer(1)]],
                             device HealStatU *stats [[buffer(2)]],
                             device float *coef [[buffer(3)]],
-                            uint sid [[thread_position_in_grid]]) {
+                            uint sid [[threadgroup_position_in_grid]],
+                            uint lid [[thread_position_in_threadgroup]]) {
     if (int(sid) >= int(p.b.x)) { return; }
+    threadgroup float4 dShared[kRingSamples];
+    threadgroup float aroundShared[72];
+    threadgroup float withinShared[72];
+
     HealSpotU s = spots[sid];
     float2 c = s.a.xy;
     float r = max(s.a.z, 1e-3);
@@ -331,6 +336,62 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
     // only (clone / redeye keep their old arithmetic).
     bool membrane = frequency && !legacy607c;
 
+    // 758 — one threadgroup per spot: the 256 ring samples are computed in parallel (each `lid`
+    // evaluates the same k-indexed expression the serial loop used), then thread 0 accumulates the
+    // shared samples in the original k order. The reduction order is untouched, so results are
+    // bitwise identical to the old one-thread-per-spot kernel.
+    if (lid < uint(kRingSamples)) {
+        float th = 6.283185307179586 * (float(lid) + 0.5) / float(kRingSamples);
+        float2 u = float2(cos(th), sin(th));
+        float2 q = c + r * u;
+        float3 d;
+        if (membrane) {
+            // 616 — no +0.5 on either side: both are pixel-centre coordinates through the bilinear
+            // sampler `kHealSampler`.
+            d = samp.sample(kHealSampler, q / size).rgb
+              - samp.sample(kHealSampler, (q + offset) / size).rgb;
+        } else {
+            // The destination sample is a **texel read** (the ring has no sub-texel meaning), the source
+            // sample is a bilinear one (its position is `q + offset`, i.e. wherever the user put it).
+            int2 iq = clamp(int2(round(q)), int2(0), int2(size) - 1);
+            if (frequency) {
+                // 607c ① — the edge values are LightCraft V14's light blur (σ = 1.5 px), taken over the
+                // outside only so the blemish cannot bias its own boundary.
+                d = heal_boundary_diff(src, samp, size, c, r, offset, q);
+            } else {
+                d = src.read(uint2(iq)).rgb
+                  - samp.sample(kHealSampler, (q + offset + 0.5) / size).rgb;
+            }
+        }
+        dShared[lid] = float4(d, 0.0);
+    }
+
+    // 607c ② — the detail gain's 144 texel reads, mapped to the original ring-major order:
+    // lid 0..71 -> around[ring*24 + a], lid 72..143 -> within[(lid-72) ring*24 + a].
+    if (frequency) {
+        if (lid < 72) {
+            int ring = int(lid) / 24;
+            int a = int(lid) % 24;
+            float rr = r * (1.15 + 0.4 * float(ring));
+            float th = 6.283185307179586 * (float(a) + 0.5) / 24.0;
+            float2 q = c + rr * float2(cos(th), sin(th));
+            aroundShared[lid] = heal_fine_read(src, size, q);
+        } else if (lid >= 72 && lid < 144) {
+            int idx = int(lid) - 72;
+            int ring = idx / 24;
+            int a = idx % 24;
+            float rr = r * (0.2 + 0.325 * float(ring));
+            float th = 6.283185307179586 * (float(a) + 0.5) / 24.0;
+            // Texel reads on both sides: the ratio must compare like with like. Reading the
+            // source through the bilinear sampler would low-pass pixel noise and invent a gain
+            // > 1 on a flat field (measured: 11.95 vs 8.47 code max error in `HealBoundaryTests`).
+            float2 q = c + rr * float2(cos(th), sin(th)) + offset;
+            withinShared[idx] = heal_fine_read(src, size, q);
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (lid != 0) { return; }
+
     if (membrane) {
         // 616 — raw bilinear ring on both sides + full 16-harmonic DFT (fixed order, no atomics).
         thread float3 sumC[16];
@@ -343,11 +404,7 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
         for (int k = 0; k < kRingSamples; ++k) {
             float th = 6.283185307179586 * (float(k) + 0.5) / float(kRingSamples);
             float2 u = float2(cos(th), sin(th));
-            float2 q = c + r * u;
-            // 616 — no +0.5 on either side: both are pixel-centre coordinates through the bilinear
-            // sampler `kHealSampler`.
-            float3 d = samp.sample(kHealSampler, q / size).rgb
-                      - samp.sample(kHealSampler, (q + offset) / size).rgb;
+            float3 d = dShared[k].xyz;
             sum0 += d;
             float cn = 1.0;
             float sn = 0.0;
@@ -384,26 +441,12 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
         const int kDetailSamples = 72;
         thread float around[kDetailSamples];
         thread float within[kDetailSamples];
-        int na = 0;
-        for (int ring = 0; ring < 3; ++ring) {
-            float rr = r * (1.15 + 0.4 * float(ring));
-            for (int a = 0; a < 24; ++a) {
-                float th = 6.283185307179586 * (float(a) + 0.5) / 24.0;
-                float2 q = c + rr * float2(cos(th), sin(th));
-                around[na++] = heal_fine_read(src, size, q);
-            }
+        for (int i = 0; i < kDetailSamples; ++i) {
+            around[i] = aroundShared[i];
+            within[i] = withinShared[i];
         }
-        int nw = 0;
-        for (int ring = 0; ring < 3; ++ring) {
-            float rr = r * (0.2 + 0.325 * float(ring));
-            for (int a = 0; a < 24; ++a) {
-                float th = 6.283185307179586 * (float(a) + 0.5) / 24.0;
-                float2 q = c + rr * float2(cos(th), sin(th)) + offset;
-                within[nw++] = heal_fine_read(src, size, q);
-            }
-        }
-        float mt = heal_median(around, na);
-        float ms = heal_median(within, nw);
+        float mt = heal_median(around, kDetailSamples);
+        float ms = heal_median(within, kDetailSamples);
         if (mt > 0.0 && ms > 0.0) { gain = clamp(mt / ms, 0.5, 2.0); }
         HealStatU outM;
         outM.c0 = float4(0.0);
@@ -427,19 +470,7 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
     for (int k = 0; k < kRingSamples; ++k) {
         float th = 6.283185307179586 * (float(k) + 0.5) / float(kRingSamples);
         float2 u = float2(cos(th), sin(th));
-        float2 q = c + r * u;
-        // The destination sample is a **texel read** (the ring has no sub-texel meaning), the source
-        // sample is a bilinear one (its position is `q + offset`, i.e. wherever the user put it).
-        int2 iq = clamp(int2(round(q)), int2(0), int2(size) - 1);
-        float3 d;
-        if (frequency) {
-            // 607c ① — the edge values are LightCraft V14's light blur (σ = 1.5 px), taken over the
-            // outside only so the blemish cannot bias its own boundary.
-            d = heal_boundary_diff(src, samp, size, c, r, offset, q);
-        } else {
-            d = src.read(uint2(iq)).rgb
-              - samp.sample(kHealSampler, (q + offset + 0.5) / size).rgb;
-        }
+        float3 d = dShared[k].xyz;
         sum += d;
         sumU += d * u.x;
         sumV += d * u.y;
@@ -461,29 +492,12 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
         const int kDetailSamples = 72;
         thread float around[kDetailSamples];
         thread float within[kDetailSamples];
-        int na = 0;
-        for (int ring = 0; ring < 3; ++ring) {
-            float rr = r * (1.15 + 0.4 * float(ring));
-            for (int a = 0; a < 24; ++a) {
-                float th = 6.283185307179586 * (float(a) + 0.5) / 24.0;
-                float2 q = c + rr * float2(cos(th), sin(th));
-                around[na++] = heal_fine_read(src, size, q);
-            }
+        for (int i = 0; i < kDetailSamples; ++i) {
+            around[i] = aroundShared[i];
+            within[i] = withinShared[i];
         }
-        int nw = 0;
-        for (int ring = 0; ring < 3; ++ring) {
-            float rr = r * (0.2 + 0.325 * float(ring));
-            for (int a = 0; a < 24; ++a) {
-                float th = 6.283185307179586 * (float(a) + 0.5) / 24.0;
-                // Texel reads on both sides: the ratio must compare like with like. Reading the
-                // source through the bilinear sampler would low-pass pixel noise and invent a gain
-                // > 1 on a flat field (measured: 11.95 vs 8.47 code max error in `HealBoundaryTests`).
-                float2 q = c + rr * float2(cos(th), sin(th)) + offset;
-                within[nw++] = heal_fine_read(src, size, q);
-            }
-        }
-        float mt = heal_median(around, na);
-        float ms = heal_median(within, nw);
+        float mt = heal_median(around, kDetailSamples);
+        float ms = heal_median(within, kDetailSamples);
         if (mt > 0.0 && ms > 0.0) { gain = clamp(mt / ms, 0.5, 2.0); }
     }
     // `boundaryMatch == 0` is the **refutation** hook: the plane is zeroed, i.e. `heal` behaves as a
