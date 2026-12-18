@@ -268,6 +268,11 @@ public struct RenderOptions: Sendable {
     /// Never set by the app, never part of a key.
     public var healLegacy607c: Bool
 
+    /// **Internal tests only (751).** Force the pre-751 C0 path that writes each spot through a
+    /// whole-source scratch texture and blits its bbox back, so `Opt751HealInplaceTests` can prove
+    /// the in-place kernel byte-for-byte identical. Never set by the app, never part of a key.
+    var healLegacyScratchApply: Bool = false
+
     /// **Tests only.** Read the 1 × 1 airlight texture back to the CPU after the frame, into
     /// `RenderGraph.lastDehazeAirlight` (117's acceptance needs to compare the estimated `A` with the
     /// synthetic veil). The shipped path never reads it back: `s1_9_dehaze_apply` samples the texture
@@ -4452,17 +4457,44 @@ public final class RenderGraph {
             return
         }
 
-        // C0 — spots applied in document order to the output. The scratch holds the whole source so
-        // the apply pass can write the same source coordinates it reads; only the bbox is folded back
-        // after each spot.
+        // C0 — spots applied in document order to the output. The apply pass reads and writes the
+        // same texture (`out`) at the same pixel, so every thread only touches its own `gid` and no
+        // scratch texture or per-spot bbox blit is needed.
         //
         // 607c — the low frequency is the blurred n ≤ 2 boundary harmonic computed in
         // `s1_9_heal_stats` (no second Gaussian pass); the high frequency is the source's, scaled by
         // the per-spot detail gain. Both live in the apply pass now.
         //
-        // 588 — the scratch receives the apply pass's output and is blitted back into `out`, so it
-        // must share `out`'s format for the same reason the frame seed does.
-        let scratchTexture = try pool.obtain(canvas, format: out.pixelFormat)
+        // 751 — the test-only `healLegacyScratchApply` keeps the pre-751 scratch + blit path for
+        // `Opt751HealInplaceTests`; the shipped default is the in-place kernel.
+        if options.healLegacyScratchApply {
+            let scratchTexture = try pool.obtain(canvas, format: out.pixelFormat)
+            for (i, spot) in spots.enumerated() {
+                guard let box = healBBox(spot, canvas: canvas) else { continue }
+                var p = params
+                p.b = SIMD4(1, boundary, Float(box.x), Float(box.y))
+
+                var one = spot
+                guard let e = cb.makeComputeCommandEncoder() else { throw RenderError.commandBufferFailed }
+                e.setComputePipelineState(apply)
+                e.setTexture(out, index: 0)          // target
+                e.setTexture(scratchTexture, index: 1)
+                e.setTexture(src, index: 2)          // source
+                e.setTexture(src, index: 3)          // the unused lowpass slot
+                e.setBytes(&one, length: MemoryLayout<HealSpotU>.stride, index: 0)
+                e.setBytes(&p, length: MemoryLayout<HealParamsU>.stride, index: 1)
+                e.setBuffer(statBuffer, offset: i * stride, index: 2)
+                e.setBuffer(coefBuffer, offset: i * coefStride * coefBytes, index: 3)
+                dispatchThreads(e, apply, box.size)
+                e.endEncoding()
+                try blit(cb, from: scratchTexture, to: out,
+                         x: box.x, y: box.y, width: box.width, height: box.height)
+            }
+            pool.recycle(scratchTexture)
+            return
+        }
+
+        let inplace = try kernels.pipeline(file: "s1_9_heal", function: "s1_9_heal_apply_inplace")
         for (i, spot) in spots.enumerated() {
             guard let box = healBBox(spot, canvas: canvas) else { continue }
             var p = params
@@ -4470,21 +4502,17 @@ public final class RenderGraph {
 
             var one = spot
             guard let e = cb.makeComputeCommandEncoder() else { throw RenderError.commandBufferFailed }
-            e.setComputePipelineState(apply)
-            e.setTexture(out, index: 0)          // target
-            e.setTexture(scratchTexture, index: 1)
+            e.setComputePipelineState(inplace)
+            e.setTexture(out, index: 0)          // read/write target
             e.setTexture(src, index: 2)          // source
             e.setTexture(src, index: 3)          // the unused lowpass slot
             e.setBytes(&one, length: MemoryLayout<HealSpotU>.stride, index: 0)
             e.setBytes(&p, length: MemoryLayout<HealParamsU>.stride, index: 1)
             e.setBuffer(statBuffer, offset: i * stride, index: 2)
             e.setBuffer(coefBuffer, offset: i * coefStride * coefBytes, index: 3)
-            dispatchThreads(e, apply, box.size)
+            dispatchThreads(e, inplace, box.size)
             e.endEncoding()
-            try blit(cb, from: scratchTexture, to: out,
-                     x: box.x, y: box.y, width: box.width, height: box.height)
         }
-        pool.recycle(scratchTexture)
     }
 
     // MARK: encoding
