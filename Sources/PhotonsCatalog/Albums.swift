@@ -185,6 +185,15 @@ extension Catalog {
         }
     }
 
+    /// 692 — set an album's sidebar sort key (`albums.sort`); false when no row has this id.
+    @discardableResult
+    public func setAlbumSort(id: String, sort: Int) throws -> Bool {
+        try dbQueue.write { db in
+            try db.execute(sql: "UPDATE albums SET sort = ? WHERE id = ?", arguments: [sort, id])
+            return db.changesCount > 0
+        }
+    }
+
     /// 删相册：**只删成员关系与相册行，一张照片都不删。**
     ///
     /// 显式写两条 `DELETE`（子表先）而不是靠外键 CASCADE：CASCADE 报不出每张表的行数，而且
