@@ -463,12 +463,16 @@ func cmdLibrary(_ a: Args) throws {
         note(jsonLine(["sorted": ok]))
 
     case "album-delete":
-        guard a.positional.count >= 3 else { die("library album-delete <pkg> <album>") }
+        guard a.positional.count >= 3 else { die("library album-delete <pkg> <album> [--json]") }
         let catalog = openLibrary(a, index: 1)
         let album = try resolveAlbum(catalog, a.positional[2])
         let report = try catalog.deleteAlbum(id: album.id)
         let photos = try catalog.stats().total
-        note("deleted    albums \(report.albums)  entries \(report.entries)  photos \(photos)")
+        if a.has("--json") {
+            note(jsonLine(["albums": report.albums, "entries": report.entries, "photos": photos]))
+        } else {
+            note("deleted    albums \(report.albums)  entries \(report.entries)  photos \(photos)")
+        }
 
     case "album-add", "album-remove":
         guard a.positional.count >= 4 else {
