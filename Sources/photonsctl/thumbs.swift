@@ -7,9 +7,9 @@ import PhotonsCatalog
 
 // MARK: - M3.5 / 006c: thumbs
 //
-// `photonsctl thumbs <pkg> --out <dir> [--tier grid|filmstrip|full] [--limit N]
-//                         [--strategy graph|preview|auto] [--visible N] [--concurrency N]
-//                         [--report] [--cancel-prefetch] [--json]`
+// `photonsctl thumbs <pkg> --out <dir> [--tier grid|filmstrip|full|t256|t512|t1024|t2048|t4096]
+//                         [--strategy graph|preview|auto|filter|thumbnail] [--limit N] [--visible N]
+//                         [--concurrency N] [--report] [--cancel-prefetch] [--json]`
 //
 // Everything goes through `ThumbnailService` (Sources/PhotonsCatalog/ThumbnailService.swift):
 // priority queue (visible cells `onScreen`, the rest `prefetch`), single flight per key,
@@ -280,7 +280,7 @@ private func positiveIntArg(_ a: Args, _ flag: String, default fallback: Int) ->
 
 func cmdThumbs(_ a: Args) throws {
     guard a.positional.count >= 1 else {
-        die("thumbs <pkg> --out <dir> [--tier grid|filmstrip|full] [--strategy graph|preview|auto]"
+        die("thumbs <pkg> --out <dir> [--tier \(ThumbsTierArg.allCases.map(\.rawValue).joined(separator: "|"))] [--strategy \(ThumbsStrategyArg.allCases.map(\.rawValue).joined(separator: "|"))]"
             + " [--limit N] [--visible N] [--concurrency N] [--report] [--json]")
     }
     guard let outPath = a.value("--out") else { die("thumbs needs --out <dir>") }
