@@ -327,16 +327,33 @@ kernel void s3_8_guide_apply(texture2d<float, access::read> src [[texture(0)]],
     int q = max(p.b.z, 1);
     float2 uv = float2((float(gid.x) + 0.5) / (float(q) * float(p.c.x)),
                        (float(gid.y) + 0.5) / (float(q) * float(p.c.y)));
-    float4 t = coeffTex.sample(linearSampler, uv);
-    float4 c = coeffCla.sample(linearSampler, uv);
+    // 779 — uniform branch (same for the whole dispatch): a band with amount 0 contributes nothing,
+    // so its coefficient sample and `base` are skipped unless a local-detail mask still needs the
+    // texture band (`p.g.x > 0`, conservative for a sharpen-only mask; no CPU flag needed).
+    float amountTex = clamp(p.a.x, -1.0, 1.0);
+    float amountCla = clamp(p.a.y, -1.0, 1.0);
+    bool needTex = (amountTex != 0.0) || (p.g.x > 0);
+    bool needCla = amountCla != 0.0;
+    float4 t = float4(0.0);
+    float4 c = float4(0.0);
+    if (needTex) {
+        t = coeffTex.sample(linearSampler, uv);
+    }
+    if (needCla) {
+        c = coeffCla.sample(linearSampler, uv);
+    }
 
     float4 px = src.read(gid);
     float3 rgb = max(px.rgb, 0.0);
     float I = s3_8_luma(rgb, p.luma.xyz);
-    float baseTex = clamp(t.x * I + t.y, 0.0, 2.0);
-    float baseCla = clamp(c.x * I + c.y, 0.0, 2.0);
-    float amountTex = clamp(p.a.x, -1.0, 1.0);
-    float amountCla = clamp(p.a.y, -1.0, 1.0);
+    float baseTex = 0.0;
+    float baseCla = 0.0;
+    if (needTex) {
+        baseTex = clamp(t.x * I + t.y, 0.0, 2.0);
+    }
+    if (needCla) {
+        baseCla = clamp(c.x * I + c.y, 0.0, 2.0);
+    }
     float delta = amountTex * clamp(t.z, 0.0, 1.0) * (I - baseTex)
                 + amountCla * clamp(c.z, 0.0, 1.0) * (I - baseCla);
 
