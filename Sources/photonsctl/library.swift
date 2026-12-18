@@ -448,11 +448,15 @@ func cmdLibrary(_ a: Args) throws {
         }
 
     case "album-rename":
-        guard a.positional.count >= 4 else { die("library album-rename <pkg> <album> <new name>") }
+        guard a.positional.count >= 4 else { die("library album-rename <pkg> <album> <new name> [--json]") }
         let catalog = openLibrary(a, index: 1)
         let album = try resolveAlbum(catalog, a.positional[2])
         let renamed = try catalog.renameAlbum(id: album.id, to: a.positional[3])
-        note("renamed    \(album.name) → \(renamed.name)  \(renamed.id)")
+        if a.has("--json") {
+            note(jsonLine(["id": renamed.id, "oldName": album.name, "newName": renamed.name]))
+        } else {
+            note("renamed    \(album.name) → \(renamed.name)  \(renamed.id)")
+        }
 
     case "album-sort":
         guard a.positional.count >= 4 else { die("library album-sort <pkg> <album> <sort>") }
