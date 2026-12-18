@@ -48,12 +48,12 @@ final class ThumbnailTrimPerLibrary684Tests: XCTestCase {
         waitUntil { cacheB.retentionAudit.trimCalls == 1 }
         XCTAssertEqual(cacheB.retentionAudit.trimCalls, 1, "切到 B 后 B 的缓存也应后台 trim 一次")
 
-        // 重开 A：open 每次会新建 ThumbnailCache 实例；上一次记账的 root 是 B，
-        // 所以切回 A 会再调度一次（按最后一个 trimmedCacheRoot 记账）。
+        // 685 — 重开 A：open 每次会新建 ThumbnailCache 实例，但本 session 已记过 A root，
+        // A→B→A 不再重复调度 trim。
         try session.open(libraryA)
         let cacheA2 = try XCTUnwrap(session.thumbnailCache)
-        waitUntil { cacheA2.retentionAudit.trimCalls == 1 }
-        XCTAssertEqual(cacheA2.retentionAudit.trimCalls, 1, "切回 A 后 A 的新 cache 实例也应 trim 一次")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(cacheA2.retentionAudit.trimCalls, 0, "切回 A 后不应再次调度 trim（A→B→A）")
 
         // 紧接着再重开同一个 A：该 root 已记过账，不再调度。
         try session.open(libraryA)
