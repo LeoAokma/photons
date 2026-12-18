@@ -2835,6 +2835,18 @@ public final class RenderGraph {
         let blackOffset = edit.light.clampedBlackOffset
         let sourcePassOffset = decodeOnly ? 0 : blackOffset
         let sourcePassKeySuffix = RenderGraph.sourcePassKeyToken(offset: sourcePassOffset)
+        // 756 — one spelling of the walk's stage key, shared by the pre-scan and the walk itself.
+        let stageKey: (RenderStage) -> String = { stage in
+            plan.keys.key(for: stage)
+                + (stage.isMaskStage ? tilingSuffix : "")
+                + (stage.index >= RenderStage.maskAtlas.index ? semanticSuffix : "")
+                // 566-A §12: every stage reads S1.5's source-sized output, so the two amounts and
+                // the operator generation are part of **every** key, not only the curve's.
+                + gmwKeySuffix
+                // 566-A §26: the source pass (primaries matrix + black offset) moved the source
+                // before S0, so its token is part of every stage's key for the same reason.
+                + sourcePassKeySuffix
+        }
         let compositeStage = usesStageCache
             ? stages.last { RenderGraph.ownsGenericCacheEntry($0) } : nil
         let compositeKey = compositeStage.map {
@@ -2859,6 +2871,82 @@ public final class RenderGraph {
                 report?.localPlan = TilePlan(tiles: [], pixelCount: 0,
                                              canvasPixelCount: plan.canvas.pixelCount,
                                              dependency: .pointwise, tiled: false)
+            }
+        }
+        // 756 — the composite missed (a late-stage edit), but the key chain is a hash chain: the
+        // deepest stage whose own cache entry still matches has an output that already embodies
+        // every upstream stage. Scan from the end for that boundary and resume after it instead of
+        // walking the hit prefix — the squeezed 60 Mpx cache keeps only the last few generic entries,
+        // so the stages above the surviving one used to be re-run (or re-consulted) one by one.
+        // Only stages whose output texture can become `current` are boundaries; `.maskAtlas` is a
+        // side output and is crossed, not resumed. A cache-off or probe frame never enters here.
+        if usesStageCache, firstStage == 0 {
+            var boundaryIndex: Int?
+            var boundaryStage: RenderStage?
+            var boundaryTexture: MTLTexture?
+            for index in stages.indices.reversed() {
+                let stage = stages[index]
+                if stage == .display || stage == .maskAtlas { continue }
+                if stage == .sceneLinear {
+                    let s1Key = self.s1Key(edit, plan)
+                    if let e = s1Entry, e.key == s1Key,
+                       e.texture.width == plan.canvas.width,
+                       e.texture.height == plan.canvas.height {
+                        boundaryIndex = index
+                        boundaryStage = stage
+                        boundaryTexture = e.texture
+                        break
+                    }
+                } else if stage == .localApply {
+                    if table != nil, let e = localEntry, e.key == stageKey(.localApply),
+                       e.texture.width == plan.canvas.width,
+                       e.texture.height == plan.canvas.height {
+                        boundaryIndex = index
+                        boundaryStage = stage
+                        boundaryTexture = e.texture
+                        break
+                    }
+                } else if stage == .heal {
+                    if let hit = cache[.heal], hit.key == stageKey(.heal),
+                       hit.texture.width == sourceSize.width,
+                       hit.texture.height == sourceSize.height {
+                        boundaryIndex = index
+                        boundaryStage = stage
+                        boundaryTexture = hit.texture
+                        break
+                    }
+                } else if let hit = cache[stage], hit.key == stageKey(stage),
+                          hit.texture.width == plan.canvas.width,
+                          hit.texture.height == plan.canvas.height {
+                    boundaryIndex = index
+                    boundaryStage = stage
+                    boundaryTexture = hit.texture
+                    break
+                }
+            }
+            if let index = boundaryIndex, let stage = boundaryStage,
+               let texture = boundaryTexture {
+                // A later mask stage still reads the atlas, and `showMask` draws from it after the
+                // walk; a boundary that skips them can only resume while the atlas slot is valid.
+                let atlasNeeded = stages[index...].dropFirst().contains {
+                    $0 == .maskAtlas || $0 == .localApply
+                } || edit.showMaskID != nil
+                if !atlasNeeded || atlasCache != nil {
+                    for prior in stages[...index] { trace.record(prior, executed: false) }
+                    if stage != .sceneLinear, stage != .localApply {
+                        touchCache(stage)
+                    }
+                    current = texture
+                    currentIsTransient = false
+                    firstStage = index + 1
+                    // The local stage did not run when it sits at or above the boundary: leave the
+                    // same empty `TilePlan` its hit branch records (the composite resume does too).
+                    if report != nil, stages[...index].contains(.localApply) {
+                        report?.localPlan = TilePlan(tiles: [], pixelCount: 0,
+                                                     canvasPixelCount: plan.canvas.pixelCount,
+                                                     dependency: .pointwise, tiled: false)
+                    }
+                }
             }
         }
         // 566-A §26 — the source pass is **not optional**: it carries 075's exit matrix (decoded
@@ -2916,15 +3004,7 @@ public final class RenderGraph {
             // mask stages: the document's key chain cannot know that a matte appeared (it is not in
             // the document), so a downstream cache hit would otherwise hand back a frame computed
             // from a different selection.
-            let key = plan.keys.key(for: stage)
-                + (stage.isMaskStage ? tilingSuffix : "")
-                + (stage.index >= RenderStage.maskAtlas.index ? semanticSuffix : "")
-                // 566-A §12: every stage reads S1.5's source-sized output, so the two amounts and
-                // the operator generation are part of **every** key, not only the curve's.
-                + gmwKeySuffix
-                // 566-A §26: the source pass (primaries matrix + black offset) moved the source
-                // before S0, so its token is part of every stage's key for the same reason.
-                + sourcePassKeySuffix
+            let key = stageKey(stage)
 
             // 249 — 修复 runs **first**, on the decoded source grid, and S0 below consumes its
             // output. The stage's texture is `sourceSize`, not `plan.canvas`; the generic stage cache
@@ -3009,10 +3089,8 @@ public final class RenderGraph {
                 // slots must name both source tokens too, or a red step would serve the previous
                 // frame's local output. The generic `key` above already does; these two strings are
                 // built separately for the in-place update.
-                let atlasKey = plan.keys.key(for: .maskAtlas) + tilingSuffix + semanticSuffix
-                    + gmwKeySuffix + sourcePassKeySuffix
-                let localKey = plan.keys.key(for: .localApply) + tilingSuffix + semanticSuffix
-                    + gmwKeySuffix + sourcePassKeySuffix
+                let atlasKey = stageKey(.maskAtlas)
+                let localKey = stageKey(.localApply)
                 let applyKeys = Dictionary(uniqueKeysWithValues: edit.activeMasks.map { ($0.id, $0.applyKey) })
 
                 // (a) nothing moved: the whole stage is a hit.
