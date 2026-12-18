@@ -268,6 +268,18 @@ public final class TopBarView: NSView, NSPopoverDelegate {
     public private(set) var isBackgroundTasksPopoverOpen = false
 
     public var contentLeading: CGFloat = WorkspaceLayout.trafficLightsWidth + 10
+    /// 749 — test seam: how many times an update actually asked for a layout pass.
+    private(set) var updateLayoutRequestCountForTesting = 0
+    /// 749 — the inputs of the last applied `update`: repeating them with the same values is a no-op.
+    private struct UpdateSignature: Equatable {
+        let mode: String
+        let assetCount: Int
+        let selectionCount: Int
+        let libraryName: String?
+        let filmstrip: Bool
+    }
+    private var lastUpdateSignature: UpdateSignature?
+    private var lastSortOrder: PhotoSortOrder?
 
     /// 检查器列的宽度：`statusCluster` 用它算库名那一栏的预算，好让整块落在检查器列上方。
     public var statusColumnWidth: CGFloat = WorkspaceLayout.inspectorWidthDefault {
@@ -367,6 +379,14 @@ public final class TopBarView: NSView, NSPopoverDelegate {
 
     public func update(mode: CatalogSession.Mode, assetCount: Int, selectionCount: Int,
                        libraryName: String?, filmstrip: Bool) {
+        // 749 — idempotent: the observation bridge may re-deliver the same model state. Rebuilding
+        // the icons and invalidating layout for unchanged values is pure churn (and a full-window
+        // layout tick).
+        let signature = UpdateSignature(mode: mode.rawValue, assetCount: assetCount,
+                                        selectionCount: selectionCount, libraryName: libraryName,
+                                        filmstrip: filmstrip)
+        guard signature != lastUpdateSignature else { return }
+        lastUpdateSignature = signature
         // 442 —— 按钮文字/图标 = **当前模式**（和排序按钮一样：显示现状，点一下换到另一边）。
         modeButton.title = mode == .grid ? Loc.t("网格") : Loc.t("单图")
         modeButton.image = ToolButton.icon(mode == .grid ? Self.gridSymbol : Self.singleSymbol,
@@ -383,6 +403,7 @@ public final class TopBarView: NSView, NSPopoverDelegate {
                              selectionCount: selectionCount,
                              libraryName: libraryName)
         needsLayout = true
+        updateLayoutRequestCountForTesting += 1
     }
 
     /// 488 — read `store.displayTasks` (newest-first) into the bar slot. Idempotent; called by the
@@ -397,16 +418,19 @@ public final class TopBarView: NSView, NSPopoverDelegate {
     /// active 底色——「现在是什么顺序」已经在字里说清楚了，再加一处高亮就是第二个信号。
     /// 字宽会变（`新→旧` 与 `旧→新` 不等宽），所以这里必须重新布局，否则状态簇的右边界会留在旧宽度上。
     public func updateSortOrder(_ order: PhotoSortOrder) {
+        guard lastSortOrder != order else { return }
+        lastSortOrder = order
         sortButton.title = order.label
         sortButton.toolTip = order.tooltip
         needsLayout = true
+        updateLayoutRequestCountForTesting += 1
     }
 
     /// 顶栏两个命令按钮的可用性。判据在 `WorkspaceRootView.canImport/canExport` **只写一份**，
     /// 菜单的 `validateMenuItem` 读同一对属性 —— 菜单灰 ⇔ 按钮灰。
     public func updateActions(canImport: Bool, canExport: Bool) {
-        importButton.isEnabled = canImport
-        exportButton.isEnabled = canExport
+        if importButton.isEnabled != canImport { importButton.isEnabled = canImport }
+        if exportButton.isEnabled != canExport { exportButton.isEnabled = canExport }
     }
 
     /// 排序按钮本体。测试要量它的 frame / 字体 / 图标，`--ui-smoke` 可以读它的字。
@@ -671,6 +695,12 @@ public final class WorkspaceRootView: NSView {
     /// follows a loupe visit is the only one allowed to centre the anchor and rematerialise cells.
     /// A plain `grid → grid` (⌘1) or a metadata tick never moves this.
     private var pendingGridEntry = false
+    /// 749 — last module/photo/library state handed to `showModule(for:)`. A repeated `.loupe`
+    /// observation only asks for a scheduled render when one of these actually moved (mode change,
+    /// photo switch, library switch); an edit tick leaves all three alone.
+    private var shownModuleMode: CatalogSession.Mode?
+    private var shownModuleLoadedEditAssetID: String?
+    private var shownModuleLibraryURL: URL?
     /// 471 — 浏览器面切换后，等新出现那一面的几何落地（`layout()` 设完 frame）再把锚点带进去。
     /// 只在 `setBrowserMode` 的 `guard mode != browserMode` 之后置位；启动路径与任何不是由
     /// `setBrowserMode` 触发的 `applyBrowserMode()` 一律不置。
@@ -700,6 +730,16 @@ public final class WorkspaceRootView: NSView {
     /// 顶栏那条（含红绿灯所在的标题栏区域）背后的系统材质。见 `HeaderGlassView`。
     public let headerGlass = HeaderGlassView()
     private let bridge = ObservationBridge()
+
+    /// 749 — test seams for the observation/render/layout probes in `Opt749ObservationTests`.
+    private(set) var workspaceLayoutPassCountForTesting = 0
+    private(set) var moduleScheduleRenderRequestCountForTesting = 0
+    private(set) var forwardCompatNoticeLayoutInvalidationCountForTesting = 0
+
+    private func requestScheduledModuleRender() {
+        moduleScheduleRenderRequestCountForTesting += 1
+        loupeController.scheduleRender()
+    }
 
     private var browserWidth: CGFloat
     private var inspectorWidth: CGFloat
@@ -1010,6 +1050,9 @@ public final class WorkspaceRootView: NSView {
     }
 
     private func observeModel() {
+        // 749 — module/top-bar fields only. A document edit bumps `editRevision` and `edit`, which
+        // are deliberately not read here: a slider tick must not re-enter `showModule`/`updateTopBar`
+        // (that was the non-debounced `scheduleRender()` + full-window layout storm).
         bridge.observe({ [weak self] in
             guard let self else { return }
             _ = self.session.mode
@@ -1018,17 +1061,24 @@ public final class WorkspaceRootView: NSView {
             _ = self.session.libraryURL
             // 排序按钮的字 = 当前顺序：会话里的值一变（按钮、菜单、测试），顶栏就重画。
             _ = self.session.sortOrder
-            // 205: the provenance notice follows the open document. `editRevision` moves on every
-            // commit; the loaded id moves on a photo switch.
-            _ = self.session.editRevision
             _ = self.session.loadedEditAssetID
+        }, { [weak self] in
+            guard let self else { return }
+            self.showModule(for: self.session.mode)
+            self.updateTopBar()
+            // A photo/library switch can move the document without moving `editRevision`; the
+            // notice update is idempotent, so keeping it on this path costs nothing when unchanged.
+            self.updateForwardCompatNotice()
+        })
+        // 749 — document/notice fields only. The callback is just the idempotent notice update.
+        bridge.observe({ [weak self] in
+            guard let self else { return }
+            _ = self.session.editRevision
             // The value the notice is made of: a forced re-read of the same asset changes this
             // without moving `editRevision`.
             _ = self.session.edit.forwardCompatVersion
         }, { [weak self] in
             guard let self else { return }
-            self.showModule(for: self.session.mode)
-            self.updateTopBar()
             self.updateForwardCompatNotice()
         })
     }
@@ -1075,9 +1125,18 @@ public final class WorkspaceRootView: NSView {
     /// can assert the exact wording and that showing it moves no layout frame.
     public func showForwardCompatNotice(_ version: Int?) {
         let text = ForwardCompatNotice.text(for: version)
-        forwardCompatNotice.stringValue = text ?? ""
-        forwardCompatNotice.isHidden = text == nil
+        let nextText = text ?? ""
+        let nextHidden = text == nil
+        // 749 — idempotent: the observation callback re-delivers the same version on every edit
+        // tick. Only a real text/visibility change may invalidate the window's layout.
+        if forwardCompatNotice.stringValue == nextText,
+           forwardCompatNotice.isHidden == nextHidden {
+            return
+        }
+        forwardCompatNotice.stringValue = nextText
+        forwardCompatNotice.isHidden = nextHidden
         needsLayout = true
+        forwardCompatNoticeLayoutInvalidationCountForTesting += 1
     }
 
     // MARK: modules
@@ -1087,10 +1146,23 @@ public final class WorkspaceRootView: NSView {
         // survive behind a canvas that is no longer on screen. The inspector's own workspace switch
         // is handled in `InspectorView`; this is the mode half.
         if mode != .loupe { loupeController.disarmAllTools() }
+        let loadedEditAssetID = session.loadedEditAssetID
+        let libraryURL = session.libraryURL
+        let moduleChanged = shownModuleMode != mode
+        let photoChanged = shownModuleLoadedEditAssetID != loadedEditAssetID
+        let libraryChanged = shownModuleLibraryURL != libraryURL
+        shownModuleMode = mode
+        shownModuleLoadedEditAssetID = loadedEditAssetID
+        shownModuleLibraryURL = libraryURL
         let target: NSView = mode == .grid ? gridController.view : loupeController.view
         let current = canvasHost.subviews.first
         guard current !== target else {
-            if mode == .loupe { loupeController.scheduleRender() }
+            // 749 — a .loupe observation caused by an edit tick is not a render request: the loupe's
+            // own 50 ms `requestEditRender` debounce owns document changes. Only a real mode, photo
+            // or library transition asks for a scheduled render from this branch.
+            if mode == .loupe, moduleChanged || photoChanged || libraryChanged {
+                requestScheduledModuleRender()
+            }
             // 430 — a redundant request for the grid (⌘1 while already in the grid) arrives through
             // this branch too. It does nothing unless the loupe → grid switch below armed it, which
             // is what keeps a scroll the user made from being undone.
@@ -1102,7 +1174,7 @@ public final class WorkspaceRootView: NSView {
         target.autoresizingMask = [.width, .height]
         canvasHost.addSubview(target)
         if mode == .loupe {
-            loupeController.scheduleRender()
+            requestScheduledModuleRender()
             // 430 — arm the one-shot for the way back. The loupe has no scroll position to restore,
             // so the grid is where "my photo must be centred and already drawn" is decided.
             pendingGridEntry = true
@@ -1215,6 +1287,7 @@ public final class WorkspaceRootView: NSView {
     /// 471r — 布局的实体。`isMergingEdit` 由唯一的 `layout()` 入口显式传入；测试若需要模拟
     /// 「这一轮布局是编辑落地带出来的」，走 `layoutForTesting(isMergingEdit:)`。
     private func layout(isMergingEdit: Bool) {
+        workspaceLayoutPassCountForTesting += 1
         let centre = trafficLightCentreY()
         let g = WorkspaceLayout.resolve(window: bounds.size,
                                         mode: browserMode,
