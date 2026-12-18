@@ -244,17 +244,7 @@ func cmdExportBatch(_ a: Args) throws {
             "concurrency": report.requestedConcurrency,
             "peakConcurrency": report.peakConcurrency,
             "bytes": report.bytes,
-            "preset": [
-                "format": preset.format.rawValue,
-                "longEdge": preset.longEdge ?? 0,
-                "quality": preset.quality,
-                "bitDepth": preset.effectiveBitDepth,
-                "colorSpace": preset.colorSpace.rawValue,
-                "hdr": preset.hdr?.enabled == true
-                    ? "\(preset.hdr!.gainMap.rawValue)\(preset.hdr!.halfSize ? "-half" : "")" : "",
-                "writeXMP": preset.writeXMP,
-                "nameTemplate": preset.nameTemplate,
-            ] as [String: Any],
+            "preset": preset.reportFields,
             "files": written.map { $0.fileURL?.path ?? "" },
             "failures": failures.map { "\($0.sourceName): \($0.error ?? "unknown")" },
         ]))
