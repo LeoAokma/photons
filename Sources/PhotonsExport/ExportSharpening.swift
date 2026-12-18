@@ -57,22 +57,17 @@ public enum ExportSharpening {
 
         // Float RGB buffers: `src` holds the original pixels, `tmp` the horizontal blur, and `src`
         // then receives the vertical blur (the original is still readable from `image.rgba`).
+        // 766 — allocated once and reused by the linear half; every element is written by the
+        // per-row fill / blur / unsharp passes, so uninitialized allocation is safe.
         let pixelCount = w * h
-        var src = [Float](repeating: 0, count: pixelCount * 3)
-        var tmp = [Float](repeating: 0, count: pixelCount * 3)
+        let bufferCount = pixelCount * 3
         let rgba = image.rgba
-        src.withUnsafeMutableBufferPointer { srcBuf in
-            DispatchQueue.concurrentPerform(iterations: h) { y in
-                let row = y * w
-                for x in 0..<w {
-                    let i = row + x
-                    let o = i * 4
-                    let t = i * 3
-                    srcBuf[t] = Float(rgba[o])
-                    srcBuf[t + 1] = Float(rgba[o + 1])
-                    srcBuf[t + 2] = Float(rgba[o + 2])
-                }
-            }
+        var src = [Float](unsafeUninitializedCapacity: bufferCount) { srcBuf, initializedCount in
+            fillSource(rgba, width: w, height: h, into: srcBuf)
+            initializedCount = bufferCount
+        }
+        var tmp = [Float](unsafeUninitializedCapacity: bufferCount) { _, initializedCount in
+            initializedCount = bufferCount
         }
 
         // Horizontal + vertical passes with clamped edges (per-row parallel, bit-identical).
@@ -82,10 +77,10 @@ public enum ExportSharpening {
         // Unsharp mask with the luma-difference mask. Rec.709 luma weights on display-referred RGB.
         let gain = amount / 100
         let threshold = masking > 0 ? 0.02 + (masking / 100) * 0.30 : 0
-        var out = [Float16](repeating: 0, count: pixelCount * 4)
-        rgba.withUnsafeBufferPointer { rgbaBuf in
-            src.withUnsafeBufferPointer { srcBuf in
-                out.withUnsafeMutableBufferPointer { outBuf in
+        let displayPixels = rgba
+        var out = [Float16](unsafeUninitializedCapacity: pixelCount * 4) { outBuf, initializedCount in
+            displayPixels.withUnsafeBufferPointer { rgbaBuf in
+                src.withUnsafeBufferPointer { srcBuf in
                     DispatchQueue.concurrentPerform(iterations: h) { y in
                         let row = y * w
                         for x in 0..<w {
@@ -109,10 +104,12 @@ public enum ExportSharpening {
                     }
                 }
             }
+            initializedCount = pixelCount * 4
         }
         let sharpenedLinear: LinearPixels?
         if let linear = image.linear, linear.rgba.count == pixelCount * 4 {
             sharpenedLinear = sharpenLinear(linear, width: w, height: h,
+                                            src: &src, tmp: &tmp,
                                             kernel: kernel, support: support,
                                             gain: gain, masking: masking,
                                             threshold: threshold)
@@ -124,32 +121,45 @@ public enum ExportSharpening {
                             linear: sharpenedLinear)
     }
 
+    /// 766 — fill the interleaved Float RGB buffer from an RGBA Float16 image, one row per worker.
+    private static func fillSource(_ rgba: [Float16], width w: Int, height h: Int,
+                                   into srcBuf: UnsafeMutableBufferPointer<Float>) {
+        rgba.withUnsafeBufferPointer { rgbaBuf in
+            DispatchQueue.concurrentPerform(iterations: h) { y in
+                let row = y * w
+                for x in 0..<w {
+                    let i = row + x
+                    let o = i * 4
+                    let t = i * 3
+                    srcBuf[t] = Float(rgbaBuf[o])
+                    srcBuf[t + 1] = Float(rgbaBuf[o + 1])
+                    srcBuf[t + 2] = Float(rgbaBuf[o + 2])
+                }
+            }
+        }
+    }
+
     /// 647 — the same separable Gaussian + unsharp mask on the HDR `linear` companion. Output is
     /// clamped at 0 only; extended-range values above 1 (or above the source edge) are preserved.
+    /// 766 — reuses the caller's `src`/`tmp` buffers and refills `src` per row in parallel.
     private static func sharpenLinear(_ linear: LinearPixels, width w: Int, height h: Int,
+                                       src: inout [Float], tmp: inout [Float],
                                        kernel: [Double], support: Int,
                                        gain: Double, masking: Double,
                                        threshold: Double) -> LinearPixels {
         let pixelCount = w * h
         let rgba = linear.rgba
-        var src = [Float](repeating: 0, count: pixelCount * 3)
-        var tmp = [Float](repeating: 0, count: pixelCount * 3)
-        for i in 0..<pixelCount {
-            let o = i * 4
-            let t = i * 3
-            src[t] = Float(rgba[o])
-            src[t + 1] = Float(rgba[o + 1])
-            src[t + 2] = Float(rgba[o + 2])
+        src.withUnsafeMutableBufferPointer { srcBuf in
+            fillSource(rgba, width: w, height: h, into: srcBuf)
         }
 
         // Horizontal + vertical passes with clamped edges (per-row parallel, bit-identical).
         separableBlur(src: &src, tmp: &tmp, width: w, height: h,
                       kernel: kernel, support: support)
 
-        var out = [Float16](repeating: 0, count: pixelCount * 4)
-        rgba.withUnsafeBufferPointer { rgbaBuf in
-            src.withUnsafeBufferPointer { srcBuf in
-                out.withUnsafeMutableBufferPointer { outBuf in
+        var out = [Float16](unsafeUninitializedCapacity: pixelCount * 4) { outBuf, initializedCount in
+            rgba.withUnsafeBufferPointer { rgbaBuf in
+                src.withUnsafeBufferPointer { srcBuf in
                     DispatchQueue.concurrentPerform(iterations: h) { y in
                         let row = y * w
                         for x in 0..<w {
@@ -173,6 +183,7 @@ public enum ExportSharpening {
                     }
                 }
             }
+            initializedCount = pixelCount * 4
         }
         return LinearPixels(width: w, height: h, rgba: out, primaries: linear.primaries)
     }
