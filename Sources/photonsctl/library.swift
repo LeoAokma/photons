@@ -3,6 +3,12 @@ import PhotonsCatalog
 
 // MARK: - photonsctl library …   (M2 has no UI; this is the whole product surface for now)
 
+private struct SavedFilterPayload: Decodable {
+    struct Slot: Decodable { let dimension: String; let values: [String] }
+    let version: Int?
+    let slots: [Slot]
+}
+
 func jsonLine(_ object: Any) -> String {
     guard JSONSerialization.isValidJSONObject(object),
           let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
@@ -139,10 +145,38 @@ func cmdLibrary(_ a: Args) throws {
 
     case "assets":
         guard a.positional.count >= 2 else {
-            die("library assets <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--offset N] [--sort name|rating|date] [--json]")
+            die("library assets <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--saved-filter name] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--offset N] [--sort name|rating|date] [--json]")
         }
         let catalog = openLibrary(a, index: 1)
         var filter = AssetFilter()
+        if let rawKey = a.value("--saved-filter") {
+            let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key.isEmpty {
+                let saved = try catalog.savedFilters().first {
+                    $0.name.compare(key, options: .caseInsensitive) == .orderedSame
+                }
+                guard let saved else { die("no saved filter named '\(key)'") }
+                let payload: SavedFilterPayload
+                do {
+                    payload = try JSONDecoder().decode(SavedFilterPayload.self,
+                                                       from: Data(saved.filterJSON.utf8))
+                } catch {
+                    die("saved filter '\(saved.name)' is not decodable")
+                }
+                if let version = payload.version, version != 1 {
+                    die("saved filter '\(saved.name)' is not decodable")
+                }
+                for slot in payload.slots {
+                    guard let dim = FilterDimension(rawValue: slot.dimension) else { continue }
+                    for raw in slot.values {
+                        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            filter.criteria.append(FilterCriterion(dimension: dim, value: trimmed))
+                        }
+                    }
+                }
+            }
+        }
         filter.ratingAtLeast = a.value("--rating").flatMap(Int.init)
         filter.filenameContains = a.value("--search")
         filter.cameraKey = a.value("--camera")
