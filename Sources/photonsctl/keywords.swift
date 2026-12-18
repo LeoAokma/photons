@@ -46,7 +46,7 @@ func cmdLibraryKeywordSet(_ a: Args) throws {
 }
 
 func cmdLibraryKeywordRename(_ a: Args) throws {
-    guard a.positional.count >= 5 else {
+    guard a.positional.count >= 4 else {
         die("library keyword-rename <pkg> <old> <new>")
     }
     let catalog = openLibrary(a, index: 1)
@@ -56,16 +56,16 @@ func cmdLibraryKeywordRename(_ a: Args) throws {
     } catch {
         die("\(error.localizedDescription)")
     }
-    note(jsonLine(["renamed": renamed]))
+    note(jsonLine(["renamed": renamed, "oldName": a.positional[2], "newName": a.positional[3]]))
 }
 
 func cmdLibraryKeywordDelete(_ a: Args) throws {
-    guard a.positional.count >= 4 else {
+    guard a.positional.count >= 3 else {
         die("library keyword-delete <pkg> <name>")
     }
     let catalog = openLibrary(a, index: 1)
     let deleted = try catalog.deleteKeyword(name: a.positional[2])
-    note(jsonLine(["deleted": deleted]))
+    note(jsonLine(["deleted": deleted, "name": a.positional[2]]))
 }
 
 func cmdLibraryKeywordPrune(_ a: Args) throws {
