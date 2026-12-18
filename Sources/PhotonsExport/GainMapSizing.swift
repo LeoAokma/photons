@@ -94,10 +94,14 @@ public enum GainMapSizing {
         let w = image.width - crop.dx
         let h = image.height - crop.dy
         var out = [Float16](repeating: 0, count: w * h * 4)
-        for y in 0..<h {
-            let from = y * image.width * 4
-            let to = y * w * 4
-            for i in 0..<(w * 4) { out[to + i] = image.rgba[from + i] }
+        out.withUnsafeMutableBufferPointer { outBuf in
+            image.rgba.withUnsafeBufferPointer { srcBuf in
+                DispatchQueue.concurrentPerform(iterations: h) { y in
+                    let from = y * image.width * 4
+                    let to = y * w * 4
+                    for i in 0..<(w * 4) { outBuf[to + i] = srcBuf[from + i] }
+                }
+            }
         }
         let linear = image.linear.map { GainMapSizing.crop($0, crop) }
         return DisplayImage(width: w, height: h, rgba: out, primaries: image.primaries,
@@ -109,10 +113,14 @@ public enum GainMapSizing {
         let w = pixels.width - crop.dx
         let h = pixels.height - crop.dy
         var out = [Float16](repeating: 0, count: w * h * 4)
-        for y in 0..<h {
-            let from = y * pixels.width * 4
-            let to = y * w * 4
-            for i in 0..<(w * 4) { out[to + i] = pixels.rgba[from + i] }
+        out.withUnsafeMutableBufferPointer { outBuf in
+            pixels.rgba.withUnsafeBufferPointer { srcBuf in
+                DispatchQueue.concurrentPerform(iterations: h) { y in
+                    let from = y * pixels.width * 4
+                    let to = y * w * 4
+                    for i in 0..<(w * 4) { outBuf[to + i] = srcBuf[from + i] }
+                }
+            }
         }
         return LinearPixels(width: w, height: h, rgba: out, primaries: pixels.primaries)
     }
