@@ -42,6 +42,19 @@ extension Catalog {
         }
     }
 
+    /// 698 — keyword names attached to one asset, ordered case-insensitively; unknown id / none → [].
+    public func keywords(forAsset id: String) throws -> [String] {
+        try dbQueue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT k.name
+                FROM photo_keywords pk
+                JOIN keywords k ON k.id = pk.keyword_id
+                WHERE pk.asset_id = ?
+                ORDER BY k.name COLLATE NOCASE ASC
+                """, arguments: [id])
+        }
+    }
+
     /// 给多个资产加关键词；name 先 trim 空白/换行、丢空串、去重（保首次出现顺序）。
     /// 不存在的 asset id 静默跳过（INSERT…SELECT FROM assets）。返回新增的 link 数。
     @discardableResult

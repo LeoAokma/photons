@@ -182,6 +182,7 @@ func cmdLibrary(_ a: Args) throws {
                 "contentHash": asset.contentHash,
                 "size": asset.size,
                 "mtime": asset.mtime,
+                "keywords": try catalog.keywords(forAsset: asset.id),
             ]))
         } else {
             note("id  \(asset.id)")
