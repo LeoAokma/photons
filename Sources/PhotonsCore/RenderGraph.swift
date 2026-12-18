@@ -4495,7 +4495,8 @@ public final class RenderGraph {
                                                 options: .storageModeShared) else {
             throw RenderError.commandBufferFailed
         }
-        // 1 — the boundary ring. Semantics unchanged: one thread per spot, fixed angle order.
+        // 1 — the boundary ring. 758: one 256-thread threadgroup per spot; 256 threads compute the
+        // ring samples in parallel and thread 0 accumulates them in the original k order.
         let stats = try kernels.pipeline(file: "s1_9_heal", function: "s1_9_heal_stats")
         var spotArray = spots
         guard let e0 = cb.makeComputeCommandEncoder() else { throw RenderError.commandBufferFailed }
@@ -4506,9 +4507,8 @@ public final class RenderGraph {
         e0.setBytes(&params, length: MemoryLayout<HealParamsU>.stride, index: 1)
         e0.setBuffer(statBuffer, offset: 0, index: 2)
         e0.setBuffer(coefBuffer, offset: 0, index: 3)
-        let tw = min(stats.threadExecutionWidth, spots.count)
-        e0.dispatchThreadgroups(MTLSize(width: (spots.count + tw - 1) / tw, height: 1, depth: 1),
-                                threadsPerThreadgroup: MTLSize(width: tw, height: 1, depth: 1))
+        e0.dispatchThreadgroups(MTLSize(width: spots.count, height: 1, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
         e0.endEncoding()
 
         // 2 — the pixels.
