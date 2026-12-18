@@ -475,15 +475,18 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
     /// thumbnail. Same rule as the grid's `reconfigureVisibleItems()`.
     private func repaintVisibleRows() {
         guard isViewLoaded, let session else { return }
-        for row in 0..<photosTable.numberOfRows {
+        let assetByID = AssetLookup.assetMap(session.assets)
+        let visible = integers(in: photosTable.rows(in: photosTable.visibleRect))
+        for row in visible {
             guard let cell = photosTable.view(atColumn: 0, row: row,
                                               makeIfNecessary: false) as? PhotoRowCell,
                   let id = cell.assetID,
-                  let asset = session.assets.first(where: { $0.id == id }) else { continue }
+                  let asset = assetByID[id] else { continue }
+            let summary = session.stackSummary(forAssetID: id)
             cell.configure(asset: asset, isActive: session.anchorID == id,
-                           stackCount: session.stackSummary(forAssetID: id)?.count ?? 0,
+                           stackCount: summary?.count ?? 0,
                            stackHasMissingMember: session.stackHasMissingMember(forAssetID: id),
-                           stackKind: session.stackSummary(forAssetID: id)?.kind ?? .plain)
+                           stackKind: summary?.kind ?? .plain)
         }
         footer.stringValue = session.selection.isEmpty
             ? Loc.t("未选择")
@@ -501,7 +504,8 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         footer.stringValue = session.selection.isEmpty
             ? Loc.t("未选择")
             : Loc.t("已选 {0}", String(describing: (session.selection.count)))
-        for row in 0..<photosTable.numberOfRows {
+        let visible = integers(in: photosTable.rows(in: photosTable.visibleRect))
+        for row in visible {
             guard let cell = photosTable.view(atColumn: 0, row: row,
                                               makeIfNecessary: false) as? PhotoRowCell,
                   let id = cell.assetID else { continue }
@@ -2046,6 +2050,8 @@ final class PhotoRowCell: NSTableCellView {
 
     /// The rect `meta` actually has — 465 起它占满整列（右端不再有标签）。
     var metaFrame: NSRect { meta.frame }
+    /// 778 — what `configure`/`setActive` put on the name label: active rows use the primary colour.
+    var isActiveLabel: Bool { name.textColor == .labelColor }
     /// 465 — 第三行两半：左侧的星级/选取/色标行与右侧的堆叠指示。
     var badgeLineFrame: NSRect { badges.frame }
     var badgeLineText: String { badges.stringValue }

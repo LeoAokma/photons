@@ -755,10 +755,11 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
     /// Same-key re-application is a no-op inside the card; this only does work for a changed edit.
     private func refreshVisibleThumbnails() {
         guard let session else { return }
+        let indexByID = AssetLookup.assetIndexMap(session.assets)
         for path in collectionView.indexPathsForVisibleItems() {
             guard let cell = collectionView.item(at: path) as? FilmstripCell,
                   let asset = cell.cardView.asset,
-                  let index = session.assets.firstIndex(where: { $0.id == asset.id }) else { continue }
+                  let index = indexByID[asset.id] else { continue }
             // 363 — the **catalog row**, not the copy the cell was configured with: `develop_json` is
             // what the key is derived from, and that copy is only as fresh as the last `configure`.
             // Reading it here is what put an edited photo back on its pre-edit key.
