@@ -218,7 +218,12 @@ func cmdLibrary(_ a: Args) throws {
                 }
             }
         }
-        filter.ratingAtLeast = a.value("--rating").flatMap(Int.init)
+        if let raw = a.value("--rating") {
+            guard let n = Int(raw), (0...5).contains(n) else {
+                die("--rating expects an integer 0...5")
+            }
+            filter.ratingAtLeast = n
+        }
         filter.filenameContains = a.value("--search")
         if let raw = a.value("--kind") {
             let k = raw.lowercased()
@@ -229,7 +234,12 @@ func cmdLibrary(_ a: Args) throws {
         }
         filter.cameraKey = a.value("--camera")
         filter.sinceLocalDate = a.value("--since")
-        filter.limit = a.value("--limit").flatMap(Int.init) ?? 200
+        if let raw = a.value("--limit") {
+            guard let n = Int(raw), n > 0 else {
+                die("--limit expects a positive integer")
+            }
+            filter.limit = n
+        }
         if let rawOffset = a.value("--offset") {
             guard let n = Int(rawOffset), n >= 0 else {
                 die("--offset expects a non-negative integer")
