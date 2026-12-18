@@ -16,25 +16,6 @@ func openLibrary(_ a: Args, index: Int) -> Catalog {
     do { return try Catalog.open(at: url) } catch { die("\(error.localizedDescription)") }
 }
 
-/// `--search <text>` 不在 `main.swift` 的 `valueFlags` 里（该文件不属本单白名单），所以当
-/// `Args.value("--search")` 为空时从原始 argv 兜底读一次，避免 `--search sunset` 把 `sunset`
-/// 留成游离的 positional。支持 `--search text` 与 `--search=text`。
-private func searchFlagValue() -> String? {
-    let argv = CommandLine.arguments
-    var i = 1
-    while i < argv.count {
-        let token = argv[i]
-        if token == "--search" {
-            return i + 1 < argv.count ? argv[i + 1] : nil
-        }
-        if token.hasPrefix("--search=") {
-            return String(token.dropFirst("--search=".count))
-        }
-        i += 1
-    }
-    return nil
-}
-
 /// `<名字或 id>` → 相册行。名字大小写不敏感、必须唯一命中；打错名字是错误而不是"什么都不做"，
 /// 因为一个静默的空操作会让人以为照片进了相册。
 func resolveAlbum(_ catalog: Catalog, _ key: String) throws -> AlbumSummary {
@@ -158,16 +139,36 @@ func cmdLibrary(_ a: Args) throws {
 
     case "assets":
         guard a.positional.count >= 2 else {
-            die("library assets <pkg> [--search text] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--json]")
+            die("library assets <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--json]")
         }
         let catalog = openLibrary(a, index: 1)
         var filter = AssetFilter()
         filter.ratingAtLeast = a.value("--rating").flatMap(Int.init)
-        filter.filenameContains = a.value("--search") ?? searchFlagValue()
+        filter.filenameContains = a.value("--search")
         filter.cameraKey = a.value("--camera")
         filter.sinceLocalDate = a.value("--since")
         filter.limit = a.value("--limit").flatMap(Int.init) ?? 200
         filter.includeDeleted = a.has("--deleted")
+        for raw in a.all("--keyword") {
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty {
+                filter.criteria.append(FilterCriterion(dimension: .keyword, value: name))
+            }
+        }
+        if let rawFlag = a.value("--flag") {
+            let flag = rawFlag.lowercased()
+            guard flag == "pick" || flag == "reject" else {
+                die("--flag must be pick or reject")
+            }
+            filter.flagEquals = flag
+        }
+        if let rawColor = a.value("--color") {
+            let color = rawColor.lowercased()
+            guard ColorLabelNames.all.contains(color) else {
+                die("--color must be one of \(ColorLabelNames.all.joined(separator: "|"))")
+            }
+            filter.colorLabelEquals = color
+        }
         // `--album <名字或 id>`（078 B10）：把「点相册 → 网格只显示成员」这条验收也做成命令行，
         // 这样它可以在真实库上跑，而不是只在单测里成立。
         if let wanted = a.value("--album") {

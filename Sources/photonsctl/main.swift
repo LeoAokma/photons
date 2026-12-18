@@ -32,6 +32,7 @@ let valueFlags: Set<String> = [
     "--ids", "--tier", "--strategy", "--roi", "--bins", "--headroom", "--wb",
     "--repeat", "--album", "--tone-map", "--tone-map-headroom", "--model", "--units",
     "--ceiling", "--nr", "--cnr",
+    "--search", "--keyword", "--flag", "--color",
 ]
 
 func parseArgs(_ argv: [String]) -> Args {
@@ -818,7 +819,7 @@ guard let cmd = argv.first else {
       photonsctl library create  <pkg.photonslibrary>
       photonsctl library import  <pkg> <src…> [--mode copy|reference] [--root id] [--rename T] [--json]
       photonsctl library rescan  <pkg> [--json]
-      photonsctl library assets  <pkg> [--rating N] [--camera key] [--since YYYY-MM-DD] [--limit N] [--json]
+      photonsctl library assets  <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--json]
       photonsctl library stats   <pkg> [--json]
       photonsctl maintain <pkg> [--json] [--vacuum]
       photonsctl library verify  <pkg> [--rehash] [--json]
