@@ -183,6 +183,8 @@ func cmdLibrary(_ a: Args) throws {
                 "contentHash": asset.contentHash,
                 "size": asset.size,
                 "mtime": asset.mtime,
+                "missing": asset.missing,
+                "deleted": asset.deleted,
                 "keywords": try catalog.keywords(forAsset: asset.id),
                 "albumIds": albumIds,
             ]))
@@ -339,6 +341,7 @@ func cmdLibrary(_ a: Args) throws {
                 "filename": $0.filename, "ext": $0.ext,
                 "flag": $0.flag ?? "", "colorLabel": $0.colorLabel ?? "",
                 "width": $0.width ?? 0, "height": $0.height ?? 0,
+                "missing": $0.missing, "deleted": $0.deleted,
                 "keywords": keywordsByAsset[$0.id] ?? [],
                 "albumIds": albumIdsByAsset[$0.id] ?? [],
             ] }))
