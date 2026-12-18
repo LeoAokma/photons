@@ -196,29 +196,94 @@ public enum MetadataReader {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? nil
     }
 
-    private static func parseISO(_ s: String) -> Date? {
+    private static let isoFractionalFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: s) { return d }
+        return f
+    }()
+
+    private static let isoPlainFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
-        return f.date(from: s)
+        return f
+    }()
+
+    static func parseISO(_ s: String) -> Date? {
+        if let d = isoFractionalFormatter.date(from: s) { return d }
+        return isoPlainFormatter.date(from: s)
     }
 
-    private static func parseEXIF(_ s: String, offsetString: String?) -> Date? {
+    // MARK: - Formatter cache (32-entry bound, lock only guards the dictionaries)
+
+    private static let formatterLock = NSLock()
+    private static let formatterCacheLimit = 32
+    private static var exifFormatterCache: [String: DateFormatter] = [:]
+    private static var localDateFormatterCache: [String: DateFormatter] = [:]
+
+    private static func zoneKey(_ zone: TimeZone, explicit: Bool, for date: Date? = nil) -> String {
+        let offset = date.map { zone.secondsFromGMT(for: $0) } ?? zone.secondsFromGMT()
+        return "\(explicit ? "explicit" : "current")|\(zone.identifier)|\(offset)"
+    }
+
+    private static func cachedEXIFFormatter(key: String, timeZone: TimeZone) -> DateFormatter {
+        formatterLock.lock()
+        let hit = exifFormatterCache[key]
+        formatterLock.unlock()
+        if let hit { return hit }
+
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy:MM:dd HH:mm:ss"
-        f.timeZone = offsetString.flatMap { timeZone($0) } ?? TimeZone.current
+        f.timeZone = timeZone
+
+        formatterLock.lock()
+        if let existing = exifFormatterCache[key] {
+            formatterLock.unlock()
+            return existing
+        }
+        if exifFormatterCache.count >= formatterCacheLimit { exifFormatterCache.removeAll(keepingCapacity: true) }
+        exifFormatterCache[key] = f
+        formatterLock.unlock()
+        return f
+    }
+
+    private static func cachedLocalDateFormatter(key: String, timeZone: TimeZone) -> DateFormatter {
+        formatterLock.lock()
+        let hit = localDateFormatterCache[key]
+        formatterLock.unlock()
+        if let hit { return hit }
+
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = timeZone
+
+        formatterLock.lock()
+        if let existing = localDateFormatterCache[key] {
+            formatterLock.unlock()
+            return existing
+        }
+        if localDateFormatterCache.count >= formatterCacheLimit { localDateFormatterCache.removeAll(keepingCapacity: true) }
+        localDateFormatterCache[key] = f
+        formatterLock.unlock()
+        return f
+    }
+
+    static func parseEXIF(_ s: String, offsetString: String?) -> Date? {
+        let explicitZone = offsetString.flatMap { timeZone($0) }
+        let timeZone = explicitZone ?? TimeZone.current
+        let key = zoneKey(timeZone, explicit: explicitZone != nil)
+        let f = cachedEXIFFormatter(key: key, timeZone: timeZone)
         return f.date(from: s)
     }
 
-    private static func offset(fromISO s: String) -> String? {
+    static func offset(fromISO s: String) -> String? {
         // Trailing "+08:00" / "Z" of an ISO8601 timestamp.
         guard let range = s.range(of: #"[+-]\d{2}:\d{2}$|Z$"#, options: .regularExpression) else { return nil }
         return String(s[range])
     }
 
-    private static func timeZone(_ s: String) -> TimeZone? {
+    static func timeZone(_ s: String) -> TimeZone? {
         if s == "Z" { return TimeZone(secondsFromGMT: 0) }
         guard s.count == 6, let sign = s.first, sign == "+" || sign == "-" else { return nil }
         let parts = s.dropFirst().split(separator: ":")
@@ -227,11 +292,10 @@ public enum MetadataReader {
         return TimeZone(secondsFromGMT: seconds)
     }
 
-    private static func localDateString(_ date: Date, in zone: TimeZone?) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = zone ?? TimeZone.current
+    static func localDateString(_ date: Date, in zone: TimeZone?) -> String {
+        let timeZone = zone ?? TimeZone.current
+        let key = zoneKey(timeZone, explicit: zone != nil, for: date)
+        let f = cachedLocalDateFormatter(key: key, timeZone: timeZone)
         return f.string(from: date)
     }
 
