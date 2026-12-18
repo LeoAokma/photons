@@ -800,6 +800,7 @@ guard let cmd = argv.first else {
       photonsctl golden record|check <raw> [--dir Tests/Golden] [options]
       photonsctl cache  [--dir <dir>] [--evict --limit-gb 20]
       photonsctl cache trim <pkg> [--json] [--budget-mb N] [--max-files N]
+      photonsctl cache sweep <pkg> [--json]
 
       photonsctl render <raw> --edit <json> [--edit <json> …] --out <file> [options]
       photonsctl bench  <raw> [--viewport 2560x1600] [--iterations 60] [options]
