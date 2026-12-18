@@ -111,9 +111,19 @@ func cmdExportBatch(_ a: Args) throws {
         }
     } else {
         var filter = AssetFilter()
-        filter.ratingAtLeast = a.value("--rating").flatMap(Int.init)
+        if let raw = a.value("--rating") {
+            guard let n = Int(raw), (0...5).contains(n) else {
+                die("--rating expects an integer 0...5")
+            }
+            filter.ratingAtLeast = n
+        }
         filter.cameraKey = a.value("--camera")
-        filter.limit = a.value("--limit").flatMap(Int.init) ?? 200
+        if let raw = a.value("--limit") {
+            guard let n = Int(raw), n > 0 else {
+                die("--limit expects a positive integer")
+            }
+            filter.limit = n
+        }
         assets = try catalog.assets(filter)
     }
     guard !assets.isEmpty else { die("no assets matched") }
