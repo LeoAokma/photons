@@ -467,21 +467,41 @@ public struct LinearPixels: Sendable {
         let source = toneMap.flatMap {
             Self.toneMapped(rgba, width: width, height: height, primaries: primaries, map: $0)
         } ?? rgba
-        var out = [Float16](repeating: 0, count: source.count)
         let table = Self.srgbHalfTable
-        source.withUnsafeBufferPointer { src in
-            out.withUnsafeMutableBufferPointer { dst in
-                var i = 0
-                let n = src.count
-                while i < n {
-                    // RGB go through the transfer function; alpha is copied verbatim.
-                    dst[i] = Float16(bitPattern: table[Int(src[i].bitPattern)])
-                    dst[i + 1] = Float16(bitPattern: table[Int(src[i + 1].bitPattern)])
-                    dst[i + 2] = Float16(bitPattern: table[Int(src[i + 2].bitPattern)])
-                    dst[i + 3] = src[i + 3]
-                    i += 4
+        let n = source.count
+        let rowStride = width * 4
+        // Rows are disjoint output ranges; small frames keep the serial loop to avoid dispatch
+        // overhead. Both paths execute the exact same four-channel expressions.
+        let useParallel = height >= 4 && rowStride > 0
+            && n == height * rowStride && n >= Self.parallelPixelThreshold
+        var out = [Float16](unsafeUninitializedCapacity: n) { dst, initializedCount in
+            source.withUnsafeBufferPointer { src in
+                if useParallel {
+                    DispatchQueue.concurrentPerform(iterations: height) { y in
+                        var i = y * rowStride
+                        let end = i + rowStride
+                        while i < end {
+                            // RGB go through the transfer function; alpha is copied verbatim.
+                            dst[i] = Float16(bitPattern: table[Int(src[i].bitPattern)])
+                            dst[i + 1] = Float16(bitPattern: table[Int(src[i + 1].bitPattern)])
+                            dst[i + 2] = Float16(bitPattern: table[Int(src[i + 2].bitPattern)])
+                            dst[i + 3] = src[i + 3]
+                            i += 4
+                        }
+                    }
+                } else {
+                    var i = 0
+                    while i < n {
+                        // RGB go through the transfer function; alpha is copied verbatim.
+                        dst[i] = Float16(bitPattern: table[Int(src[i].bitPattern)])
+                        dst[i + 1] = Float16(bitPattern: table[Int(src[i + 1].bitPattern)])
+                        dst[i + 2] = Float16(bitPattern: table[Int(src[i + 2].bitPattern)])
+                        dst[i + 3] = src[i + 3]
+                        i += 4
+                    }
                 }
             }
+            initializedCount = n
         }
         // `linear` stays the **input** frame: for an HDR export it is the gain map's numerator, and
         // the tone map above only ever produced the SDR denominator.
@@ -501,12 +521,41 @@ public struct LinearPixels: Sendable {
         guard #available(macOS 15.0, *) else { return nil }
 
         var peak: Float = 0
-        rgba.withUnsafeBufferPointer { src in
-            var i = 0
-            while i < src.count {
-                peak = Swift.max(peak, Swift.max(Float(src[i]),
-                                                 Swift.max(Float(src[i + 1]), Float(src[i + 2]))))
-                i += 4
+        let rowStride = width * 4
+        let useParallel = height >= 4 && rowStride > 0
+            && rgba.count == height * rowStride
+            && rgba.count >= Self.parallelPixelThreshold
+        if useParallel {
+            var rowPeaks = [Float](repeating: 0, count: height)
+            rgba.withUnsafeBufferPointer { src in
+                rowPeaks.withUnsafeMutableBufferPointer { peaks in
+                    DispatchQueue.concurrentPerform(iterations: height) { y in
+                        var local: Float = 0
+                        var i = y * rowStride
+                        let end = i + rowStride
+                        while i < end {
+                            local = Swift.max(local,
+                                              Swift.max(Float(src[i]),
+                                                        Swift.max(Float(src[i + 1]),
+                                                                  Float(src[i + 2]))))
+                            i += 4
+                        }
+                        peaks[y] = local
+                    }
+                }
+            }
+            for v in rowPeaks {
+                peak = Swift.max(peak, v)
+            }
+        } else {
+            rgba.withUnsafeBufferPointer { src in
+                var i = 0
+                while i < src.count {
+                    peak = Swift.max(peak, Swift.max(Float(src[i]),
+                                                     Swift.max(Float(src[i + 1]),
+                                                               Float(src[i + 2]))))
+                    i += 4
+                }
             }
         }
         // toGainMapHDR's warning branch: `picHeadroom < 1.05` means the input is effectively SDR.
@@ -516,59 +565,90 @@ public struct LinearPixels: Sendable {
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue
                                 | CGBitmapInfo.floatComponents.rawValue
                                 | CGBitmapInfo.byteOrder16Little.rawValue)
-        let data = rgba.withUnsafeBufferPointer { Data(buffer: $0) }
-        guard let provider = CGDataProvider(data: data as CFData),
-              let image = CGImage(width: width, height: height, bitsPerComponent: 16,
-                                  bitsPerPixel: 64, bytesPerRow: width * 8, space: space,
-                                  bitmapInfo: info, provider: provider, decode: nil,
-                                  shouldInterpolate: false, intent: .defaultIntent) else {
-            return nil
-        }
-        let context = CIContext(options: [.workingColorSpace: space])
-        let input = CIImage(cgImage: image)
+        // `Data(bytesNoCopy:)` points into `rgba`; both the array and the Data wrapper stay alive
+        // through the synchronous `bitmap.draw` below via `withExtendedLifetime`.
+        return withExtendedLifetime(rgba) { () -> [Float16]? in
+            let data = rgba.withUnsafeBufferPointer { buf in
+                Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: buf.baseAddress!),
+                     count: rgba.count * MemoryLayout<Float16>.stride, deallocator: .none)
+            }
+            return withExtendedLifetime(data) { () -> [Float16]? in
+                guard let provider = CGDataProvider(data: data as CFData),
+                      let image = CGImage(width: width, height: height, bitsPerComponent: 16,
+                                          bitsPerPixel: 64, bytesPerRow: width * 8, space: space,
+                                          bitmapInfo: info, provider: provider, decode: nil,
+                                          shouldInterpolate: false, intent: .defaultIntent) else {
+                    return nil
+                }
+                let context = cachedCIContext(for: primaries, space: space)
+                let input = CIImage(cgImage: image)
 
-        // `-r` — measure the peak on the frame shrunk by `1/r`, so a handful of hot pixels cannot
-        // spend the whole highlight range. `areaMaximum` is toGainMapHDR's `maxChannelValue`.
-        var sampledPeak = peak
-        let ratio = CGFloat(map.measurementRatio)
-        if ratio > 1.0001 {
-            let scaled = input.transformed(by: CGAffineTransform(scaleX: 1 / ratio,
-                                                                y: 1 / ratio))
-            let area = CIFilter.areaMaximum()
-            area.inputImage = scaled
-            area.extent = scaled.extent
-            if let maximum = area.outputImage {
-                var pixel = [Float](repeating: 0, count: 4)
-                context.render(maximum, toBitmap: &pixel,
-                               rowBytes: 4 * MemoryLayout<Float>.size,
-                               bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
-                               format: .RGBAf, colorSpace: nil)
-                sampledPeak = Swift.max(pixel[0], Swift.max(pixel[1], pixel[2]))
+                // `-r` — measure the peak on the frame shrunk by `1/r`, so a handful of hot pixels
+                // cannot spend the whole highlight range. `areaMaximum` is toGainMapHDR's
+                // `maxChannelValue`.
+                var sampledPeak = peak
+                let ratio = CGFloat(map.measurementRatio)
+                if ratio > 1.0001 {
+                    let scaled = input.transformed(by: CGAffineTransform(scaleX: 1 / ratio,
+                                                                        y: 1 / ratio))
+                    let area = CIFilter.areaMaximum()
+                    area.inputImage = scaled
+                    area.extent = scaled.extent
+                    if let maximum = area.outputImage {
+                        var pixel = [Float](repeating: 0, count: 4)
+                        context.render(maximum, toBitmap: &pixel,
+                                       rowBytes: 4 * MemoryLayout<Float>.size,
+                                       bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                       format: .RGBAf, colorSpace: nil)
+                        sampledPeak = Swift.max(pixel[0], Swift.max(pixel[1], pixel[2]))
+                    }
+                }
+                if !(sampledPeak >= 1) { sampledPeak = 1 }
+                // `-R` — the most headroom the map may spend. `-R` is a ratio (6 = three stops), not
+                // an EV count; `toGainMapHDR` warns and clips beyond it, which is exactly this `min`.
+                let headroom = Swift.min(sampledPeak, map.maxHeadroom)
+                guard headroom > 1.0001 else { return nil }
+
+                let filter = CIFilter.toneMapHeadroom()
+                filter.inputImage = input
+                filter.sourceHeadroom = headroom
+                filter.targetHeadroom = 1
+                guard let output = filter.outputImage,
+                      let mapped = context.createCGImage(output, from: input.extent,
+                                                         format: .RGBAh, colorSpace: space) else {
+                    return nil
+                }
+                // Read the filtered linear frame back in the same extended space: `createCGImage`
+                // may return a lazily backed image, and the batch worker must not hold the CI
+                // context. Keep the zero fill: `noneSkipLast` may leave the unused alpha bytes
+                // untouched, and the old path's alpha bytes were deterministically zero.
+                var out = [Float16](repeating: 0, count: rgba.count)
+                guard let bitmap = CGContext(data: &out, width: width, height: height,
+                                             bitsPerComponent: 16, bytesPerRow: width * 8,
+                                             space: space, bitmapInfo: info) else { return nil }
+                bitmap.draw(mapped, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return out
             }
         }
-        if !(sampledPeak >= 1) { sampledPeak = 1 }
-        // `-R` — the most headroom the map may spend. `-R` is a ratio (6 = three stops), not an EV
-        // count; `toGainMapHDR` warns and clips beyond it, which is exactly this `min`.
-        let headroom = Swift.min(sampledPeak, map.maxHeadroom)
-        guard headroom > 1.0001 else { return nil }
+    }
 
-        let filter = CIFilter.toneMapHeadroom()
-        filter.inputImage = input
-        filter.sourceHeadroom = headroom
-        filter.targetHeadroom = 1
-        guard let output = filter.outputImage,
-              let mapped = context.createCGImage(output, from: input.extent,
-                                                 format: .RGBAh, colorSpace: space) else {
-            return nil
-        }
-        // Read the filtered linear frame back in the same extended space: `createCGImage` may return
-        // a lazily backed image, and the batch worker must not hold the CI context.
-        var out = [Float16](repeating: 0, count: rgba.count)
-        guard let bitmap = CGContext(data: &out, width: width, height: height,
-                                     bitsPerComponent: 16, bytesPerRow: width * 8,
-                                     space: space, bitmapInfo: info) else { return nil }
-        bitmap.draw(mapped, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return out
+    /// Small frames stay on the serial loops; the concurrent dispatch costs more than it saves.
+    private static let parallelPixelThreshold = 4096
+
+    private static let ciContextLock = NSLock()
+    private static var ciContexts: [String: CIContext] = [:]
+
+    /// One `CIContext` per extended-linear primaries, shared across calls. `CIContext` is documented
+    /// thread-safe; concurrent-call determinism is covered by `Opt773DisplaySDRTests`.
+    private static func cachedCIContext(for primaries: OutputPrimaries,
+                                        space: CGColorSpace) -> CIContext {
+        let key = primaries.rawValue
+        ciContextLock.lock()
+        defer { ciContextLock.unlock() }
+        if let cached = ciContexts[key] { return cached }
+        let created = CIContext(options: [.workingColorSpace: space])
+        ciContexts[key] = created
+        return created
     }
 
     /// The extended-range linear space matching the output primaries, so Core Image does no colour
