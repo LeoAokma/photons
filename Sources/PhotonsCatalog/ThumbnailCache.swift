@@ -1154,10 +1154,10 @@ public final class ThumbnailCache {
     /// returns early unless the directory is over budget. Here membership is the criterion itself and
     /// the budget does not apply — an orphan is dead weight at 146 MB exactly as it is at 2 GB.
     ///
-    /// No production caller yet: wiring it into a library open needs the cost of `inventory()` (a
-    /// full walk) measured on a real 50 000-file cache, which no developer machine here has. Until
-    /// then the method and its test are the whole deliverable (retention without a caller is at
-    /// least a *bounded* leak, not the unbounded one 424 removes).
+    /// Since 680 the production caller is `photonsctl cache sweep <pkg> [--json]`, which builds
+    /// `knownKeys` from every asset and document in the library (`ThumbKey.hdJPEG` + `ThumbKey.hd`).
+    /// It is deliberately not invoked automatically on library open: computing the reachable set
+    /// requires decoding every asset's develop, so its cost grows linearly with library size.
     @discardableResult
     public func sweepUnreachable(knownKeys: [ThumbKey]) -> Int {
         let reachable = Set(knownKeys.map(\.digest))
