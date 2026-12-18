@@ -555,6 +555,17 @@ extension Histogram {
     }
 }
 
+/// 762 — whether a measurement consults the RGB Float16→bin index table.
+///
+/// `.automatic` is what production uses: lookup the cache, build on a miss only when the rect is
+/// large enough to amortise the table. `.disabled` / `.enabled` are the internal test seam that
+/// pins the tabulated count against the arithmetic loop on the same pixels, and faults the table.
+enum HistogramLUTPolicy {
+    case automatic
+    case disabled
+    case enabled
+}
+
 // MARK: - the measurement itself
 
 extension Histogram {
@@ -581,6 +592,15 @@ extension Histogram {
                         workers: Int) -> Histogram {
         measure(width: sample.width, height: sample.height, rgba: sample.rgba,
                 bins: bins, rect: rect, headroom: headroom, encoded: false, workers: workers)
+    }
+
+    /// 762 test seam: measure a linear sample with the RGB Float16→bin table forced off or on.
+    static func compute(_ sample: LinearSample, bins: Int = 256,
+                        rect: ImageRect? = nil, headroom: Double = 1,
+                        lutPolicy: HistogramLUTPolicy) -> Histogram {
+        measure(width: sample.width, height: sample.height, rgba: sample.rgba,
+                bins: bins, rect: rect, headroom: headroom, encoded: false,
+                lutPolicy: lutPolicy)
     }
 
     /// Measure an **already display-encoded** image: its codes are the axis, so nothing is encoded.
@@ -614,11 +634,20 @@ extension Histogram {
         measure(image, bins: bins, rect: rect, headroom: headroom, lumaInAlpha: true)
     }
 
+    /// 762 test seam: measure a `DisplayImage` with the RGB Float16→bin table forced off or on.
+    static func compute(_ image: DisplayImage, bins: Int = 256, rect: ImageRect? = nil,
+                        headroom: Double = 1, lumaInAlpha: Bool = false,
+                        lutPolicy: HistogramLUTPolicy) -> Histogram {
+        measure(image, bins: bins, rect: rect, headroom: headroom,
+                lumaInAlpha: lumaInAlpha, lutPolicy: lutPolicy)
+    }
+
     private static func measure(_ image: DisplayImage, bins: Int, rect: ImageRect?,
-                                headroom: Double, lumaInAlpha: Bool) -> Histogram {
+                                headroom: Double, lumaInAlpha: Bool,
+                                lutPolicy: HistogramLUTPolicy = .automatic) -> Histogram {
         let measured = measure(width: image.width, height: image.height, rgba: image.rgba,
                                bins: bins, rect: rect, headroom: headroom, encoded: true,
-                               lumaInAlpha: lumaInAlpha)
+                               lumaInAlpha: lumaInAlpha, lutPolicy: lutPolicy)
         return Histogram(binCount: measured.binCount, sampleCount: measured.sampleCount,
                          canvas: measured.canvas, roi: measured.roi,
                          sampleSize: measured.sampleSize, primaries: image.primaries,
@@ -632,7 +661,8 @@ extension Histogram {
     private static func measure(width: Int, height: Int, rgba: [Float16],
                                 bins: Int, rect: ImageRect?, headroom: Double,
                                 encoded: Bool, lumaInAlpha: Bool = false,
-                                workers: Int? = nil) -> Histogram {
+                                workers: Int? = nil,
+                                lutPolicy: HistogramLUTPolicy = .automatic) -> Histogram {
         let binCount = min(max(bins, 2), 1 << 16)
         let hdrCount = hdrBinCount
         let stride = binCount + hdrCount
@@ -704,52 +734,71 @@ extension Histogram {
         //
         // `Histogram.countWorkers` keeps a small sample on one core: the dispatch costs ~30–60 µs and
         // below ~16 k pixels the threads would earn less than they spend.
+        // 762 — the RGB channels are tabulated by `Float16` bit pattern (see `buildLUT`): a
+        // 65 536-entry table per `(sdrBins, scale, encoded)`, reused across measurements. An
+        // uncached key only builds it when the rect can amortise the build; once cached it is used
+        // at any size. Luma stays on the arithmetic path (its value is a weighted sum).
+        let lut = Histogram.lutForMeasurement(pixelCount: rect.width * rect.height,
+                                              sdrBins: binCount, scale: scale,
+                                              encoded: encoded, policy: lutPolicy)
+
         var counts = [UInt32](repeating: 0, count: blockInts)
         let rows = rect.height
         let sweep = workers ?? Histogram.countWorkers(width: rect.width, height: rows)
 
-        rgba.withUnsafeBufferPointer { px in
-            counts.withUnsafeMutableBufferPointer { c in
-                guard let dst = c.baseAddress else { return }
-                if sweep <= 1 {
-                    Histogram.countRows(px, into: dst, statsBase: statsBase,
-                                        frameWidth: frame.width, x0: rect.x, width: rect.width,
-                                        y0: rect.y, rows: rows,
-                                        sdrBins: binCount, scale: scale, encoded: encoded,
-                                        wr: wr, wg: wg, wb: wb, lumaMix: lumaMix,
-                                        high: high, low: low, ceilingFloor: ceilingFloor)
-                    return
-                }
-                // One flat scratch block for all chunks: nothing is allocated inside the sweep, and
-                // the merge below is a plain sum over `blockInts` integers per chunk.
-                //
-                // More chunks than cores on purpose: `concurrentPerform` feeds them to the pool as
-                // threads free up, which is what balances the unequal blocks against this machine's
-                // two efficiency cores — a contiguous split eight ways leaves the block that lands on
-                // an E core to finish the sweep on its own.
-                let chunks = min(rows, max(sweep, sweep * 2))
-                let per = (rows + chunks - 1) / chunks
-                var scratch = [UInt32](repeating: 0, count: blockInts * chunks)
-                scratch.withUnsafeMutableBufferPointer { s in
-                    guard let raw = s.baseAddress else { return }
-                    DispatchQueue.concurrentPerform(iterations: chunks) { k in
-                        let y0 = rect.y + k * per
-                        let chunk = min(per, rect.y + rows - y0)
-                        guard chunk > 0 else { return }
-                        Histogram.countRows(px, into: raw + k * blockInts, statsBase: statsBase,
+        func runSweep(lut: UnsafePointer<Int32>?) {
+            rgba.withUnsafeBufferPointer { px in
+                counts.withUnsafeMutableBufferPointer { c in
+                    guard let dst = c.baseAddress else { return }
+                    if sweep <= 1 {
+                        Histogram.countRows(px, into: dst, statsBase: statsBase,
                                             frameWidth: frame.width, x0: rect.x, width: rect.width,
-                                            y0: y0, rows: chunk,
+                                            y0: rect.y, rows: rows,
                                             sdrBins: binCount, scale: scale, encoded: encoded,
                                             wr: wr, wg: wg, wb: wb, lumaMix: lumaMix,
-                                            high: high, low: low, ceilingFloor: ceilingFloor)
+                                            lut: lut, high: high, low: low,
+                                            ceilingFloor: ceilingFloor)
+                        return
+                    }
+                    // One flat scratch block for all chunks: nothing is allocated inside the sweep, and
+                    // the merge below is a plain sum over `blockInts` integers per chunk.
+                    //
+                    // More chunks than cores on purpose: `concurrentPerform` feeds them to the pool as
+                    // threads free up, which is what balances the unequal blocks against this machine's
+                    // two efficiency cores — a contiguous split eight ways leaves the block that lands on
+                    // an E core to finish the sweep on its own.
+                    let chunks = min(rows, max(sweep, sweep * 2))
+                    let per = (rows + chunks - 1) / chunks
+                    var scratch = [UInt32](repeating: 0, count: blockInts * chunks)
+                    scratch.withUnsafeMutableBufferPointer { s in
+                        guard let raw = s.baseAddress else { return }
+                        DispatchQueue.concurrentPerform(iterations: chunks) { k in
+                            let y0 = rect.y + k * per
+                            let chunk = min(per, rect.y + rows - y0)
+                            guard chunk > 0 else { return }
+                            Histogram.countRows(px, into: raw + k * blockInts, statsBase: statsBase,
+                                                frameWidth: frame.width, x0: rect.x, width: rect.width,
+                                                y0: y0, rows: chunk,
+                                                sdrBins: binCount, scale: scale, encoded: encoded,
+                                                wr: wr, wg: wg, wb: wb, lumaMix: lumaMix,
+                                                lut: lut, high: high, low: low,
+                                                ceilingFloor: ceilingFloor)
+                        }
+                    }
+                    for i in 0..<blockInts { dst[i] = scratch[i] }
+                    for k in 1..<chunks {
+                        let off = k * blockInts
+                        for i in 0..<blockInts { dst[i] &+= scratch[off + i] }
                     }
                 }
-                for i in 0..<blockInts { dst[i] = scratch[i] }
-                for k in 1..<chunks {
-                    let off = k * blockInts
-                    for i in 0..<blockInts { dst[i] &+= scratch[off + i] }
-                }
             }
+        }
+        if let lut {
+            lut.withUnsafeBufferPointer { table in
+                runSweep(lut: table.baseAddress)
+            }
+        } else {
+            runSweep(lut: nil)
         }
 
         // The sample's pixel count is the red series' own total — bins, tail and the negatives that
@@ -791,6 +840,7 @@ extension Histogram {
                                   frameWidth: Int, x0: Int, width: Int, y0: Int, rows: Int,
                                   sdrBins: Int, scale: Float, encoded: Bool,
                                   wr: Float, wg: Float, wb: Float, lumaMix: Float,
+                                  lut: UnsafePointer<Int32>?,
                                   high: Float, low: Float, ceilingFloor: Float) {
         let block = sdrBins + hdrBinCount
         let g0 = block, b0 = 2 * block, l0 = 3 * block
@@ -821,11 +871,24 @@ extension Histogram {
                 // returns -1 for exactly that case; NaN still degrades to bin 0 (it is not < 0), so
                 // the plot's degradation rule is untouched. The reverse gate puts the negatives back
                 // into bin 0, which is the pre-596 count the acceptance compares against.
-                let ri = combinedIndex(rv, sdrBins: sdrBins, scale: scale, encoded: encoded)
+                // 762 — on the RGB channels the sample is a `Float16` and the table was built from
+                // that exact bit pattern's `Float(Float16(bitPattern:))`, so the index is a load
+                // instead of an encode/decode/`log2`. Luma stays arithmetic (weighted sum). `rv`
+                // etc. stay for the clipping comparisons and the luma derivation below.
+                let ri: Int
+                let gi: Int
+                let bi: Int
+                if let lut {
+                    ri = Int(lut[Int(px[o].bitPattern)])
+                    gi = Int(lut[Int(px[o + 1].bitPattern)])
+                    bi = Int(lut[Int(px[o + 2].bitPattern)])
+                } else {
+                    ri = combinedIndex(rv, sdrBins: sdrBins, scale: scale, encoded: encoded)
+                    gi = combinedIndex(gv, sdrBins: sdrBins, scale: scale, encoded: encoded)
+                    bi = combinedIndex(bv, sdrBins: sdrBins, scale: scale, encoded: encoded)
+                }
                 if ri >= 0 { base[ri] += 1 } else if legacyNegative { base[0] += 1 } else { negR += 1 }
-                let gi = combinedIndex(gv, sdrBins: sdrBins, scale: scale, encoded: encoded)
                 if gi >= 0 { base[g0 + gi] += 1 } else if legacyNegative { base[g0] += 1 } else { negG += 1 }
-                let bi = combinedIndex(bv, sdrBins: sdrBins, scale: scale, encoded: encoded)
                 if bi >= 0 { base[b0 + bi] += 1 } else if legacyNegative { base[b0] += 1 } else { negB += 1 }
                 let li = combinedIndex(lv, sdrBins: sdrBins, scale: scale, encoded: encoded)
                 if li >= 0 { base[l0 + li] += 1 } else if legacyNegative { base[l0] += 1 } else { negL += 1 }
@@ -862,6 +925,70 @@ extension Histogram {
         base[statsBase + 13] = UInt32(negG)
         base[statsBase + 14] = UInt32(negB)
         base[statsBase + 15] = UInt32(negL)
+    }
+
+    // MARK: - 762 RGB Float16 → combined bin index table
+
+    /// Rect area below which an **uncached** table is not built; once cached it is used at any size.
+    static let lutMinPixels = 16_384
+
+    private static let lutLock = NSLock()
+    nonisolated(unsafe) private static var lutCache: [(key: String, table: [Int32])] = []
+
+    private static func lutKey(sdrBins: Int, scale: Float, encoded: Bool) -> String {
+        "\(sdrBins)|\(scale.bitPattern)|\(encoded ? 1 : 0)"
+    }
+
+    /// Builds the 65 536-entry table directly through `combinedIndex`, the definition the uncached
+    /// loop calls: negatives → -1, above-white → tail bin, NaN/±∞ degrade exactly as before.
+    static func buildLUT(sdrBins: Int, scale: Float, encoded: Bool) -> [Int32] {
+        var table = [Int32](repeating: 0, count: 65_536)
+        for bits in 0..<65_536 {
+            let v = Float(Float16(bitPattern: UInt16(bits)))
+            table[bits] = Int32(combinedIndex(v, sdrBins: sdrBins, scale: scale, encoded: encoded))
+        }
+        return table
+    }
+
+    /// The cached table for `(sdrBins, scale, encoded)`, building and installing it on a miss.
+    /// Internal only so `Opt762HistogramLUTTests` can compare every entry; not public API.
+    static func cachedLUT(sdrBins: Int, scale: Float, encoded: Bool) -> [Int32] {
+        let key = lutKey(sdrBins: sdrBins, scale: scale, encoded: encoded)
+        lutLock.lock()
+        if let hit = lutCache.first(where: { $0.key == key }) {
+            let table = hit.table
+            lutLock.unlock()
+            return table
+        }
+        lutLock.unlock()
+        let built = buildLUT(sdrBins: sdrBins, scale: scale, encoded: encoded)
+        lutLock.lock()
+        // A concurrent miss may have installed the same key while this one was building; the two
+        // tables are identical, so return the installed one and keep a single entry.
+        if let hit = lutCache.first(where: { $0.key == key }) {
+            let table = hit.table
+            lutLock.unlock()
+            return table
+        }
+        if lutCache.count >= 4 { lutCache.removeFirst() }
+        lutCache.append((key, built))
+        lutLock.unlock()
+        return built
+    }
+
+    /// The table to use for one sweep, or `nil` for the original arithmetic path.
+    static func lutForMeasurement(pixelCount: Int, sdrBins: Int, scale: Float,
+                                  encoded: Bool, policy: HistogramLUTPolicy) -> [Int32]? {
+        if policy == .disabled { return nil }
+        if policy == .automatic, pixelCount < lutMinPixels {
+            // Cached keys are free to use at any size; only a build is gated by the rect.
+            let key = lutKey(sdrBins: sdrBins, scale: scale, encoded: encoded)
+            lutLock.lock()
+            let cached = lutCache.first(where: { $0.key == key })?.table
+            lutLock.unlock()
+            return cached
+        }
+        return cachedLUT(sdrBins: sdrBins, scale: scale, encoded: encoded)
     }
 
     /// How many row blocks the sweep is split into.
@@ -941,8 +1068,8 @@ extension Histogram {
     /// multiply, because the samples already carried the transfer function. It is what makes the axis
     /// stay comparable with every 8-bit number a user has ever seen.
     @inline(__always)
-    private static func combinedIndex(_ v: Float, sdrBins: Int, scale: Float,
-                                      encoded: Bool) -> Int {
+    static func combinedIndex(_ v: Float, sdrBins: Int, scale: Float,
+                              encoded: Bool) -> Int {
         // 596 — a **linear** negative is outside the code axis: `-1` tells the counting loop to put it
         // in `belowZero` instead of bin 0. NaN is not negative and still degrades to bin 0. An encoded
         // sample is an S4 code and is non-negative by construction; the one negative it can carry is
