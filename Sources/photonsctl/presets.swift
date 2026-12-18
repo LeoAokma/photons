@@ -31,13 +31,13 @@ func cmdExportPresets(_ a: Args) throws {
             let preset = try ExportPreset.load(from: file)
             let name = preset.name ?? ""
             let format = preset.format.rawValue
-            rows.append([
-                "file": filename,
-                "id": id,
-                "readable": true,
-                "name": name,
-                "format": format,
-            ])
+            var row: [String: Any] = preset.reportFields
+            row["file"] = filename
+            row["id"] = id
+            row["readable"] = true
+            row["name"] = name
+            row["format"] = format
+            rows.append(row)
             lines.append("\(filename)\t\(name.isEmpty ? "-" : name)\t\(format)")
         } catch {
             let desc = String(describing: error)
