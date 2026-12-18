@@ -208,9 +208,14 @@ final class AutoLightLowSignal443Tests: XCTestCase {
                 let plan = try AutoLight.plan(for: begin) { try g.measureAutoLightSample($0) }
                 XCTAssertLessThanOrEqual(plan.exposure, AutoLight.maxExposureEV + 1e-9,
                                          "A④ \(name)：完整 plan 的曝光也必须 ≤ +4.5")
-                XCTAssertTrue(plan.report.exposureCapped, "A④ \(name)：报告必须标 exposureCapped")
-                XCTAssertEqual(plan.report.needEVBeforeCap, d.needEV, accuracy: 1e-9,
-                               "A④ \(name)：报告里的 needEVBeforeCap 就是步骤 1 的本来值")
+                // **1218（Manila 标定）**：步骤 1 的锚点按类取（A 有 +1.8 EV 地板、B 看 p50），
+                // 所以 plan 用的 decision 要用 plan 自己报的类别重算；无类别的 `d` 只是 C 类口径。
+                let dPlan = AutoLight.exposureDecision(base: m, gates: AutoLight.Gates(),
+                                                       frameClass: plan.report.frameClass)
+                XCTAssertEqual(plan.report.exposureCapped, dPlan.capped,
+                               "A④ \(name)：报告必须标 exposureCapped（按 \(plan.report.frameClass.rawValue) 类算）")
+                XCTAssertEqual(plan.report.needEVBeforeCap, dPlan.needEV, accuracy: 1e-9,
+                               "A④ \(name)：报告里的 needEVBeforeCap 就是步骤 1 按本帧类别算出的本来值")
             }
         }
         guard exposures.count >= 54 else {

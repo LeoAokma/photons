@@ -262,7 +262,10 @@ final class AutoLightTests: XCTestCase {
     /// 现在的曝光锚在**大面积高光** `p95 → broadHighlightTarget(1.1)`，理由见该常量的注释：
     /// 在 owner 五帧成品上反推 `log2(target / baseP95)`，1.1 与手调 EV 的中位差最小（0.21 档）。
     func testExposureIsTheLogOfThePicturesOwnP95() throws {
-        for base in [0.15, 0.30, 0.45] {
+        // **1218（Manila 标定）**：只取 C 类的 p95（0.08 / 0.15 → p90 < 0.26 不会被判成 A）。
+        // 0.30 / 0.45 的合成帧 as-shot 已是高键（p50 ≥ 0.03 且 p90 ≥ 0.26）⇒ A 类走
+        // `highKeyMinExposureEV` 地板，不再服从 p95 锚 —— 那部分在 `AutoLightManila1218Tests`。
+        for base in [0.08, 0.15] {
             var model = Model()
             model.baseP95 = base
             let plan = try AutoLight.plan(for: EditModel.neutral) { model.sample(for: $0) }

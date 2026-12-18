@@ -427,7 +427,31 @@ public enum AutoLight {
     /// **1.1 是标定出来的**：在 owner 的五帧 boston 成品上反推 `log2(target / baseP95)` 与手调 EV
     /// 的差，逐 target 的中位 \|差\| 是 0.9→0.29 / 1.0→0.32 / **1.1→0.21** / 1.2→0.24 / 1.4→0.35 /
     /// 1.6→0.54。1.1 也落在 owner 成品 p95（0.663–1.174）的中段。
+    ///
+    /// **Manila 标定 (2026-12-18): C 类仍是 1.1（不动）。** 以 manila 的 32 张 C 类成稿反推
+    /// 锚点，最优点 0.94 只把平均 |ΔEV| 从 0.448 降到 0.383，却会把 13 张**他接受了自动结果**的
+    /// 照片（as-shot 已暗、p95 锚 0.77–1.09）各自推低 0.2 EV ⇒ 不改。A / B 两类另用各自的锚点：
+    /// `highKeyMinExposureEV` / `darkBrightExposureP50`。
     public static let broadHighlightTarget: Double = 1.1
+
+    /// **Manila 标定 (2026-12-18) — A 类（高键：白墙 / 雪 / 日光）的最低曝光 +1.8 EV。**
+    ///
+    /// 用户对 A 类的习惯是「让天空/白墙白掉」：Manila 的 12 张 A 类里 10 张被手动提 EV
+    /// （+0.24…+2.12，成稿 clippedHDR 中位 15 %、p90 24.7 %），而旧口号的 `p95 → 1.1` 在
+    /// 大面积白墙的 as-shot 上只给 +0.4…+1.3 EV。12 张上扫描：`max(p95→1.1, F)` 的 F = 1.8 让
+    /// 平均 |ΔEV| 0.686 → 0.387（1.6 → 0.392，2.0 → 0.408）——取 1.8。
+    public static let highKeyMinExposureEV: Double = 1.8
+
+    /// **Manila 标定 (2026-12-18) — B 类（暗背景 + 亮主体）的曝光：整帧 p50 → 0.0734，且至少 +2.4 EV。**
+    ///
+    /// B 类的 12 张在 manila 库里**全部**被手动调过，其中 10 张是**提 EV**（+0.5…+2.9）：p95 锚点
+    /// 在这里只保护了一小块亮背景，主体/整帧被留在很暗的地方（auto 成稿 p50 中位 0.207 显示 vs
+    /// 用户 0.390）。用户的实际习惯是把**整帧中位**放到 0.0734 线性（显示 0.30）附近，并按类
+    /// 允许 15–25 % 过白。12 张上扫描：`max(log2(0.0734/base.p50), 2.4)` 让平均 |ΔEV| 1.382 → 0.268
+    /// （无 floor 时 0.359，最大残差 1.22 档；floor 2.0 → 0.308）。B 类的削顶门相应放宽到 0.20
+    /// （见 `classTargets`）。
+    public static let darkBrightExposureP50: Double = 0.0734
+    public static let darkBrightMinExposureEV: Double = 2.4
 
     /// **426d — 大面积高光的许可上限**：`clippedHDR`（>SDR 白的像素占比）超过它就该降 EV。
     ///
@@ -610,9 +634,12 @@ public enum AutoLight {
             // L1030943 就有 2.70 % 过白、L1030532 有 3.80 %。2 % 时步骤 3 会把这张压得比 owner 还暗
             // （A④ 整帧 p50 差 −0.27 档）；2.5 % 让 A④ 回到 0.21 档，同时 A⑤ 的 ΔclippedHDR 仍在
             // 中位 0.1 pp / 最大 0.5 pp 以内（REPORT §5）。
+            // **Manila 标定 (2026-12-18)**: clippedHighCeiling 0.025 → 0.20。用户 B 类成稿的
+            // clippedHDR 中位 15.3 %（p90 24.9 %）。2.5 % 的门会把刚按 `darkBrightExposureP50`
+            // 抬起来的 EV 在 ②b/③ 里成段压回去。
             return ClassTargets(subjectTarget: 0.1350,
                                 wholeCeiling: 0.1700,
-                                clippedHighCeiling: 0.025,
+                                clippedHighCeiling: 0.20,
                                 liftsShadows: false)
         case .standard:
             // 真库 C 类 213 帧成品：subjectP50 p50 = 0.1238（显示 0.387，落在 0.35–0.40）。
@@ -788,15 +815,28 @@ public enum AutoLight {
     ///
     /// 低信号的曝光上限是 `lowSignalExposureCap`，其余帧是 `maxExposureEV`；⑧b 的
     /// `ignoresExposureCap` 只去掉全类上限，不去掉低信号自己的 +3 封顶。
-    static func exposureDecision(base: Metrics, gates: Gates) -> ExposureDecision {
+    static func exposureDecision(base: Metrics, gates: Gates,
+                                 frameClass: FrameClass? = nil) -> ExposureDecision {
+        let lowSignal = !gates.ignoresLowSignal
+            && (base.p99 < lowSignalP99 || base.clippedBlack >= lowSignalClippedBlack)
+        // 低信号帧只走 p95 锚（再被 lowSignalExposureCap 封顶）：它没有可信的主体/中位，
+        // 按类锚点不参与（生产路径在 `solve` 里也是 `!lowSignal` 才按类定 EV）。
+        let cls: FrameClass? = lowSignal ? nil : frameClass
         let needEV: Double
         if gates.noExposureCeiling {
             needEV = log2(p99WhiteTarget / max(base.p99, 1e-5))
-        } else {
+        } else if gates.ignoresClassExposureAnchor {
             needEV = log2(broadHighlightTarget / max(base.p95, 1e-5))
+        } else {
+            switch cls {
+            case .highKey:
+                needEV = max(log2(broadHighlightTarget / max(base.p95, 1e-5)), highKeyMinExposureEV)
+            case .darkBright:
+                needEV = max(log2(darkBrightExposureP50 / max(base.p50, 1e-5)), darkBrightMinExposureEV)
+            case .standard, .none:
+                needEV = log2(broadHighlightTarget / max(base.p95, 1e-5))
+            }
         }
-        let lowSignal = !gates.ignoresLowSignal
-            && (base.p99 < lowSignalP99 || base.clippedBlack >= lowSignalClippedBlack)
         let globalCap = gates.ignoresExposureCap ? Double.infinity : maxExposureEV
         let cap = lowSignal ? min(lowSignalExposureCap, globalCap) : globalCap
         let bounded = min(needEV, cap)
@@ -897,7 +937,7 @@ public enum AutoLight {
         // **443** — 低信号先判、再封顶：`exposureDecision` 在 base 上判 `lowSignal`，
         // 低信号帧只给 +3 EV，其余帧全类上限 +4.5；`needEVBeforeCap` 记下截断前的本来值。
         // ⑧d 打开时复现旧的 `p99 → 1.5` 口径，好让门能证明新规则确实换了驱动量。
-        let decision = exposureDecision(base: neutral, gates: gates)
+        var decision = exposureDecision(base: neutral, gates: gates)
         let lowSignal = decision.lowSignal
         var exposure = decision.exposure
         document.light.exposure = exposure
@@ -945,6 +985,35 @@ public enum AutoLight {
         // （步骤 1 定下曝光之后）。三类的目标 / 护栏 / 削顶门见 `classTargets`。
         var frameClass = AutoLight.classify(base: neutral, afterExposure: afterExposure)
         if gates.forcesStandardClass { frameClass = .standard }
+        // **Manila 标定 (2026-12-18) — 曝光锚点按类。**
+        //
+        // 分类用的是「临时曝光（p95 → broadHighlightTarget）之后」的读数，而 A / B 两类的用户
+        // 习惯与 C 类不同：A 类允许白墙/天空大块过白（至少 +1.8 EV），B 类要把**整帧中位**放到
+        // 0.0734（至少 +2.4 EV）—— 两种锚点只有知道类别才能选，所以分类之后按类再定一次 EV 并
+        // 重测。**类别不随新曝光重算**：`classify` 的 A 类判据 `afterExposure.clippedHDR ≥ 10 %`
+        // 会被抬起来的 EV 自己触发，重分类会把 B 越级成 A（实测 A 12→19、B 12→5 张）。
+        // `ignoresClassExposureAnchor` 是反向门：打开后 A / B 也退回 p95 锚，复现旧口径。
+        if !gates.ignoresClassExposureAnchor, !lowSignal {
+            let anchored = exposureDecision(base: neutral, gates: gates, frameClass: frameClass)
+            // 无论 EV 是否变化都把 decision 换成按类的那个：两者都被 `maxExposureEV` 截到 4.5 时
+            // exposure 相同，但 `needEVBeforeCap` 该是**本类**锚点的本来值（443 A④ 按它核对报告）。
+            decision = anchored
+            if anchored.exposure != exposure {
+                exposure = anchored.exposure
+                document.light.exposure = exposure
+                afterExposure = try measured(sample(document))
+                // **不再用新曝光重分类**：`classify` 的 A 类判据是「afterExposure.clippedHDR ≥ 10 %」，
+                // 而按类抬高曝光本身就会制造过白 ⇒ 重分类会把 B 类越级成 A 类（v1 实测 A 12→19 张、
+                // B 12→5 张）。类别改用临时曝光（旧口径）时的分类，固定不动。
+                let settled = exposureDecision(base: neutral, gates: gates, frameClass: frameClass)
+                if settled.exposure != exposure {
+                    decision = settled
+                    exposure = settled.exposure
+                    document.light.exposure = exposure
+                    afterExposure = try measured(sample(document))
+                }
+            }
+        }
         var targets = AutoLight.classTargets(frameClass)
         if let subjectTargetOverride { targets.subjectTarget = subjectTargetOverride }
         if gates.collapsesClassCeilings { targets = AutoLight.classTargets(.standard) }
@@ -1463,6 +1532,9 @@ public enum AutoLight {
         public var ignoresLowSignal = false
         /// **443 ⑧b** — 去掉全类曝光上限 `maxExposureEV`。打开后 60 帧的曝光 p99 必须越 +4.5。
         public var ignoresExposureCap = false
+        /// **Manila 标定 ⑧** — 关掉按类的曝光锚点（A / B 都退回 `p95 → broadHighlightTarget`）。
+        /// 打开后 A / B 两类的 |ΔEV| 必须回到旧口径的水平。
+        public var ignoresClassExposureAnchor = false
 
         // MARK: 441 §6 — 按类的四道反向门
 
