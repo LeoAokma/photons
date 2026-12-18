@@ -811,6 +811,7 @@ guard let cmd = argv.first else {
       photonsctl library create  <pkg.photonslibrary>
       photonsctl library import  <pkg> <src…> [--mode copy|reference] [--root id] [--rename T] [--json]
       photonsctl library rescan  <pkg> [--json]
+      photonsctl library asset   <pkg> <id> [--json]
       photonsctl library assets  <pkg> [--search text] [--keyword name]… [--flag pick|reject] [--color red|orange|yellow|green|blue|purple] [--saved-filter name] [--rating N] [--camera key] [--since YYYY-MM-DD] [--album name] [--limit N] [--offset N] [--sort name|rating|date] [--json]
       photonsctl library stats   <pkg> [--json]
       photonsctl maintain <pkg> [--json] [--vacuum]

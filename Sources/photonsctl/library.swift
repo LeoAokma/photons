@@ -32,7 +32,7 @@ func resolveAlbum(_ catalog: Catalog, _ key: String) throws -> AlbumSummary {
 
 func cmdLibrary(_ a: Args) throws {
     guard let sub = a.positional.first else {
-        die("library needs a subcommand: create | import | rescan | assets | stats | verify | develop"
+        die("library needs a subcommand: create | import | rescan | asset | assets | stats | verify | develop"
             + " | copy-settings | paste-settings | albums | album-create | album-rename | album-delete"
             + " | album-add | album-remove | album-assets"
             + " | keywords | keyword-add | keyword-remove | keyword-set"
@@ -141,6 +141,49 @@ func cmdLibrary(_ a: Args) throws {
         } else {
             note("rescan     \(summary.text)")
             note("available  \(availability.summary)")
+        }
+
+    case "asset":
+        guard a.positional.count >= 3 else { die("library asset <pkg> <id> [--json]") }
+        let catalog = openLibrary(a, index: 1)
+        let id = a.positional[2]
+        guard let asset = try catalog.asset(id: id) else { die("no asset with id '\(id)'") }
+        if a.has("--json") {
+            note(jsonLine([
+                "id": asset.id,
+                "relPath": asset.relPath,
+                "filename": asset.filename,
+                "ext": asset.ext,
+                "kind": asset.kind.rawValue,
+                "rating": asset.rating,
+                "flag": asset.flag ?? "",
+                "colorLabel": asset.colorLabel ?? "",
+                "cameraKey": asset.cameraKey ?? "",
+                "captureTime": asset.captureTime ?? "",
+                "captureLocalDate": asset.captureLocalDate ?? "",
+                "width": asset.width ?? 0,
+                "height": asset.height ?? 0,
+                "contentHash": asset.contentHash,
+                "size": asset.size,
+                "mtime": asset.mtime,
+            ]))
+        } else {
+            note("id  \(asset.id)")
+            note("relPath  \(asset.relPath)")
+            note("filename  \(asset.filename)")
+            note("ext  \(asset.ext)")
+            note("kind  \(asset.kind.rawValue)")
+            note("rating  \(asset.rating)")
+            note("flag  \(asset.flag ?? "")")
+            note("colorLabel  \(asset.colorLabel ?? "")")
+            note("cameraKey  \(asset.cameraKey ?? "")")
+            note("captureTime  \(asset.captureTime ?? "")")
+            note("captureLocalDate  \(asset.captureLocalDate ?? "")")
+            note("width  \(asset.width ?? 0)")
+            note("height  \(asset.height ?? 0)")
+            note("contentHash  \(asset.contentHash)")
+            note("size  \(asset.size)")
+            note("mtime  \(asset.mtime)")
         }
 
     case "assets":
@@ -415,7 +458,7 @@ func cmdLibrary(_ a: Args) throws {
         exit(report.isClean ? 0 : 1)
 
     default:
-        die("unknown library subcommand '\(sub)' (create|import|rescan|assets|stats|verify|develop"
+        die("unknown library subcommand '\(sub)' (create|import|rescan|asset|assets|stats|verify|develop"
             + "|copy-settings|paste-settings|albums|album-create|album-rename|album-delete"
             + "|album-add|album-remove|album-assets"
             + "|keywords|keyword-add|keyword-remove|keyword-set"
