@@ -48,7 +48,7 @@ func resolveAlbum(_ catalog: Catalog, _ key: String) throws -> AlbumSummary {
 
 func cmdLibrary(_ a: Args) throws {
     guard let sub = a.positional.first else {
-        die("library needs a subcommand: create | import | rescan | asset | assets | stats | verify | develop"
+        die("library needs a subcommand: create | import | rescan | asset | asset-delete | asset-restore | assets | stats | verify | develop"
             + " | copy-settings | paste-settings | albums | album-create | album-rename | album-sort | album-delete"
             + " | album-add | album-remove | album-assets"
             + " | keywords | keyword-add | keyword-remove | keyword-set"
@@ -216,6 +216,22 @@ func cmdLibrary(_ a: Args) throws {
             note("size  \(asset.size)")
             note("mtime  \(asset.mtime)")
         }
+
+    case "asset-delete":
+        guard a.positional.count >= 3 else { die("library asset-delete <pkg> <asset-id…>") }
+        let catalog = openLibrary(a, index: 1)
+        let ids = Array(a.positional.dropFirst(2))
+        for id in ids { guard try catalog.asset(id: id) != nil else { die("no asset with id '\(id)'") } }
+        for id in ids { try catalog.setDeleted(true, forAsset: id) }
+        note(jsonLine(["deleted": ids.count]))
+
+    case "asset-restore":
+        guard a.positional.count >= 3 else { die("library asset-restore <pkg> <asset-id…>") }
+        let catalog = openLibrary(a, index: 1)
+        let ids = Array(a.positional.dropFirst(2))
+        for id in ids { guard try catalog.asset(id: id) != nil else { die("no asset with id '\(id)'") } }
+        for id in ids { try catalog.setDeleted(false, forAsset: id) }
+        note(jsonLine(["restored": ids.count]))
 
     case "assets":
         guard a.positional.count >= 2 else {
@@ -539,7 +555,7 @@ func cmdLibrary(_ a: Args) throws {
         exit(report.isClean ? 0 : 1)
 
     default:
-        die("unknown library subcommand '\(sub)' (create|import|rescan|asset|assets|stats|verify|develop"
+        die("unknown library subcommand '\(sub)' (create|import|rescan|asset|asset-delete|asset-restore|assets|stats|verify|develop"
             + "|copy-settings|paste-settings|albums|album-create|album-rename|album-sort|album-delete"
             + "|album-add|album-remove|album-assets"
             + "|keywords|keyword-add|keyword-remove|keyword-set"
