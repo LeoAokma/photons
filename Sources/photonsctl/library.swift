@@ -49,7 +49,7 @@ func resolveAlbum(_ catalog: Catalog, _ key: String) throws -> AlbumSummary {
 func cmdLibrary(_ a: Args) throws {
     guard let sub = a.positional.first else {
         die("library needs a subcommand: create | import | rescan | asset | asset-delete | asset-restore | assets | stats | verify | develop"
-            + " | copy-settings | paste-settings | albums | album-create | album-rename | album-sort | album-delete"
+            + " | copy-settings | paste-settings | albums | album-create | album-path | album-rename | album-sort | album-delete"
             + " | album-add | album-remove | album-assets"
             + " | keywords | keyword-add | keyword-remove | keyword-set"
             + " | keyword-rename | keyword-delete | keyword-prune"
@@ -428,6 +428,25 @@ func cmdLibrary(_ a: Args) throws {
             note("created    \(album.name)  \(album.id)")
         }
 
+    case "album-path":
+        guard a.positional.count >= 3 else { die("library album-path <pkg> <album> [--json]") }
+        let catalog = openLibrary(a, index: 1)
+        let album = try resolveAlbum(catalog, a.positional[2])
+        let byId = Dictionary(uniqueKeysWithValues: try catalog.albums().map { ($0.id, $0) })
+        var chain: [AlbumSummary] = []
+        var seen = Set<String>()
+        var current: AlbumSummary? = album
+        while let a = current, seen.insert(a.id).inserted {
+            chain.append(a)
+            current = a.parentId.flatMap { byId[$0] }
+        }
+        chain.reverse()
+        if a.has("--json") {
+            note(jsonLine(chain.map { ["id": $0.id, "name": $0.name] }))
+        } else {
+            note(chain.map(\.name).joined(separator: " / "))
+        }
+
     case "album-rename":
         guard a.positional.count >= 4 else { die("library album-rename <pkg> <album> <new name>") }
         let catalog = openLibrary(a, index: 1)
@@ -564,7 +583,7 @@ func cmdLibrary(_ a: Args) throws {
 
     default:
         die("unknown library subcommand '\(sub)' (create|import|rescan|asset|asset-delete|asset-restore|assets|stats|verify|develop"
-            + "|copy-settings|paste-settings|albums|album-create|album-rename|album-sort|album-delete"
+            + "|copy-settings|paste-settings|albums|album-create|album-path|album-rename|album-sort|album-delete"
             + "|album-add|album-remove|album-assets"
             + "|keywords|keyword-add|keyword-remove|keyword-set"
             + "|keyword-rename|keyword-delete|keyword-prune"
