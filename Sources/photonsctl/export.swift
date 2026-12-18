@@ -47,7 +47,8 @@ func cmdExport(_ a: Args) throws {
     guard let sub = a.positional.first else { die("export needs a subcommand: batch") }
     switch sub {
     case "batch": try cmdExportBatch(a)
-    default: die("unknown export verb '\(sub)' (batch)")
+    case "presets": try cmdExportPresets(a)
+    default: die("unknown export verb '\(sub)' (batch, presets)")
     }
 }
 

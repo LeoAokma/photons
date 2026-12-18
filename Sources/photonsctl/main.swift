@@ -824,6 +824,7 @@ guard let cmd = argv.first else {
       photonsctl preset default <pkg> <name> | --none
       photonsctl xmp export <pkg> --out <dir> [--ids id…|--rating N] [--embed] [--json]
       photonsctl export batch <pkg> --out <dir> --preset <file.json> [--ids id…|--rating N] [--json]
+      photonsctl export presets [--dir <dir>] [--json]
       photonsctl thumbs <pkg> --out <dir> [--tier grid|filmstrip|full] [--limit N] [--strategy auto|filter|thumbnail] [--reset] [--json]
       photonsctl fixtures <dir> [--count 100] [--dupes 10] [--size 320x240]
 
