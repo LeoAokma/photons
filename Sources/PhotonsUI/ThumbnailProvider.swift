@@ -1759,6 +1759,29 @@ final class ThumbnailHDRDecoder: @unchecked Sendable {
     }
 }
 
+// MARK: - asset lookup
+
+/// 778 — one id→value map per refresh pass instead of `firstIndex(where:)` / `first(where:)` per
+/// visible cell. `assets.id` is a primary key, but the first match wins if a fixture carries a
+/// duplicate, matching the old `firstIndex` / `first` behaviour.
+enum AssetLookup {
+    static func assetIndexMap(_ assets: [Asset]) -> [String: Int] {
+        var map = [String: Int](minimumCapacity: assets.count)
+        for (index, asset) in assets.enumerated() where map[asset.id] == nil {
+            map[asset.id] = index
+        }
+        return map
+    }
+
+    static func assetMap(_ assets: [Asset]) -> [String: Asset] {
+        var map = [String: Asset](minimumCapacity: assets.count)
+        for asset in assets where map[asset.id] == nil {
+            map[asset.id] = asset
+        }
+        return map
+    }
+}
+
 // MARK: - errors
 
 /// Producer-side failures. Every one of them is a *normal* state for a grid cell (006 §2 "失败与
