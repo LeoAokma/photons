@@ -20,7 +20,7 @@ func cmdLibraryKeywordAdd(_ a: Args) throws {
     let keyword = a.positional[2]
     let ids = Array(a.positional.dropFirst(3))
     let added = try catalog.addKeywords([keyword], toAssets: ids)
-    note(jsonLine(["added": added]))
+    note(jsonLine(["added": added, "keyword": keyword]))
 }
 
 func cmdLibraryKeywordRemove(_ a: Args) throws {
@@ -31,7 +31,7 @@ func cmdLibraryKeywordRemove(_ a: Args) throws {
     let keyword = a.positional[2]
     let ids = Array(a.positional.dropFirst(3))
     let removed = try catalog.removeKeywords([keyword], fromAssets: ids)
-    note(jsonLine(["removed": removed]))
+    note(jsonLine(["removed": removed, "keyword": keyword]))
 }
 
 func cmdLibraryKeywordSet(_ a: Args) throws {
@@ -42,7 +42,7 @@ func cmdLibraryKeywordSet(_ a: Args) throws {
     let assetID = a.positional[2]
     let names = Array(a.positional.dropFirst(3))
     let count = try catalog.setKeywords(names, forAsset: assetID)
-    note(jsonLine(["count": count]))
+    note(jsonLine(["count": count, "assetId": assetID]))
 }
 
 func cmdLibraryKeywordRename(_ a: Args) throws {
