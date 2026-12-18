@@ -225,18 +225,6 @@ func cmdGolden(_ a: Args) throws {
     }
 }
 
-func cmdCache(_ a: Args) throws {
-    let dir = URL(fileURLWithPath: ((a.value("--dir") ?? "~/Library/Caches/Photons/linear") as NSString).expandingTildeInPath)
-    let store = try LinearImageStore(directory: dir)
-    note(String(format: "cache dir   %@", dir.path))
-    note(String(format: "total       %.1f MB", Double(store.totalBytes()) / 1e6))
-    if a.has("--evict") {
-        let gb = Double(a.value("--limit-gb") ?? "20") ?? 20
-        store.evict(keepingBytes: Int64(gb * 1e9))
-        note(String(format: "after evict %.1f MB (limit %.0f GB)", Double(store.totalBytes()) / 1e6, gb))
-    }
-}
-
 
 struct RenderGolden: Codable {
     var raw: String
@@ -809,6 +797,7 @@ guard let cmd = argv.first else {
       photonsctl decode <raw> --out <dir> [options]
       photonsctl golden record|check <raw> [--dir Tests/Golden] [options]
       photonsctl cache  [--dir <dir>] [--evict --limit-gb 20]
+      photonsctl cache trim <pkg> [--json]
 
       photonsctl render <raw> --edit <json> [--edit <json> …] --out <file> [options]
       photonsctl bench  <raw> [--viewport 2560x1600] [--iterations 60] [options]
@@ -873,13 +862,13 @@ do {
     case "hash":   try cmdHash(rest)
     case "decode": try cmdDecode(rest)
     case "golden": try cmdGolden(parseArgs(Array(argv.dropFirst())))
-    case "cache":  try cmdCache(rest)
     case "render":   try cmdRender(rest)
     case "bench":    try cmdBench(rest)
     case "histogram": try cmdHistogram(rest)
     case "detail":    try cmdDetail(rest)
     case "ca-estimate": try cmdCaEstimate(rest)
     case "library":  try cmdLibrary(rest)
+    case "cache":    try cmdCache(rest)
     case "maintain": try cmdMaintain(rest)
     case "preset":   try cmdPreset(rest)
     case "xmp":      try cmdXMP(rest)
