@@ -37,6 +37,7 @@ func cmdExportPresets(_ a: Args) throws {
             row["readable"] = true
             row["name"] = name
             row["format"] = format
+            row["summary"] = preset.summary
             rows.append(row)
             lines.append("\(filename)\t\(name.isEmpty ? "-" : name)\t\(format)")
         } catch {
