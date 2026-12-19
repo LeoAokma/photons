@@ -83,13 +83,13 @@ public final class RotationPanoramaEngine {
 
     // MARK: - Internal decoded frame
 
-    private struct WorkingFrame {
+    struct WorkingFrame {
         let width: Int
         let height: Int
         let rgba: [Float]
     }
 
-    private struct MaskBuildResult {
+    struct MaskBuildResult {
         let maskWidth: Int
         let maskHeight: Int
         let blendMasks: [Data]
@@ -100,12 +100,12 @@ public final class RotationPanoramaEngine {
         let borderCosts: [[Float]]
     }
 
-    private func makeContext() -> CIContext {
+    func makeContext() -> CIContext {
         CIContext(options: [.workingColorSpace: Self.linearSpace,
                             .cacheIntermediates: false])
     }
 
-    private func workDimensions(source: RotationPanoramaSource, workLongSide: Int) -> (Int, Int) {
+    func workDimensions(source: RotationPanoramaSource, workLongSide: Int) -> (Int, Int) {
         let long = min(2048, max(512, workLongSide))
         let scale = min(1.0, Double(long) / Double(max(source.width, source.height)))
         let w = max(1, Int((Double(source.width) * scale).rounded()))
@@ -115,7 +115,7 @@ public final class RotationPanoramaEngine {
 
     // MARK: - Decode
 
-    private func decodeCIImage(source: RotationPanoramaSource) throws -> CIImage {
+    func decodeCIImage(source: RotationPanoramaSource) throws -> CIImage {
         try source.checkUnchanged()
         let name = source.url.lastPathComponent
         let freshURL = URL(fileURLWithPath: source.url.path)
@@ -175,7 +175,7 @@ public final class RotationPanoramaEngine {
     }
 
     /// 渲染为 RGBAf（场景线性）。CIContext.render(toBitmap:) 输出顶行优先，无需翻转。
-    private func renderRGBAF(image: CIImage, targetWidth: Int, targetHeight: Int,
+    func renderRGBAF(image: CIImage, targetWidth: Int, targetHeight: Int,
                              context: CIContext) -> [Float] {
         var img = image
         let extent = img.extent
@@ -212,7 +212,7 @@ public final class RotationPanoramaEngine {
         return frames
     }
 
-    private func makeGrayRaster(frame: WorkingFrame) -> RotationGrayRaster {
+    func makeGrayRaster(frame: WorkingFrame) -> RotationGrayRaster {
         let count = frame.width * frame.height
         var values = [Double](repeating: 0, count: count)
         frame.rgba.withUnsafeBufferPointer { buf in
@@ -345,7 +345,7 @@ public final class RotationPanoramaEngine {
     // MARK: - Sampling helpers
 
     @inline(__always)
-    private func bilinearRGB(_ rgba: [Float], width: Int, height: Int,
+    func bilinearRGB(_ rgba: [Float], width: Int, height: Int,
                              x: Double, y: Double) -> (Float, Float, Float) {
         let fx = x - 0.5
         let fy = y - 0.5
@@ -391,7 +391,7 @@ public final class RotationPanoramaEngine {
 
     // MARK: - Masks / seam
 
-    private func buildMasks(canvas: RotationPanoramaCanvas, sources: [RotationPanoramaSource],
+    func buildMasks(canvas: RotationPanoramaCanvas, sources: [RotationPanoramaSource],
                             poses: [RotationPose], frames: [WorkingFrame],
                             seamSoftness: Double,
                             cancellation: PanoramaCancellation) throws -> MaskBuildResult {
@@ -673,7 +673,7 @@ public final class RotationPanoramaEngine {
 
     // MARK: - Exposure gains
 
-    private func buildExposureGains(masks: MaskBuildResult, frameCount n: Int,
+    func buildExposureGains(masks: MaskBuildResult, frameCount n: Int,
                                     matchExposure: Bool) -> [Double] {
         if !matchExposure || n <= 1 {
             return [Double](repeating: 1.0, count: n)
@@ -801,6 +801,60 @@ public final class RotationPanoramaEngine {
         guard pixels > 0, pixels <= 600_000_000 else {
             throw PanoramaFailure("合成画布超过 6 亿像素上限：\(outW)×\(outH)")
         }
+
+        try cancellation.check()
+        let context = makeContext()
+        let n = plan.sources.count
+        var buffers: [WorkingFrame] = []
+        buffers.reserveCapacity(n)
+        for (i, source) in plan.sources.enumerated() {
+            try cancellation.check()
+            progress("解码合成源 \(i + 1)/\(n)")
+            let image = try decodeCIImage(source: source)
+            let bufW: Int
+            let bufH: Int
+            if s < 1.0 {
+                bufW = max(1, Int((Double(source.width) * s).rounded()))
+                bufH = max(1, Int((Double(source.height) * s).rounded()))
+            } else {
+                bufW = source.width
+                bufH = source.height
+            }
+            let rgba = renderRGBAF(image: image, targetWidth: bufW, targetHeight: bufH,
+                                   context: context)
+            buffers.append(WorkingFrame(width: bufW, height: bufH, rgba: rgba))
+        }
+
+        return try compositeCore(sources: plan.sources, poses: plan.poses,
+                                 canvas: plan.canvas,
+                                 maskWidth: plan.maskWidth, maskHeight: plan.maskHeight,
+                                 blendMasks: plan.blendMasks, exposureGains: plan.exposureGains,
+                                 frames: buffers, outputScale: s,
+                                 cancellation: cancellation)
+    }
+
+    /// Shared compositing core used by `composite(_:)` and the preview session. Frames are
+    /// already-decoded RGBAf buffers; masks are the plan-scale blend masks.
+    func compositeCore(sources: [RotationPanoramaSource], poses: [RotationPose],
+                       canvas planCanvas: RotationPanoramaCanvas,
+                       maskWidth: Int, maskHeight: Int,
+                       blendMasks: [Data], exposureGains: [Double],
+                       frames: [WorkingFrame], outputScale s: Double,
+                       cancellation: PanoramaCancellation) throws -> CIImage {
+        try cancellation.check()
+        guard s.isFinite, s > 0 else {
+            throw PanoramaFailure("outputScale 必须在 (0, 8] 范围内")
+        }
+        guard planCanvas.outputScale.isFinite, planCanvas.outputScale > 0 else {
+            throw PanoramaFailure("画布 outputScale 无效")
+        }
+        let ratio = s / planCanvas.outputScale
+        let outW = max(1, Int(ceil(Double(planCanvas.width) * ratio)))
+        let outH = max(1, Int(ceil(Double(planCanvas.height) * ratio)))
+        let pixels = Int64(outW) * Int64(outH)
+        guard pixels > 0, pixels <= 600_000_000 else {
+            throw PanoramaFailure("合成画布超过 6 亿像素上限：\(outW)×\(outH)")
+        }
         let fOut = planCanvas.focalPixels * ratio
         let originX = planCanvas.originX * ratio
         let originY = planCanvas.originY * ratio
@@ -820,35 +874,13 @@ public final class RotationPanoramaEngine {
                                                hfovDegrees: hfov, vfovDegrees: vfov,
                                                outputScale: s)
 
-        try cancellation.check()
-        let context = makeContext()
-        let n = plan.sources.count
-        var buffers: [(width: Int, height: Int, rgba: [Float])] = []
-        buffers.reserveCapacity(n)
-        for (i, source) in plan.sources.enumerated() {
-            try cancellation.check()
-            progress("解码合成源 \(i + 1)/\(n)")
-            let image = try decodeCIImage(source: source)
-            let bufW: Int
-            let bufH: Int
-            if s < 1.0 {
-                bufW = max(1, Int((Double(source.width) * s).rounded()))
-                bufH = max(1, Int((Double(source.height) * s).rounded()))
-            } else {
-                bufW = source.width
-                bufH = source.height
-            }
-            let rgba = renderRGBAF(image: image, targetWidth: bufW, targetHeight: bufH,
-                                   context: context)
-            buffers.append((bufW, bufH, rgba))
-        }
-
-        let maskW = plan.maskWidth
-        let maskH = plan.maskHeight
+        let n = sources.count
+        let maskW = maskWidth
+        let maskH = maskHeight
         let maskCount = maskW * maskH
         var maskArrays: [[Float]] = []
         maskArrays.reserveCapacity(n)
-        for data in plan.blendMasks {
+        for data in blendMasks {
             var arr = [Float](repeating: 0, count: maskCount)
             if data.count == maskCount * 4 {
                 _ = arr.withUnsafeMutableBytes { raw in
@@ -860,9 +892,7 @@ public final class RotationPanoramaEngine {
 
         let maskScale = min(1.0, 1024.0 / Double(max(planCanvas.width, planCanvas.height)))
         var out = [UInt16](repeating: 0, count: outW * outH * 4)
-        let gain = plan.exposureGains
-        let poses = plan.poses
-        let sources = plan.sources
+        let gain = exposureGains
         let maxHalf: Float = 65504.0
 
         func sampleMask(_ arr: [Float], mx0: Int, mx1: Int, my0: Int, my1: Int,
@@ -928,7 +958,7 @@ public final class RotationPanoramaEngine {
                     let mw = Double(sampleMask(maskArrays[i], mx0: mx0, mx1: mx1,
                                                my0: my0, my1: my1, tx: tx, ty: ty))
                     if !mw.isFinite || mw <= 0 { continue }
-                    let buf = buffers[i]
+                    let buf = frames[i]
                     let bx = sx * Double(buf.width) / srcW
                     let by = sy * Double(buf.height) / srcH
                     let rgb = bilinearRGB(buf.rgba, width: buf.width, height: buf.height,
