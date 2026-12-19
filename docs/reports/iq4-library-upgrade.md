@@ -61,8 +61,8 @@
 | TEXT-01 `9fd11833` | 中文胶片曝光基准名称 | 可独立验收 |
 | TEXT-02 `9e49f508` | 文件夹断开状态中英文 | 可独立验收 |
 | DIST-01a `58281ab5` | Mac 0.4.5（2）免订阅构建设置 | IQ4-LIB-03、TEXT-01、TEXT-02 |
-| DIST-01b（本节提交） | Mac 归档、验证和上传 | DIST-01a |
-| DIST-01c | 内置浏览器配置并检查两个测试组 | DIST-01b |
+| DIST-01b `59f21354` | Mac 归档、验证和上传 | DIST-01a |
+| DIST-01c（本节提交） | 内置浏览器配置并检查两个测试组 | DIST-01b |
 
 ## TEXT-01 中文胶片面板
 
@@ -93,3 +93,18 @@
 - `PHOTONS_OPEN_TESTFLIGHT=0.4.5-2 python3 -B local/testflight-045-2/archive-mac.py` 生成分发包、沙盒检查和归档。执行 `python3 -B local/testflight-045-2/verify.py macos local/testflight-045-2` 通过。核对 com.leoaokma.photons，Apple Distribution 签名、描述文件、沙盒接片进程、11 份镜头配置、四个辅助程序和主程序的 dSYM UUID 均通过。未混入测试包、所查原片及 StoreKit 测试文件。预编译 dnglab 无源码级符号，dwarfdump 显示其余四个程序有调试编译单元。
 - 本地包和归档的主程序 UUID 均为 `BBE1282C-0474-303A-AB4C-357C9B42CD16`，修订 `58281ab`，免订阅标记 `0.4.5-2`，两份中英文资源均逐字节匹配当前源码。以上均为本次实际检查。未进行用户图库操作或 iPad 发布。
 - `xcodebuild -exportArchive -archivePath .build/testflight-045-2/Photons-Studio-Mac-0.4.5-2.xcarchive -exportPath .build/testflight-045-2/export -exportOptionsPlist local/testflight-035-26/macos-upload.plist`。纽约时间 2026-12-19 12:26:09 收到 Upload succeeded 和 EXPORT SUCCEEDED，见 upload.log。上传时内置浏览器的 Apple 登录已过期。此步仅核实上传回执，TestFlight 处理和分组由 DIST-01c 跟踪。回退此记录不会撤销远端上传。
+
+## DIST-01c 启用开发组并将外测审核切换至新构建
+
+依赖 DIST-01b `59f21354`。用 `git log -1 --oneline --grep='^DIST-01c '` 可检索本节提交。网络上传使用 Xcode，后续全部在内置浏览器操作。登录恢复后确认 Photons Studio 的 [macOS 0.4.5（2）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/9c091d60-de17-491b-a44f-04aa3adaaa70) 处理状态从 Processing 变为 Complete。保存双语 What to Test，回读与输入相同。说明涵盖旧图库直接选取竖幅 IIQ 接片、自动重建、切库、断开重连、面板更名及免订阅导出。副本位于 `local/testflight-045-2/what-to-test.txt`。
+
+最初构建页和外测组均禁用新构建的外测选项。[0.4.5（1）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/eccef30d-2ec4-400f-92c0-f00d8667f146) 当时为 In Review。按用户追加的直接替换外测包要求，在旧包执行 Remove from Review。旧包变为 Ready to Submit，新包外测项随即开放。选择 Private Beta，保留自动通知并提交新包审核。新包回读 Groups (2)，从 Private Beta 移除旧包时核对确认框中的组和版本，操作后网页显示移除成功。未执行对所有组生效的 Expire Build。相关规则参见 Apple 的[外测组管理](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)与[停止构建测试](https://developer.apple.com/help/app-store-connect/test-a-beta-version/stop-testing-a-build/)。
+
+纽约时间 2026-12-19 约 12:33 在两个组各自的 Builds 页核实 macOS 版本、构建号、链接及以下状态。
+
+| 测试组 | 人数 | 0.4.5（2） | 0.4.5（1） |
+| --- | ---: | --- | --- |
+| [Developer Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9/builds) | 5 | Testing | Testing，保留回退 |
+| [Private Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624/builds) | 2 | Waiting for Review，等待 Apple 批准 | 已撤审并从该组移除 |
+
+外测审核结论、通知送达和个人安装情况尚未验证。未调整成员、其他版本或正式发布状态。本次仅记录分发，未重跑代码测试。回退文档不会改变远端状态，旧包若再送审需重新安排。
