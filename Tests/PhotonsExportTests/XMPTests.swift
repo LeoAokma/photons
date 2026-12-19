@@ -685,6 +685,20 @@ final class XMPTests: XCTestCase {
 
     // MARK: - unsupported containers stay sidecar-only
 
+    /// 794 — extended vignette travel clamps to Adobe's `crs:` ranges, while `photons:settings`
+    /// keeps the full document value losslessly.
+    func testVignetteExtendedRangeClampsAdobeKeysButKeepsFullBackup() throws {
+        var edit = EditModel.neutral
+        edit.effects.vignetteAmount = 152
+        edit.effects.vignetteMidpoint = 72
+        edit.effects.vignetteFeather = 347
+        let (m, _) = try reparse(edit)
+        assertClose(XMPReadback.double(m, "crs:PostCropVignetteAmount"), 100, "clamped amount")
+        assertClose(XMPReadback.double(m, "crs:PostCropVignetteFeather"), 100, "clamped feather")
+        assertClose(XMPReadback.double(m, "crs:PostCropVignetteMidpoint"), 72, "midpoint")
+        XCTAssertEqual(XMPReadback.settings(m), edit)
+    }
+
     func testRawContainersAreRefused() throws {
         let url = scratch.appendingPathComponent("shot.dng")
         try Data([0x00]).write(to: url)
