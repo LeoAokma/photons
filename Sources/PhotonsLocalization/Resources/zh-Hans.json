@@ -3,6 +3,7 @@
   "film.stock": "胶片预设",
   "film.exposure": "胶片曝光",
   "film.mtf": "空间频率模拟",
+  "film.grain": "颗粒模拟",
   "film.none": "无",
   "subscription.discardTitle": "放弃这张接片？",
   "subscription.discardMessage": "这张接片尚未导出。关闭后需要重新拼接，原片不会受影响。",

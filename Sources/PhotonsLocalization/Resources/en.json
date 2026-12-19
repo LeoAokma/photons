@@ -3,6 +3,7 @@
   "film.stock": "Film Stock",
   "film.exposure": "Film Exposure",
   "film.mtf": "Spatial Frequency (MTF)",
+  "film.grain": "Film Grain",
   "film.none": "None",
   "subscription.discardTitle": "Discard this panorama?",
   "subscription.discardMessage": "This preview hasn’t been exported. Closing it will discard the stitch. Your original photos will stay unchanged.",

@@ -33,3 +33,14 @@ FL-01 提交为 `b1ea044a`。
 - 胶片曝光每增加一档，空间响应计算使用的有效长边乘以 2 的 −0.15 次方，模拟更细的成像。低曝光方向更粗。曲线外推在 32768 像素封顶。小尺寸拟合有相互抵消的大权重，故有效长边不超过 384 像素时跳过，384 至 512 平滑过渡。任意长边插值、低频重采样和视口边缘与 OpenCV 可能有小差异。
 - FilmSettings、EditModel、历史、复制和中英文文本支持独立开关，默认关。Pro Image 100 与 UltraMax 400 无数据，切换过去会关闭该选项。回退前先撤销后续对开关和渲染路径的引用。
 - 本轮生成器验证 4,640 组对称重建及直流增益。运行 `swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmMTFTests|FilmSettingsTests|FieldCoverageTests'` 20 项通过。含 5207 条纹与 Python 原版对照、放大视口、边缘、灰阶与曝光。未跑全套、实拍大图导出或 iPad。
+
+FL-02 提交为 `4f98c2c9`。提交后以 `scripts/generate-film-mtf.py /Users/leohe/Downloads/FilmLab-Python --check` 完整复算，10 款均通过。
+
+## FL-03　胶片颗粒
+
+依赖 FL-01 和 FL-02。原 Python 未实现颗粒，以下为新设计，无外部移植、PR 或 issue。
+
+- FilmSettings、EditModel、History 与中英文文本添加独立开关。12 款均可用，默认关。与“效果”中的手动颗粒相互独立，同时启用会叠加。
+- RenderGraph 与 film.metal 在胶片显色和可选的频率响应之后加入两种尺度、方向不同的确定性噪声。各通道以共享噪声为主，暗部和高光逐渐减弱。颗粒间距随画幅像素、ISO 的 0.28 次方以及胶片曝光变化。负方向更粗，正方向更细。预览的亚像素颗粒衰减。同分辨率下以全幅坐标固定纹理。
+- 颗粒仅为视觉模拟，未做实拍颗粒标定。未测试 iPad 或所有分辨率。回退前先撤销引用颗粒控件的后续改动。
+- 本轮 `swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmMTFTests|FilmSettingsTests|FieldCoverageTests'` 24 项通过，含固定坐标、重复出图、曝光和 ISO 对比、开关独立性。Debug `photonsctl render Tests/Fixtures/small-rggb.dng --edit local/filmlab-1218/portra.json --out local/filmlab-1218/portra.jpg --scale 1 --trace-stages` 以 Portra 400、胶片曝光 −0.5、两开关开启输出 1020×1020，包含胶片阶段，像素摘要前缀 34d17273。
