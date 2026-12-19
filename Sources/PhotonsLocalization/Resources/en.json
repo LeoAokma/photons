@@ -1,4 +1,8 @@
 {
+  "film.exposure.help": "Shift the film response to change color, detail and grain. Use Exposure under Light for overall brightness.",
+  "film.mtf.help": "Apply the spatial frequency response of this stock.",
+  "film.mtf.missing": "No MTF data for this stock",
+  "film.grain.help": "Grain size and intensity follow the film stock and film exposure.",
   "film.title": "Film Simulation",
   "film.stock": "Film Stock",
   "film.exposure": "Film Exposure",

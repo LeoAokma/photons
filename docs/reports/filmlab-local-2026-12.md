@@ -44,3 +44,12 @@ FL-02 提交为 `4f98c2c9`。提交后以 `scripts/generate-film-mtf.py /Users/l
 - RenderGraph 与 film.metal 在胶片显色和可选的频率响应之后加入两种尺度、方向不同的确定性噪声。各通道以共享噪声为主，暗部和高光逐渐减弱。颗粒间距随画幅像素、ISO 的 0.28 次方以及胶片曝光变化。负方向更粗，正方向更细。预览的亚像素颗粒衰减。同分辨率下以全幅坐标固定纹理。
 - 颗粒仅为视觉模拟，未做实拍颗粒标定。未测试 iPad 或所有分辨率。回退前先撤销引用颗粒控件的后续改动。
 - 本轮 `swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmMTFTests|FilmSettingsTests|FieldCoverageTests'` 24 项通过，含固定坐标、重复出图、曝光和 ISO 对比、开关独立性。Debug `photonsctl render Tests/Fixtures/small-rggb.dng --edit local/filmlab-1218/portra.json --out local/filmlab-1218/portra.jpg --scale 1 --trace-stages` 以 Portra 400、胶片曝光 −0.5、两开关开启输出 1020×1020，包含胶片阶段，像素摘要前缀 34d17273。
+
+FL-03 提交为 `2792f607`。
+
+## FL-04　右侧调整栏
+
+依赖 FL-01 至 FL-03，macOS 原生新增，无移植来源、PR 或 issue。
+
+- InspectorView、InspectorWorkspaceTabs、FilmInspector 及本地化将胶片模拟放在黑电平与明暗之间。默认“无”，可选 12 种片。选“无”或卡片复位清除本组，切换片种保留兼容设置。曝光步长 0.01，每次释放滑杆记录一次，回到 0 也单独提交。两个开关默认关。
+- 本轮在简体中文下运行 `swift test --disable-automatic-resolution --filter 'FilmInspectorTests|BlackLevelCardTests/testTheCardSits|InspectorWorkspaceTests|CurvePanelTests/test.*(Order|Workspace|Group|Card)|CopySheetCardTests'`，25 项通过。检查 276 pt 卡片在无、5207、UltraMax 400 下的显示。未跑全套、iPad 或实际照片窗口的手工操作。可独立回退入口，保留底层参数。

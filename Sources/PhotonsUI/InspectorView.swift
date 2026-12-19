@@ -107,6 +107,7 @@ public struct InspectorView: View {
         /// class, so a card of its own is what lets it carry the red accent without pretending the six
         /// tone sliders changed colour.
         case blackLevel
+        case film
         case light
         case color
         /// 派单 076: **HSL** — the eight colour bands, on OKLCh, in the 色彩 workspace.
@@ -218,6 +219,7 @@ public struct InspectorView: View {
             case .whiteBalance: return L10n.tr("d926341c8b0a")
             case .light: return L10n.tr("751d6ddba1e9")
             case .blackLevel: return L10n.tr("5454c06bc55f")
+            case .film: return L10n.tr("film.title")
             case .color: return L10n.tr("e40fffdb9798")
             case .blackAndWhite: return L10n.tr("47d88357c5ea")
             case .hsl: return "HSL"
@@ -475,6 +477,8 @@ public struct InspectorView: View {
             lightCard
         case .blackLevel:
             blackLevelCard
+        case .film:
+            filmCard
         case .color:
             colorCard
         case .blackAndWhite:
