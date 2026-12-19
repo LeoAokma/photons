@@ -156,7 +156,8 @@ public struct ExportMetadataContext {
     }
 
     /// The XMP packet to embed, or `nil` when this export must not carry one.
-    public func xmpMetadata(outputWidth width: Int, outputHeight height: Int) -> CGImageMetadata? {
+    public func xmpMetadata(outputWidth width: Int, outputHeight height: Int,
+                            format: ExportFormat? = nil) -> CGImageMetadata? {
         guard level == .all, embedXMP, let edit else { return nil }
         // Merge into the source packet so rating/label/keywords and other people's namespaces
         // survive; only our `crs:`/`photons:` keys are overwritten (docs/xmp-mapping.md §4.2).
@@ -176,6 +177,12 @@ public struct ExportMetadataContext {
         let g = edit.geometry
         if !g.flipHorizontal && !g.flipVertical && g.quarterTurns == 0 {
             _ = CGImageMetadataRemoveTagWithPath(metadata, nil, "tiff:Orientation" as CFString)
+        }
+        // 786 — ImageIO gives embedded XMP precedence over the encoder's TIFF properties, so a
+        // stale `tiff:Compression` carried over from the source packet would override the
+        // compression chosen for this export. Drop it before writing a TIFF.
+        if format == .tiff {
+            _ = CGImageMetadataRemoveTagWithPath(metadata, nil, "tiff:Compression" as CFString)
         }
         return metadata
     }
