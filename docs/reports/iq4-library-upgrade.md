@@ -7,7 +7,7 @@
 | IQ4-LIB-01 `8a9b981a` | 用旧库、真实原片、旧 Bayer 缓存及受控元数据冲突对照 | f25f3ad2 |
 | IQ4-PANO `0cf87952` | 接片按原始像素和拍摄方向确定画幅，防止拉伸 | IQ4-LIB-01 |
 | IQ4-LIB-02a `5099dd0e` | 按 Mac 版本与构建号区分预览和直方图，保留离线占位 | IQ4-PANO |
-| IQ4-LIB-02b | 每个 Mac 版本和构建首次开库时后台更新全库预览 | IQ4-LIB-02a |
+| IQ4-LIB-02b `e6eec572` | 每个 Mac 版本和构建首次开库时后台更新全库预览 | IQ4-LIB-02a |
 | IQ4-LIB-03 | 回归切库、重开、原片重连与接片预览 | IQ4-PANO、IQ4-LIB-02b |
 
 ## IQ4-LIB-01 旧库升级与故障边界
@@ -63,3 +63,7 @@
 | DIST-01a | Mac 0.4.5（2）免订阅构建设置 | IQ4-LIB-03、TEXT-01、TEXT-02 |
 | DIST-01b | Mac 归档、验证和上传 | DIST-01a |
 | DIST-01c | 内置浏览器配置并检查两个测试组 | DIST-01b |
+
+## TEXT-01 中文胶片面板
+
+独立文案调整。PhotonsLocalization 的 zh-Hans.json 将“胶片曝光”统一为“胶片曝光基准”，同一键也用于重置、编辑历史。相应提示同步更新。“明暗”的曝光、英文胶片名称和处理算法保持原状。执行 `PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmInspectorTests|FilmSettingsTests'` 共 16 项通过。核对 276 pt 面板快照，标签和 EV 数值完整。未检查其他字号，回退只影响名称。
