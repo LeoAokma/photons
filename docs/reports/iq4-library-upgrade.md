@@ -60,8 +60,8 @@
 | --- | --- | --- |
 | TEXT-01 `9fd11833` | 中文胶片曝光基准名称 | 可独立验收 |
 | TEXT-02 `9e49f508` | 文件夹断开状态中英文 | 可独立验收 |
-| DIST-01a | Mac 0.4.5（2）免订阅构建设置 | IQ4-LIB-03、TEXT-01、TEXT-02 |
-| DIST-01b | Mac 归档、验证和上传 | DIST-01a |
+| DIST-01a `58281ab5` | Mac 0.4.5（2）免订阅构建设置 | IQ4-LIB-03、TEXT-01、TEXT-02 |
+| DIST-01b（本节提交） | Mac 归档、验证和上传 | DIST-01a |
 | DIST-01c | 内置浏览器配置并检查两个测试组 | DIST-01b |
 
 ## TEXT-01 中文胶片面板
@@ -85,3 +85,11 @@
 依赖 IQ4-LIB-03 `291299ae`、TEXT-01 `9fd11833` 和 TEXT-02 `9e49f508`。scripts/App-Info.plist 的 Mac 版本为 0.4.5（2）。scripts/testflight.py 和 PhotonsSubscriptions.swift 同时允许显式匹配的 0.4.5-2 测试标记。普通构建和错配版本继续使用订阅。不改变 iPad 配置。更新 docs/testflight.md 及两套测试。
 
 本次 `plutil -lint scripts/App-Info.plist` 成功，`python3 -B -m unittest discover -s scripts/tests -p test_testflight.py` 12 项通过，`PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|SocialMediaSliceWindowTests|PanoramaBackgroundExportTests|ExportSheetLayoutTests'` 16 项通过，无跳过。未测试真实购买。回退将使新打包不再承认该版本的开放标记，已签包不受影响。
+
+## DIST-01b Mac 0.4.5（2）归档与上传
+
+依赖 DIST-01a `58281ab5`，本节提交可执行 `git log -1 --oneline --grep='^DIST-01b '` 查阅。未修改发布代码。主工程、Vendor/hdrmerge-swift、Vendor/ansel-denoise-swift 分别执行 `swift build --package-path … -c release --disable-automatic-resolution` 成功。沿用 DRV-05 的本机签名流程，适配 0.4.5（2），本次所有脚本和日志位于 `local/testflight-045-2/`。本地包由 scripts/bundle-app.sh release、check-local.py 签名并验证，保留在该目录，未替换已安装的 0.4.5（1）。
+
+- `PHOTONS_OPEN_TESTFLIGHT=0.4.5-2 python3 -B local/testflight-045-2/archive-mac.py` 生成分发包、沙盒检查和归档。执行 `python3 -B local/testflight-045-2/verify.py macos local/testflight-045-2` 通过。核对 com.leoaokma.photons，Apple Distribution 签名、描述文件、沙盒接片进程、11 份镜头配置、四个辅助程序和主程序的 dSYM UUID 均通过。未混入测试包、所查原片及 StoreKit 测试文件。预编译 dnglab 无源码级符号，dwarfdump 显示其余四个程序有调试编译单元。
+- 本地包和归档的主程序 UUID 均为 `BBE1282C-0474-303A-AB4C-357C9B42CD16`，修订 `58281ab`，免订阅标记 `0.4.5-2`，两份中英文资源均逐字节匹配当前源码。以上均为本次实际检查。未进行用户图库操作或 iPad 发布。
+- `xcodebuild -exportArchive -archivePath .build/testflight-045-2/Photons-Studio-Mac-0.4.5-2.xcarchive -exportPath .build/testflight-045-2/export -exportOptionsPlist local/testflight-035-26/macos-upload.plist`。纽约时间 2026-12-19 12:26:09 收到 Upload succeeded 和 EXPORT SUCCEEDED，见 upload.log。上传时内置浏览器的 Apple 登录已过期。此步仅核实上传回执，TestFlight 处理和分组由 DIST-01c 跟踪。回退此记录不会撤销远端上传。
