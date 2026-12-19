@@ -58,7 +58,7 @@ using namespace metal;
 //   · LightCraft V14 `crates/pipeline/src/spots/pinned.rs` (MIT: the detail-gain split this kernel
 //     keeps from 607c).
 //
-// ### The membrane: exact Poisson integral truncated at 16 harmonics
+// ### The membrane: exact Poisson integral truncated at 127 harmonics
 //
 // The operation is: find the image whose Laplacian equals the source's inside Ω and whose values
 // match the destination's on ∂Ω — Δf = Δs on Ω with f|∂Ω = d|∂Ω. The membrane is the harmonic
@@ -69,28 +69,37 @@ using namespace metal;
 // On a disk the exact Dirichlet solution is the **Poisson integral** of the rim values. Expanding
 // the rim in Fourier series, `m(r, θ) = a₀ + Σ_{n≥1} rⁿ (aₙ cos nθ + bₙ sin nθ)`, because the
 // Poisson kernel's own Taylor series is `P(r, θ−φ) = 1 + 2Σ rⁿ cos n(θ−φ)`. With complex
-// `z = (u, v) = (q − c)/R` this pass keeps **n = 1…16**:
+// `z = (u, v) = (q − c)/R` this pass keeps **n = 1…127**:
 //
-//     P(u, v) = a₀ + Σ_{n=1..16} [ aₙ Re(zⁿ) + bₙ Im(zⁿ) ],      |z| = t ≤ 1.
+//     P(u, v) = a₀ + Σ_{n=1..127} [ aₙ Re(zⁿ) + bₙ Im(zⁿ) ],      |z| = t ≤ 1.
 //
-// The dropped tail is `|error| ≤ Σ_{n>16} tⁿ √(aₙ²+bₙ²)`. For a rim whose variation is `V`, each
-// coefficient is ≤ `2V/π`, so the truncation is bounded by `(2V/π)·t¹⁷/(1−t)` — at `t ≤ 0.85`
-// below ~0.01·V, and even at the rim it is only the 17th harmonic's own amplitude. The boundary
-// data is sampled at `N = 256` angles `θₖ = 2π(k+½)/256`, `qₖ = c + R(cosθₖ, sinθₖ)`, with the
-// **same bilinear sampler on both sides**:
+// 127 is the non-Nyquist upper limit of the 256-point ring DFT: the boundary data is sampled at
+// `N = 256` angles `θₖ = 2π(k+½)/256`, `qₖ = c + R(cosθₖ, sinθₖ)`, with the **same bilinear sampler
+// on both sides**:
 //
 //     dₖ = bilinear(src, qₖ) − bilinear(src, qₖ + offset)
 //
 // (no half-pixel bias on either side), and its DFT is
 //
 //     a₀ = (1/N) Σₖ dₖ
-//     aₙ = (2/N) Σₖ dₖ cos(nθₖ),   bₙ = (2/N) Σₖ dₖ sin(nθₖ),   n = 1…16,
+//     aₙ = (2/N) Σₖ dₖ cos(nθₖ),   bₙ = (2/N) Σₖ dₖ sin(nθₖ),   n = 1…127,
 //
-// per channel. `cos nθ / sin nθ` is accumulated by the fixed recurrence from `cos θ, sin θ`, in a
-// fixed `k` order by one thread per spot — **no atomics**, so two renders produce the same bytes.
-// The coefficients live in a separate 100-float-per-spot `coef` buffer: `c·33 + 0 = a₀`,
-// `+ 2n−1 = aₙ`, `+ 2n = bₙ` (c = 0,1,2; index 99 is padding). `boundaryMatch == 0` writes every
-// coefficient — including `a₀` — as zero.
+// per channel. (The Nyquist index 128 is not a cos/sin pair at this half-bin offset: cos(128θₖ) ≡ 0
+// and the lone sin mode has scale 1/N, so the kept `1 + 2·127` coefficients leave that single
+// alternating term out.) The coefficients live in a separate 765-float-per-spot `coef` buffer:
+// `c·255 + 0 = a₀`, `+ 2n−1 = aₙ`, `+ 2n = bₙ` (c = 0,1,2; 255 = 1 + 2·127). `boundaryMatch == 0`
+// writes every coefficient — including `a₀` — as zero.
+//
+// The membrane's boundary data carries the detail-gain term (607c ②) into the rim:
+//
+//     dEff_k = dₖ − (gain − 1)·(S(qₖ+offset) − blur(S)(qₖ+offset)),
+//
+// so the applied `S + (gain − 1)(S − blur S) + P` matches the destination's rim value by
+// `P(∂Ω) = dEff`; the gain term no longer leaves a residual ring at the hard edge. The harmonic
+// sums are partitioned across the group's threads (one thread per harmonic `n = 1…127`), each
+// accumulating `k = 0…255` in the fixed ascending order with no atomics — so two renders produce
+// the same bytes. One thread per spot was serial at N = 127 (≈9–10 ms/frame); with the per-harmonic
+// threads stats is ≈0.5 ms/frame and flat in N.
 //
 // ### 607c — the LightCraft (MIT) detail split
 //
@@ -106,7 +115,7 @@ using namespace metal;
 // block.
 //
 // What 616 drops from 607c is its **boundary blur and n ≤ 2 fit**: the rim is now raw bilinear
-// values on both sides and the DFT above carries the full 16-harmonic membrane. The old 607c
+// values on both sides and the DFT above carries the full 127-harmonic membrane. The old 607c
 // arithmetic (outside-only σ = 1.5 px blurred ring of `dst − src`, closed-form least-squares
 // `[1, u, v, u²−v², 2uv]`, `HealStatU` fields, and its cap) is preserved behind
 // `HealParamsU.d.z` / `RenderOptions.healLegacy607c` (and forced by `HealHarmonic615.disabled`).
@@ -178,7 +187,7 @@ struct HealParamsU {
 
 /// The fitted correction, one record per spot (unchanged for 1792 / 607c / redeye). `cN` =
 /// (a₀, a₁, b₁, 0) for channel N (R, G, B); `dN` = (a₂, b₂, 0, gain), the 607 second-harmonic
-/// terms and the 607c detail gain. The 616 membrane reads its 16 harmonics from `coef`.
+/// terms and the 607c detail gain. The 616 membrane reads its 127 harmonics from `coef`.
 struct HealStatU {
     float4 c0;
     float4 c1;
@@ -189,8 +198,11 @@ struct HealStatU {
 };
 
 constant int kRingSamples = 256;
-constant int kHealHarmonics = 16;
-constant int kCoefStride = 100;
+// 127 harmonics = 256-point ring DFT's non-Nyquist upper limit; per channel 1 + 2·127 = 255
+// floats, three channels = 765.
+constant int kHealHarmonics = 127;
+constant int kChannelStride = 1 + 2 * kHealHarmonics;
+constant int kCoefStride = 3 * kChannelStride;
 
 constexpr sampler kHealSampler(coord::normalized, filter::linear, address::clamp_to_edge);
 
@@ -318,8 +330,10 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
                             uint lid [[thread_position_in_threadgroup]]) {
     if (int(sid) >= int(p.b.x)) { return; }
     threadgroup float4 dShared[kRingSamples];
+    threadgroup float4 eShared[kRingSamples];
     threadgroup float aroundShared[72];
     threadgroup float withinShared[72];
+    threadgroup float gShared;
 
     HealSpotU s = spots[sid];
     float2 c = s.a.xy;
@@ -347,9 +361,12 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
         float3 d;
         if (membrane) {
             // 616 — no +0.5 on either side: both are pixel-centre coordinates through the bilinear
-            // sampler `kHealSampler`.
-            d = samp.sample(kHealSampler, q / size).rgb
-              - samp.sample(kHealSampler, (q + offset) / size).rgb;
+            // sampler `kHealSampler`. `eShared` is the source ring's detail term
+            // `S(q+offset) − blur(S)(q+offset)` in apply's exact `heal_blur_sample` coordinates; it
+            // lets the rim data carry the detail gain's contribution (`dEff = d − (g−1)·e`).
+            float3 s = samp.sample(kHealSampler, (q + offset) / size).rgb;
+            d = samp.sample(kHealSampler, q / size).rgb - s;
+            eShared[lid] = float4(s - heal_blur_sample(samp, size, q + offset), 0.0);
         } else {
             // The destination sample is a **texel read** (the ring has no sub-texel meaning), the source
             // sample is a bilinear one (its position is `q + offset`, i.e. wherever the user put it).
@@ -390,74 +407,87 @@ kernel void s1_9_heal_stats(texture2d<float, access::read> src [[texture(0)]],
         }
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (lid != 0) { return; }
 
     if (membrane) {
-        // 616 — raw bilinear ring on both sides + full 16-harmonic DFT (fixed order, no atomics).
-        thread float3 sumC[16];
-        thread float3 sumS[16];
-        for (int n = 0; n < 16; ++n) {
-            sumC[n] = float3(0.0);
-            sumS[n] = float3(0.0);
-        }
-        float3 sum0 = float3(0.0);
-        for (int k = 0; k < kRingSamples; ++k) {
-            float th = 6.283185307179586 * (float(k) + 0.5) / float(kRingSamples);
-            float2 u = float2(cos(th), sin(th));
-            float3 d = dShared[k].xyz;
-            sum0 += d;
-            float cn = 1.0;
-            float sn = 0.0;
-            for (int n = 0; n < kHealHarmonics; ++n) {
-                float nextC = cn * u.x - sn * u.y;
-                float nextS = sn * u.x + cn * u.y;
-                cn = nextC;
-                sn = nextS;
-                sumC[n] += d * cn;
-                sumS[n] += d * sn;
-            }
-        }
-        float3 a0 = sum0 * (1.0 / float(kRingSamples));
-        float scale = 2.0 / float(kRingSamples);
+        // 127-harmonic membrane, parallel across the group. Thread 0 takes the detail gain; then
+        // every harmonic n = 1…127 is one thread's fixed-order k = 0…255 sum of
+        // `dEff_k = d_k − (g−1)·e_k`. No atomics; outputs are byte-deterministic.
         bool matched = p.b.y >= 0.5;
+        if (lid == 0) {
+            // 607c ② — the detail gain, unchanged formula (texel reads, median ratio, clamp [0.5, 2]).
+            float gain = 1.0;
+            const int kDetailSamples = 72;
+            thread float around[kDetailSamples];
+            thread float within[kDetailSamples];
+            for (int i = 0; i < kDetailSamples; ++i) {
+                around[i] = aroundShared[i];
+                within[i] = withinShared[i];
+            }
+            float mt = heal_median(around, kDetailSamples);
+            float ms = heal_median(within, kDetailSamples);
+            if (mt > 0.0 && ms > 0.0) { gain = clamp(mt / ms, 0.5, 2.0); }
+            gShared = gain;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        float g = gShared;
+        float gm1 = g - 1.0;
         device float *base = coef + sid * kCoefStride;
-        base[0] = matched ? a0.r : 0.0;
-        base[33] = matched ? a0.g : 0.0;
-        base[66] = matched ? a0.b : 0.0;
-        for (int n = 1; n <= kHealHarmonics; ++n) {
+        if (lid == 0) {
+            // a₀ = (1/256) Σ dEff in fixed k order.
+            float3 sum0 = float3(0.0);
+            for (int k = 0; k < kRingSamples; ++k) {
+                float3 dEff = dShared[k].xyz - gm1 * eShared[k].xyz;
+                sum0 += dEff;
+            }
+            float3 a0 = sum0 * (1.0 / float(kRingSamples));
+            base[0] = matched ? a0.r : 0.0;
+            base[kChannelStride] = matched ? a0.g : 0.0;
+            base[2 * kChannelStride] = matched ? a0.b : 0.0;
+            HealStatU outM;
+            outM.c0 = float4(0.0);
+            outM.c1 = float4(0.0);
+            outM.c2 = float4(0.0);
+            outM.d0 = float4(0.0, 0.0, 0.0, g);
+            outM.d1 = float4(0.0);
+            outM.d2 = float4(0.0);
+            stats[sid] = outM;
+        } else if (lid <= uint(kHealHarmonics)) {
+            // One thread per harmonic n = 1…127: `sumC = Σ dEff cos(nθ_k)`, `sumS = Σ dEff sin(nθ_k)`
+            // with θ_k = 2π(k+0.5)/256. cos/sin(nθ_k) is advanced by the exact n·θ rotation per k.
+            const float kTwoPi = 6.283185307179586;
+            int n = int(lid);
+            float fn = float(n);
+            float th0 = kTwoPi * 0.5 / float(kRingSamples);
+            float dth = kTwoPi / float(kRingSamples);
+            float c = cos(fn * th0);
+            float s = sin(fn * th0);
+            float cs = cos(fn * dth);
+            float ss = sin(fn * dth);
+            float3 sumC = float3(0.0);
+            float3 sumS = float3(0.0);
+            for (int k = 0; k < kRingSamples; ++k) {
+                float3 dEff = dShared[k].xyz - gm1 * eShared[k].xyz;
+                sumC += dEff * c;
+                sumS += dEff * s;
+                float nc = c * cs - s * ss;
+                float ns = s * cs + c * ss;
+                c = nc;
+                s = ns;
+            }
+            float scale = 2.0 / float(kRingSamples);
             int ia = 2 * n - 1;
             int ib = 2 * n;
-            base[ia] = matched ? sumC[n - 1].r * scale : 0.0;
-            base[ib] = matched ? sumS[n - 1].r * scale : 0.0;
-            base[33 + ia] = matched ? sumC[n - 1].g * scale : 0.0;
-            base[33 + ib] = matched ? sumS[n - 1].g * scale : 0.0;
-            base[66 + ia] = matched ? sumC[n - 1].b * scale : 0.0;
-            base[66 + ib] = matched ? sumS[n - 1].b * scale : 0.0;
+            base[ia] = matched ? sumC.r * scale : 0.0;
+            base[ib] = matched ? sumS.r * scale : 0.0;
+            base[kChannelStride + ia] = matched ? sumC.g * scale : 0.0;
+            base[kChannelStride + ib] = matched ? sumS.g * scale : 0.0;
+            base[2 * kChannelStride + ia] = matched ? sumC.b * scale : 0.0;
+            base[2 * kChannelStride + ib] = matched ? sumS.b * scale : 0.0;
         }
-        base[99] = 0.0;
-
-        // 607c ② — the detail gain, unchanged formula (texel reads, median ratio, clamp [0.5, 2]).
-        float gain = 1.0;
-        const int kDetailSamples = 72;
-        thread float around[kDetailSamples];
-        thread float within[kDetailSamples];
-        for (int i = 0; i < kDetailSamples; ++i) {
-            around[i] = aroundShared[i];
-            within[i] = withinShared[i];
-        }
-        float mt = heal_median(around, kDetailSamples);
-        float ms = heal_median(within, kDetailSamples);
-        if (mt > 0.0 && ms > 0.0) { gain = clamp(mt / ms, 0.5, 2.0); }
-        HealStatU outM;
-        outM.c0 = float4(0.0);
-        outM.c1 = float4(0.0);
-        outM.c2 = float4(0.0);
-        outM.d0 = float4(0.0, 0.0, 0.0, gain);
-        outM.d1 = float4(0.0);
-        outM.d2 = float4(0.0);
-        stats[sid] = outM;
         return;
     }
+
+    if (lid != 0) { return; }
 
     float3 sum = float3(0.0);      // Σ d
     float3 sumU = float3(0.0);     // Σ d·u
@@ -604,14 +634,15 @@ inline void s1_9_heal_apply_body(SrcTex src,
                 }
             }
             if (membrane) {
-                // 616 — the exact harmonic membrane truncated at n = 16, evaluated from `coef` by
+                // 616 — the exact harmonic membrane truncated at n = 127, evaluated from `coef` by
                 // the complex recurrence z^n = z^{n−1}·z with z = (rel.x + i·rel.y)/r. Fixed
                 // coefficient order; `s * kCoefStride` indexes the per-spot record.
                 int base = s * kCoefStride;
                 float2 uv = rel / r;
                 float pr = 1.0;
                 float pi = 0.0;
-                float3 P = float3(coef[base], coef[base + 33], coef[base + 66]);
+                float3 P = float3(coef[base], coef[base + kChannelStride],
+                                  coef[base + 2 * kChannelStride]);
                 for (int n = 1; n <= kHealHarmonics; ++n) {
                     float nr = pr * uv.x - pi * uv.y;
                     float ni = pr * uv.y + pi * uv.x;
@@ -620,8 +651,8 @@ inline void s1_9_heal_apply_body(SrcTex src,
                     int ia = base + 2 * n - 1;
                     int ib = base + 2 * n;
                     P.r += coef[ia] * pr + coef[ib] * pi;
-                    P.g += coef[ia + 33] * pr + coef[ib + 33] * pi;
-                    P.b += coef[ia + 66] * pr + coef[ib + 66] * pi;
+                    P.g += coef[ia + kChannelStride] * pr + coef[ib + kChannelStride] * pi;
+                    P.b += coef[ia + 2 * kChannelStride] * pr + coef[ib + 2 * kChannelStride] * pi;
                 }
                 s4 += P;
             } else {
