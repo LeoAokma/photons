@@ -42,7 +42,7 @@ let package = Package(
         // network download that has already failed on this machine (see the session-bus pitfalls).
         .target(name: "PhotonsLocalization",resources:[.process("Resources")]),
         .target(name: "PhotonsImageCodecs"),
-        .target(name: "PhotonsCore", dependencies:["PhotonsLocalization", "PhotonsImageCodecs"], resources: [.copy("Kernels")]),
+        .target(name: "PhotonsCore", dependencies:["PhotonsLocalization", "PhotonsImageCodecs"], resources: [.copy("Kernels"), .copy("FilmData")]),
         .target(name: "PhotonsExport", dependencies: ["PhotonsCore","PhotonsLocalization","PhotonsPanorama"]),
         .target(name: "PhotonsFileAccess"),
         .target(name: "PhotonsJobs", dependencies:["PhotonsPanorama","PhotonsExport","PhotonsFileAccess","PhotonsLocalization"]),

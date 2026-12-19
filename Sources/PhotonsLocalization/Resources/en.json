@@ -1,4 +1,8 @@
 {
+  "film.title": "Film Simulation",
+  "film.stock": "Film Stock",
+  "film.exposure": "Film Exposure",
+  "film.none": "None",
   "subscription.discardTitle": "Discard this panorama?",
   "subscription.discardMessage": "This preview hasn’t been exported. Closing it will discard the stitch. Your original photos will stay unchanged.",
   "subscription.keep": "Keep Editing",

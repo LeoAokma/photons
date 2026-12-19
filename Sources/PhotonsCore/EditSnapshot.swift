@@ -76,6 +76,8 @@ public enum EditSnapshotSection: String, CaseIterable, Sendable, Hashable, Codab
     /// 黑电平 — `light.blackOffset`, the additive linear black trim (派单 071). Its own card, so its
     /// own row: 「只勾黑电平」 must paste the offset and not one tone slider.
     case blackLevel
+    /// The stock and its response settings travel as a single look.
+    case film
     /// 曝光/对比/高光/阴影/白/黑/高光恢复 — the Light card minus white balance and black level.
     case light
     case curve
@@ -108,7 +110,7 @@ public enum EditSnapshotSection: String, CaseIterable, Sendable, Hashable, Codab
     case masks
 
     /// The checklist order — `InspectorView.Section.allCases`' render order, not a second list.
-    /// 白平衡 → 黑电平 → Light → Color → 黑白 → HSL → 色彩分级 → 曲线 → 开发 → 校正 → 细节 → 效果
+    /// 白平衡 → 黑电平 → 胶片模拟 → Light → Color → 黑白 → HSL → 色彩分级 → 曲线 → 开发 → 校正 → 细节 → 效果
     /// → 裁切 → 蒙版.
     /// (曲线 above 开发 since 2026-10-28 — the user's own panel order; 校正 between 开发 and 细节
     /// since 096/164, and 164's new 细节 card carries 纹理/清晰度 + the two denoises.)
@@ -117,7 +119,7 @@ public enum EditSnapshotSection: String, CaseIterable, Sendable, Hashable, Codab
     /// the two cards that live in other workspaces, so a card that moves in the panel moves here or
     /// the test goes red.
     public static let panelOrder: [EditSnapshotSection] = [
-        .whiteBalance, .blackLevel, .light, .color, .blackAndWhite, .hsl, .colorGrading,
+        .whiteBalance, .blackLevel, .film, .light, .color, .blackAndWhite, .hsl, .colorGrading,
         .calibration, .curve, .detail, .correction, .detailFX, .effects, .geometry, .masks,
     ]
 
@@ -143,6 +145,7 @@ public enum EditSnapshotSection: String, CaseIterable, Sendable, Hashable, Codab
         case .geometry: return L10n.tr("e9f8face2f69")
         case .whiteBalance: return L10n.tr("d926341c8b0a")
         case .blackLevel: return L10n.tr("5454c06bc55f")
+        case .film: return L10n.tr("film.title")
         case .light: return L10n.tr("751d6ddba1e9")
         case .curve: return L10n.tr("937dc7bf30af")
         case .color: return L10n.tr("e40fffdb9798")
@@ -337,7 +340,7 @@ public struct CopySettingsSelection: Sendable, Equatable, Codable {
             case .basic: return [.whiteBalance, .blackLevel, .light, .curve]
             // 081: the three colour cards are colour. Leaving them out of 「颜色」 meant the popup had
             // no combination that carried 黑白 at all.
-            case .color: return [.color, .blackAndWhite, .hsl, .colorGrading, .detail, .detailFX, .effects]
+            case .color: return [.film, .color, .blackAndWhite, .hsl, .colorGrading, .detail, .detailFX, .effects]
             case .geometry: return [.geometry]
             case .whiteBalance: return [.whiteBalance]
             case .none: return []
@@ -853,6 +856,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
     public var schemaVersion: Int
     public var geometry: GeometryPatch?
     public var light: LightPatch?
+    public var film: FilmSettings?
     public var curve: CurvePatch?
     public var color: ColorPatch?
     /// 081: 色彩分级 — absent in every payload written before the card had its own patch.
@@ -903,6 +907,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
     /// setting; only the cross-photo anchoring degrades to "copy the fractions".
     public static func capture(_ edit: EditModel, frameAspect: Double? = nil) -> EditSnapshot {
         var s = EditSnapshot()
+        if edit.hasFilm { s.film = edit.film }
 
         var geometry = GeometryPatch()
         if differs(edit.geometry.crop.x, NormalizedRect.full.x) { geometry.cropX = edit.geometry.crop.x }
@@ -1079,7 +1084,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
             + (color?.fieldCount ?? 0) + (colorGrading?.fieldCount ?? 0)
             + (detail?.fieldCount ?? 0) + (optics?.fieldCount ?? 0)
             + (calibration?.fieldCount ?? 0)
-            + (effects?.fieldCount ?? 0)
+            + (effects?.fieldCount ?? 0) + (film == nil ? 0 : 1)
     }
 
     /// How many masks the payload carries. 0 = a paste leaves the destination's list alone.
@@ -1105,7 +1110,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         + ColorPatch.fullFieldCount + ColorGradingPatch.fullFieldCount
         + DetailPatch.fullFieldCount + OpticsPatch.fullFieldCount
         + CalibrationPatch.fullFieldCount
-        + EffectsPatch.fullFieldCount
+        + EffectsPatch.fullFieldCount + 1 // Film stock and response settings form one selection.
 
     /// Groups with at least one field present, for a "copied: Light, Color" line.
     public var groups: Set<RenderGroup> {
@@ -1115,7 +1120,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         if optics != nil { out.insert(.geometry) }
         if light != nil { out.insert(.light) }
         if curve != nil { out.insert(.curve) }
-        if color != nil { out.insert(.color) }
+        if color != nil || film != nil { out.insert(.color) }
         if colorGrading != nil { out.insert(.colorGrading) }
         if detail != nil { out.insert(.detail) }
         // 179: the calibration rides in S1 (`.light` is the group whose `stages` contain
@@ -1137,6 +1142,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
     /// and the same twelve-card reading, with no migration step.
     public var sections: Set<EditSnapshotSection> {
         var out: Set<EditSnapshotSection> = []
+        if film != nil { out.insert(.film) }
         if geometry != nil { out.insert(.geometry) }
         if let l = light {
             if l.hasWhiteBalance { out.insert(.whiteBalance) }
@@ -1207,6 +1213,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
     public func filtered(to sections: Set<EditSnapshotSection>,
                          children: Set<EditSnapshotChild>) -> EditSnapshot {
         var out = EditSnapshot()
+        if sections.contains(.film) { out.film = film }
         func on(_ child: EditSnapshotChild) -> Bool { children.contains(child) }
 
         if sections.contains(.geometry), let g = geometry {
@@ -1441,6 +1448,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
             if let v = p.quarterTurns { out.geometry.quarterTurns = v }
         }
 
+        if let film { out.film = film }
         if let p = light {
             if let v = p.exposure { out.light.exposure = v }
             if let v = p.contrast { out.light.contrast = v }
@@ -1575,6 +1583,8 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         self.schemaVersion = c.val("schemaVersion", EditSnapshot.currentSchemaVersion)
         self.geometry = c.val("geometry", GeometryPatch?.none)
         self.light = c.val("light", LightPatch?.none)
+        self.film = c.val("film", FilmSettings?.none)
+        if self.film?.isIdentity == true { self.film = nil }
         self.curve = c.val("curve", CurvePatch?.none)
         self.color = c.val("color", ColorPatch?.none)
         // 081: absent in every payload written before the 色彩分级 card had a patch — absent means

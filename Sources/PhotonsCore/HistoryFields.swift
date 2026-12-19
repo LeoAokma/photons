@@ -130,6 +130,12 @@ public struct FieldChange: Equatable, Codable, Sendable {
 
     /// `曝光 0 → +1.2` — the row's text. One wording, shared by the panel, the CLI and the tests.
     public var summary: String {
+        if field.key == "film.stock", case .text(let a) = from, case .text(let b) = to {
+            func label(_ raw: String) -> String {
+                FilmStock(rawValue: raw)?.displayName ?? L10n.tr("film.none")
+            }
+            return "\(field.displayName) \(label(a)) → \(label(b))"
+        }
         let structural = field.isStructural
         return "\(field.displayName) \(from.display(structural: structural)) → "
             + "\(to.display(structural: structural))"
@@ -228,6 +234,11 @@ extension EditHistory {
         num("light.highlightRecovery", .light,
             before.light.highlightRecovery, after.light.highlightRecovery)
         num("light.blackOffset", .light, before.light.blackOffset, after.light.blackOffset)
+
+        // Keep stable identifiers in persisted history so switching languages cannot affect undo.
+        add("film.stock", .color, .text(before.film.stock?.rawValue ?? ""),
+            .text(after.film.stock?.rawValue ?? ""))
+        num("film.exposure", .color, before.film.exposure, after.film.exposure)
 
         // S1.7 — the curve. Structure first: a point added or removed is one row ("点数 2 → 3"),
         // not a coordinate that happens to land where the new point is.
@@ -664,6 +675,8 @@ extension EditHistory {
         "light.tint": L10n.tr("5bddf6a1c0f5"),
         "light.highlightRecovery": L10n.tr("387dea4835ba"),
         "light.blackOffset": L10n.tr("e5ad5eed0e3a"),
+        "film.stock": L10n.tr("film.stock"),
+        "film.exposure": L10n.tr("film.exposure"),
         "color.vibrance": L10n.tr("ea9f8caa4ed3"),
         "color.saturation": L10n.tr("1394938c0161"),
         "color.global.hue": L10n.tr("139d78846dee"),

@@ -293,10 +293,10 @@ final class CopySettingsSectionsTests: XCTestCase {
         // 081: the summary names the **cards**, in the panel's order (164 added 细节/开发).
         //
         // 本地化之后组名走 `EditSnapshotSection.title`（`L10n.tr`），模板走 `L10n.tr("e925ae18f664")`。
-        // 等价改写：仍然逐个钉住这 15 个组与它们的顺序，只是名字和前缀从资源表取 ——
+        // 等价改写：仍然逐个钉住这 16 个组与它们的顺序，只是名字和前缀从资源表取 ——
         // 组的集合、顺序、分隔符、模板都在，产品改任何一处照样红；不再把「语言」也钉进去。
         let expected: [EditSnapshotSection] = [
-            .whiteBalance, .blackLevel, .light, .color, .blackAndWhite, .hsl, .colorGrading,
+            .whiteBalance, .blackLevel, .film, .light, .color, .blackAndWhite, .hsl, .colorGrading,
             .calibration, .curve, .detail, .correction, .detailFX, .effects, .geometry, .masks,
         ]
         XCTAssertEqual(EditSnapshotSection.panelOrder.filter { selection.contains($0) }, expected)

@@ -383,6 +383,7 @@ public enum StageAlgorithmVersion {
     /// Unchanged.
     public static let grain = 1
     /// Unchanged (the OETF/encode).
+    public static let film = 1
     public static let display = 1
 
     /// The version of one stage. Every case is answered explicitly: a new stage cannot be added
@@ -396,6 +397,7 @@ public enum StageAlgorithmVersion {
         case .heal: return heal
         case .curve: return curve
         case .contrast: return contrast
+        case .film: return film
         case .toneMap: return toneMap
         case .color: return color
         case .bw: return bw

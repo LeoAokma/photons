@@ -1,0 +1,24 @@
+# FilmLab 本地试用记录
+
+目标为 macOS 的 Photons Studio 本地版。以 a11f1552 为基线，保留单独提交，不推送、不上传 Apple。用户提供的 FilmLab-Python 1.0.0 为无 Git 元数据的目录，未提供 PR 或 issue。后文中的测试均为本轮执行，除非另有说明。
+
+| 编号 | 独立验收内容 | 依赖 |
+| --- | --- | --- |
+| FL-01 | 12 款片种和独立的胶片曝光，含非破坏性设置、预览及导出渲染 | 基线 |
+| FL-02 | 可切换、随胶片曝光变化的空间频率响应 | FL-01 |
+| FL-03 | 可切换、随片种和胶片曝光变化的颗粒 | FL-01，渲染顺序接 FL-02 |
+| FL-04 | Mac 右栏黑电平与明暗之间的胶片模拟卡片 | FL-01 至 FL-03 |
+| FL-05 | 全局原片与编辑结果对比 | 复用原有分屏，验证 FL-01 至 FL-04 |
+| FL-06 | 本机发行构建、核对、备份、替换和启动记录 | FL-01 至 FL-05 |
+
+可用 `git log --oneline --grep='^FL-'` 查找本记录对应的提交。回退按后文记录的依赖逆序执行。
+
+## FL-01　胶片颜色与曝光
+
+从用户目录的 `filmlab/spectral.py`（SHA-256 为 `eacbde164b3daee126933e03933b3b97a878cde2c4045e7260be152ce61d243d`）及 CSV 生成 12 个 97³ 网格。可用 `python3.11 scripts/generate-film-tables.py /path/to/FilmLab-Python --check` 核对。保留 D55 和灯光卷的区别、双锚点负片扫描及反转片模型。SwiftPM 打包 13.37 MiB 压缩数据，FilmTables 只保留当前片种，应用不调用 Python。依赖初始基线。
+
+- `PhotonsCore` 的 FilmSettings、EditModel、History、Preset、EditSnapshot 及中英文本支持保存、撤销、预设与选择性复制。旧文档默认无，未选片种不生成渲染阶段。选择无时重置片种参数。
+- Stage、RenderGraph、film.metal、ThumbnailCache 接通预览、缩略图与导出。先保留锐化高光余量，在暗角校正后、明暗分区调整前转换到线性 sRGB，按 FilmLab 对数坐标取样，在显示值域插值后还原线性 Rec.2020。胶片曝光取 −3 到 +3 EV，以零偏移同片种的逐像素亮度为目标，只改变颜色响应。明暗曝光仍由原有模块处理。
+- 本轮重算对照 12/12 通过，独立 Swift Metal 纹理回读与 Python 量化网格逐字节一致。首轮编译发现 DecodeInputs 的长表达式超时，拆分后重新验证。
+- 片种本身按 Python 的 SDR 显色，后续照常经过 Photons 色彩管理。沿用 Photons 解码，不保证 M10-P 显影或 HDR 高光和 Python 成片等同。源项目的技术图采样为近似，来源见原项目 SOURCES.md。其余实现依赖本项，需后退先撤。
+- 本次 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmSettingsTests|StageChainShapeTests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline)|CopySheetCardTests|CopySettingsSectionsTests|FieldCoverageTests|HistoryTests/test.*[Ss]tage|CopySheetLightroomTests|PresetSnapshotTests|PresetTests|CopyPasteSettingsTests'` 构建成功，102 项通过。包含全片种参考色、独立曝光、默认锐化高光、无片种旁路与历史记录。未跑全套、iPad 实机或真实胶片配对。

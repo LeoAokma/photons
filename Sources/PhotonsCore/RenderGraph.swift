@@ -1542,6 +1542,7 @@ public final class RenderGraph {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let kernels: KernelLibrary
+    private var filmTables = FilmTables()
     private let input: RenderInput
     private let sourceTexture: MTLTexture
     /// 143 — the illuminant measured from the decoded buffer, computed once per graph.
@@ -3976,6 +3977,7 @@ public final class RenderGraph {
     /// 60 Mpx export's eleven intermediates are 5.3 GB and nothing will ever ask for them again.
     @discardableResult
     public func releaseAllTextures() -> Int {
+        filmTables = FilmTables()
         let held = heldTextureBytes
         invalidateCache()
         atlasPool = nil
@@ -4613,6 +4615,23 @@ public final class RenderGraph {
             // switch means a caller asked the generic path for a stage that does not belong to it.
             throw RenderError.executeFailed("heal must be encoded by encodeHeal (S1 source grid)")
 
+        case .film:
+            guard let stock = edit.film.stock else {
+                throw RenderError.executeFailed("Film stage without a stock")
+            }
+            let lut = try filmTables.texture(for: stock, device: device)
+            let p = try kernels.pipeline(file: "film", function: "film_color")
+            var toRGB = Self.primariesMatrix(from: .working, to: .sRGB)
+            var fromRGB = Self.primariesMatrix(from: .sRGB, to: .working)
+            var shift = Float(exp2(edit.film.exposure))
+            let enc = try encoder(cb, p, in: src, out: out)
+            enc.setTexture(lut, index: 2)
+            enc.setBytes(&toRGB, length: MemoryLayout<simd_float4x4>.stride, index: 0)
+            enc.setBytes(&fromRGB, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+            enc.setBytes(&shift, length: MemoryLayout<Float>.size, index: 2)
+            dispatch(enc, p, plan.canvas)
+            enc.endEncoding()
+
         case .toneMap:
             // 098: contrast moved to S1.8, so this stage is one entry point again: the three region
             // lifts and the final clamp. It reads whatever the curve (or S1.8) produced.
@@ -4838,8 +4857,10 @@ public final class RenderGraph {
             // S3.10 — 自研锐化 (185). Encoded **only** when `sharpAmount > 0`
             // (`RenderStage.pipeline(hasSharpen:)`), so a document at 0 has no pass to be neutral in
             // and its frame, trace and key chain are the pre-185 ones byte for byte.
+            // The film grid reaches 8, and a −3 stop shift can sample scene values up to 64.
+            // The display ceiling still applies in S2, after the emulsion response.
             try encodeSharpen(cb: cb, into: out, from: src, edit: edit, plan: plan,
-                              ceiling: options.display.highlightCeiling)
+                              ceiling: edit.hasFilm ? 64 : options.display.highlightCeiling)
 
         case .dehaze:
             // S1.9 — 117: 去雾 in the scene-linear domain. Encoded **only** when `effects.dehaze != 0`
