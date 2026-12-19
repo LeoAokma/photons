@@ -115,7 +115,7 @@ m=\mathrm{smoothstep}(g_0,\ g_1,\ \max(\lvert\partial_x G_{\mathrm{wide}}\rvert,
 \omega=\mathrm{mix}(1,\ m,\ \mathrm{masking}/100)
 $$
 
-0.44 的阶梯读出 0.44，2 码噪声读出约 0.008，落在 $g_0$ 之下（`Kernels/s3_10_sharpen.metal:368`–`:377`）。增益与限制器：
+0.44 的阶梯读出 0.44，2 码噪声读出约 0.008，落在 $g_0$ 之下（`Kernels/s3_10_sharpen.metal:408`–`:414`）。增益与限制器：
 
 $$
 \Delta_{\mathrm{raw}}=A\,\omega\,d,\qquad
@@ -123,17 +123,17 @@ $$
 $$
 
 $$
-\Delta=\mathrm{clamp}(\Delta_{\mathrm{raw}},\ -\mathrm{allow},\ +\mathrm{allow}),\qquad
+\Delta=\mathrm{clamp}\bigl(\Delta_{\mathrm{raw}},\ \max(-\mathrm{allow},\ l_o-I),\ +\mathrm{allow}\bigr),\qquad
 \mathrm{out}=\mathrm{clamp}(\mathrm{rgb}+\Delta,\ 0,\ c_{\text{ceil}})
 $$
 
-（`Kernels/s3_10_sharpen.metal:400`、`:408`）。出口的 $c_{\text{ceil}}$ 是画面天花板（320，默认 +2.3 EV，可调），不再是字面量 4.0（`:407`）。$l_o,h_i$ 是 4×4 块的亮度范围，双线性上采样后与本像素取并（`:395`–`:396`）。平坦块上 $h_i=l_o$，range 那一半为 0，锐化在那里动不了。光环被画面自己的局部电平夹住，不靠一个常数（`:398`）。边上那一半用码预算，因为「过冲 ≤ 8 码」这句验收的原话就是 8 码：
+第二道负向下界 $\Delta \ge l_o - I$ 是 793 加的：负向不得把像素压到所在 4×4 块的暗端以下（$l_o \le I$ 恒成立，所以下界永远 $\le 0$，不影响正向），因此不会砸到 0 被出口钳成纯黑条带（`Kernels/s3_10_sharpen.metal:417`、`:438`–`:443`）。出口的 $c_{\text{ceil}}$ 是画面天花板（320，默认 +2.3 EV，可调），不再是字面量 4.0（`:450`–`:451`）。$l_o,h_i$ 是 4×4 块的亮度范围，双线性上采样后与本像素取并（`:438`–`:439`）。平坦块上 $h_i=l_o$，range 那一半为 0，锐化在那里动不了。光环被画面自己的局部电平夹住，不靠一个常数（`:428`–`:429`）。边上那一半用码预算，因为「过冲 ≤ 8 码」这句验收的原话就是 8 码：
 
 $$
 \mathrm{codes}(k)=\frac{k/255}{0.4396\,v^{-0.5833}},\qquad v=\max(I,\ 0.0031308)
 $$
 
-对 sRGB 传递函数的斜率求逆，8 码因此在暗部和高光都还是 8 码（`Kernels/s3_10_sharpen.metal:125`–`:128`）。
+对 sRGB 传递函数的斜率求逆，8 码因此在暗部和高光都还是 8 码（`Kernels/s3_10_sharpen.metal:125`–`:134`）。
 
 **参数与范围**
 
@@ -150,9 +150,9 @@ $$
 
 **实现**
 
-代码在 `Kernels/s3_10_sharpen.metal`，五个 pass：半分辨率亮度平面（`:192`–`:222`）；块范围（`:139`–`:170`），从半分辨率平面读，省掉一次 11 M texel 的步长读（`:145`–`:148`）；水平双向高斯（`:227`–`:256`），两个尺度共用抽头；垂直双向高斯（`:264`–`:317`），32×8 tile 过线程组内存，把每像素十五次跨行读变成一次装载；最后是 apply（`:326`–`:409`）。
+代码在 `Kernels/s3_10_sharpen.metal`，五个 pass：半分辨率亮度平面（`:198`–`:228`）；块范围（`:145`–`:176`），从半分辨率平面读，省掉一次 11 M texel 的步长读（`:151`–`:154`）；水平双向高斯（`:233`–`:281`），两个尺度共用抽头；垂直双向高斯（`:289`–`:355`），32×8 tile 过线程组内存，把每像素十五次跨行读变成一次装载；最后是 apply（`:364`–`:452`）。
 
-半径的单位是内容像素，CPU 侧换算一次：$\sigma_{\mathrm{canvas}}=\mathrm{clamp}(r,0.5,3)\cdot S$。这里没有 σ 地板（192 删掉了旧的 `max(…, 0.5)`：半个画布像素在 0.2 的适应视图里等于 2.5 个图像像素，还把三个小半径折成同一个核）。基面 stride $p=\max(1,\mathrm{round}(2S))$，一个 texel 两个图像像素；限制器块宽 $q=\max(2,\mathrm{round}(4S))$；门膝 $0.01/S$…$0.04/S$（`Sources/PhotonsCore/RenderGraph.swift:4815`–`:4853`）。亚像素 σ 靠 `s3_10_tap` 的矩匹配核承担，方差为 $\sigma^2$、权重和为 1，不靠夹取（`Sources/PhotonsCore/Kernels/s3_10_sharpen.metal:86`–`:111`）。这次改动把 `StageAlgorithmVersion.sharpen` 推到 3（`Sources/PhotonsCore/AlgorithmVersion.swift:337`）。191 之前 σ 被当成画布像素读，fit 预览因此比同一文档的 1:1 强 3.45 倍（`Kernels/s3_10_sharpen.metal:47`–`:51`）。
+半径的单位是内容像素，CPU 侧换算一次：$\sigma_{\mathrm{canvas}}=\mathrm{clamp}(r,0.5,3)\cdot S$。这里没有 σ 地板（192 删掉了旧的 `max(…, 0.5)`：半个画布像素在 0.2 的适应视图里等于 2.5 个图像像素，还把三个小半径折成同一个核）。基面 stride $p=\max(1,\mathrm{round}(2S))$，一个 texel 两个图像像素；限制器块宽 $q=\max(2,\mathrm{round}(4S))$；门膝 $0.01/S$…$0.04/S$（`Sources/PhotonsCore/RenderGraph.swift:4815`–`:4853`）。亚像素 σ 靠 `s3_10_tap` 的矩匹配核承担，方差为 $\sigma^2$、权重和为 1，不靠夹取（`Sources/PhotonsCore/Kernels/s3_10_sharpen.metal:90`–`:122`）。这次改动把 `StageAlgorithmVersion.sharpen` 推到 3（`Sources/PhotonsCore/AlgorithmVersion.swift:337`）；793 的负向钳位把它推到 5。191 之前 σ 被当成画布像素读，fit 预览因此比同一文档的 1:1 强 3.45 倍（`Kernels/s3_10_sharpen.metal:53`–`:61`）。
 
 **开源对照**
 

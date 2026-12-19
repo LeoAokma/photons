@@ -101,5 +101,6 @@ enum M1KeyVector {
     /// the curve instead of below S3.6. Every parent digest from the curve down moves with it; the
     /// stage's generation is 4 (the move changes the input domain even though the four parameters do
     /// not). The geometry/S1/S1.7 texts are unchanged, which is the "only 锐化 moved" claim.
-    static let pinnedDigest = "d24b463722b34ce5501fb33505fb18a1a08f9da4c979c6a00d5e5a07065499df"
+    /// 793 — re-pinned for the sharpen generation 4 → 5 (negative Δ clamped to the block's dark end): the sharpen link's alg= token moved, so every parent digest from S2.9 down moved.
+    static let pinnedDigest = "0019e029b73bd9878541c10fd4b7f7cac7edcc9997edf2178bf740786cbb9743"
 }

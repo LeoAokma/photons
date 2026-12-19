@@ -211,8 +211,9 @@ final class CacheVersionTests: XCTestCase {
         // value-identical, which is why the golden images do not move.
         // 483: S3.10 → S2.9 moved the pass before the mask stages, so the same numbers run on
         // scene light. Generation 4; the 192 reasons (σ floor, base-plane stride) remain in 3.
-        XCTAssertEqual(StageAlgorithmVersion.sharpen, 4,
-                       "483: 锐化前移到局部编辑之前（S2.9）")
+        // 793: negative Δ is clamped to the dark end of its 4×4 block (no black crush). Generation 5.
+        XCTAssertEqual(StageAlgorithmVersion.sharpen, 5,
+                       "793: 负向钳到块暗端（消除纯黑条带）")
         // 301: the canvas is the rotated crop **frame** (方案 A), so a straightened, non-full crop's
         // pixels moved — generation 4. (246 had taken it to 3 by folding the keystone into the AABB.)
         XCTAssertEqual(StageAlgorithmVersion.geometry, 5,

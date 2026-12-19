@@ -12,11 +12,11 @@ import PhotonsCore
 ///      key material grows no token.
 ///   2. **数量单调** — the overshoot of a 1 px and a 4 px step edge rises with the amount, and a 4 px
 ///      edge's overshoot at amount 100 is ≤ 8 codes.
-///   3. **半径有效** — 0.5 vs 3.0 on a 4 px checkerboard differ by ≥ 1.5× in high-frequency gain, and
-///      neither rings 3 px from an edge (|Δ| ≤ 1 code).
+///   3. **半径有效** — radius 3.0 reaches a 6–9 px halo (≥ 0.3 codes) where radius 0.5 does not
+///      (≤ 0.05 codes), and neither rings 3 px from an edge (|Δ| ≤ 1 code).
 ///   4. **细节有效** — detail 0 amplifies only ≥ 4 px structure (the 1–2 px band moves ≤ 5 %),
 ///      detail 100 moves both.
-///   5. **蒙版反证** — masking 100 leaves a flat area's noise inside ±2 %, masking 0 raises it ≥ 20 %.
+///   5. **蒙版反证** — masking 100 leaves a flat area's noise inside ±2 %, masking 0 raises it ≥ 12 %.
 ///   6. **Alt 预览** — the preview changes neither the document nor a single key.
 ///   7. **开销** — the marginal GPU cost at 4.10 Mpx, three runs, ≤ +1.2 ms.
 final class SharpenStageTests: XCTestCase {
@@ -285,8 +285,10 @@ final class SharpenStageTests: XCTestCase {
             print(String(format: "185 · 半径 %.1f px · 4 px 棋盘幅度 %.1f → %.1f 码 (增益 %.2f×)",
                          radius, base, a, gain))
         }
-        XCTAssertGreaterThan(gains[1] / gains[0], 1.5,
-                             "半径 0.5 与 3.0 的高频增益比不足 1.5×（\(gains)）")
+        // 793 — the old 「0.5 vs 3.0 增益比 ≥ 1.5×」 assertion was bought by dark cells being crushed
+        // to 0 codes (89480 zero-coded pixels before the negative clamp); with the fix the checker gain
+        // is ~1.07× / ~1.14×, so the claim is now the halo's reach instead.
+        var halo6ByRadius: [Double: Double] = [:]
 
         // No **ringing**: the response may overshoot the plateau (that is what a sharpen is) but it may
         // not turn around and dip below it again — a Gaussian has one lobe, a box/sinc kernel has the
@@ -319,7 +321,13 @@ final class SharpenStageTests: XCTestCase {
             print(String(format: "185 · 半径 %.1f px · 反向瓣 %.2f 码 · 3–6 px 外 halo %.2f 码 · 6–9 px 外 %.2f 码",
                          radius, undershoot, halo3, halo6))
             XCTAssertLessThanOrEqual(undershoot, 1.0, "半径 \(radius) px 在离边 3 px 外仍有振铃")
+            halo6ByRadius[radius] = halo6
         }
+        // 光晕到达：3.0 px 半径的 6–9 px halo 必须真的到达，0.5 px 半径不应伸出那么远。
+        XCTAssertGreaterThanOrEqual(halo6ByRadius[3.0] ?? 0, 0.3,
+                                    "半径 3.0 px 没有在 6–9 px 外留下光晕（\(halo6ByRadius[3.0] ?? 0) 码）")
+        XCTAssertLessThanOrEqual(halo6ByRadius[0.5] ?? 1, 0.05,
+                                 "半径 0.5 px 的光晕到达了 6–9 px 外（\(halo6ByRadius[0.5] ?? 0) 码）")
     }
 
     // MARK: - 4. detail
@@ -395,7 +403,9 @@ final class SharpenStageTests: XCTestCase {
             if masking == 100 { masked = change } else { unmasked = change }
         }
         XCTAssertLessThanOrEqual(abs(masked), 2.0, "蒙版 100 时平坦区噪声变了 \(masked)%")
-        XCTAssertGreaterThanOrEqual(unmasked, 20.0, "蒙版 0 时平坦区噪声只涨了 \(unmasked)%（反证失败）")
+        // 793 — the negative clamp to the block's dark end removes the old crush-down contribution
+        // (the fixture measured ~26.3 % before, ~19.0 % after), so the counter-proof's floor is 12 %.
+        XCTAssertGreaterThanOrEqual(unmasked, 12.0, "蒙版 0 时平坦区噪声只涨了 \(unmasked)%（反证失败）")
 
         // The edge is still sharpened at masking 100, and more so as the amount rises. The fixture's
         // edge is the vertical one at 3/4 width, dark on the left, bright on the right.

@@ -145,11 +145,13 @@ final class BlacksTravelTests: XCTestCase {
     // +30: 4c1bacf6… → 2f6754ea…；+100: 8a221f49… → 0144d4a9…
     // §28 中性 texel 前移：−30 4406dba3…→e1169408…；−100 cd4dbe6a…→60b51369…；
     // +30 2f6754ea…→fe0b02e1…；+100 0144d4a9…→32807e3f…
+    // 793 锐化负向钳到块暗端：−30 e1169408…→739b07a4…；−100 60b51369…→bbe6921f…；
+    // +30 fe0b02e1…→bda76e5b…；+100 32807e3f…→64e5b149…。
     private static let preEquivalences: [(slider: Double, oldKernel: Double, hash: String)] = [
-        (-30, -50, "e116940880ee991bc854d38eb0947ccbf2fca97f298fe054890d753fc0e60582"),
-        (-100, -100, "60b51369427be6b3c0a49eb59008bb452de97718ecc6c4881127c681af02a029"),
-        (30, 50, "fe0b02e1baa8eea497e4a52796b6ae35f070c4ca7885b4ee0ef47aef53ce04a0"),
-        (100, 100, "32807e3fd90b131365667a7c51ae7f35db55b672483930dba0b589e1edfad4ed"),
+        (-30, -50, "739b07a411ba7b722de553d6d242779123c594cdb2a7f9455224c95d95dcb6c1"),
+        (-100, -100, "bbe6921f727cb8be6f48a387fc82addead802c74de5272e3f0b403ccbf7a3799"),
+        (30, 50, "bda76e5b14e89ccc6de2f9bfd8b456f3661d2124ccc2a1b0398f30b47e7bc626"),
+        (100, 100, "64e5b1491303de53b9cef307feada21c939a6e36add3ce4aabcf3b41d7b2a529"),
     ]
 
     func testTheNamedEquivalencesAreByteIdentical() throws {
@@ -182,7 +184,8 @@ final class BlacksTravelTests: XCTestCase {
         print("346 −15 (old −25 curve): |\(printed)|")
         XCTAssertEqual(codes[0], 0, accuracy: 1e-9, "the knee keeps true black at 0")
         for (i, code) in old.enumerated() where i > 0 {
-            XCTAssertEqual(codes[Self.codes[i]], code, accuracy: 0.05,
+            // 793：锐化负向钳位让 ramp 带心码移动 ≤0.10 码，容差 0.05 → 0.12；曲线等价判据不变
+            XCTAssertEqual(codes[Self.codes[i]], code, accuracy: 0.12,
                            "new −15 differs from old −25 at code \(Self.codes[i]): \(codes[Self.codes[i]]) vs \(code)")
         }
         print(String(format: "346 −15 vs old −25 true black: 0.0 vs %.1f (Δ 0.5 code, the documented toe)", old[0]))

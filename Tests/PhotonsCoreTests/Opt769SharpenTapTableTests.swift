@@ -62,8 +62,8 @@ final class Opt769SharpenTapTableTests: XCTestCase {
 
     // MARK: - 1. whole-frame bit-exact hashes through the shipped graph
 
-    /// Pre-769 hashes (lane HEAD before the table change). Every one of these renders the same
-    /// synthetic canvas through the shipped graph, with cases covering:
+    /// 793 负向钳位后重钉，原值为 pre-769 值. Every one of these renders the same synthetic canvas
+    /// through the shipped graph, with cases covering:
     ///   · σ ≥ 0.125 (radius 2.0 at S = 1 → sW = 1.0, sF = 0.5)
     ///   · σ < 0.125 on both planes (radius 0.5 at S = 0.198 → sW = 0.099, sF = 0.0495)
     ///   · detail = 0 (fine band off in the apply blend)
@@ -75,16 +75,16 @@ final class Opt769SharpenTapTableTests: XCTestCase {
         let cases: [(name: String, group: SharpenGroup, scale: Double, expected: String)] = [
             ("sigma>=0.125",
              SharpenGroup(amount: 80, radius: 2.0, detail: 25, masking: 0),
-             1.0, "84e3afe5cb32ad2aa7585f42222fdb698768e1da99151a67dfc1d89d8d4c6047"),
+             1.0, "75c814daabeb3b58659fff9529d95304e5488941f8d4ebf82e41da9fd10976be"),
             ("sigma<0.125",
              SharpenGroup(amount: 120, radius: 0.5, detail: 60, masking: 40),
-             0.198, "8a77c9442b63b727f77efcf19692881e51a558ab7019d11b9dcfedae2cbbcb1e"),
+             0.198, "593f5f210e9114f17503bf918646ae3974ea20f527fbb6155e59ccce5a8dda49"),
             ("detail=0",
              SharpenGroup(amount: 100, radius: 3.0, detail: 0, masking: 25),
-             1.0, "ea1b2c64d5e2f625f3b70c3bc547741db05040f029d2e7d468671f565d56e4cc"),
+             1.0, "a09e6f0ec4ded27004facd845853863a399f2ad9e1644f1d3e8e8f9fb2cefa2d"),
             ("non-multiple/max-kW-graph",
              SharpenGroup(amount: 150, radius: 3.0, detail: 100, masking: 50),
-             0.7, "1670cfc7fc737985cd0d87c0e1f54f6329d622733c023a7cd710b06d915406ba"),
+             0.7, "956eb694a174360b48c5ed57b08e3ff8fa5e2326caa87215987cce882104df30"),
         ]
         for c in cases {
             var edit = EditModel.neutral
