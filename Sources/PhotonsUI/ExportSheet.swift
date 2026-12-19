@@ -278,7 +278,11 @@ public final class ExportSheetModel {
     /// `outputDirectory` / `selectionCount` below) while the previous run's 完成 report is still on
     /// screen returns the sheet to 「将导出 N 张 → …」. The controls do not each implement that.
     public var preset: ExportPreset {
-        didSet { resetFinishedReportAfterConfigurationChange() }
+        didSet {
+            resetFinishedReportAfterConfigurationChange()
+            // 787 — format/bitDepth/quality/HDR/sizing/compression all live in `preset`.
+            refreshSizeEstimate()
+        }
     }
     /// Where the files go. Chosen with a folder picker in the sheet; a sane default otherwise.
     public var outputDirectory: URL {
@@ -317,13 +321,34 @@ public final class ExportSheetModel {
     /// 163 §1.6 — the selected pictures' **crop content** sizes (before the preset's scale). The
     /// controller fills this alongside `natives`; the sheet uses it to update the even-pixel warning
     /// live as the user changes size/percentage. It is not persisted.
-    public var selectionContents: [ImageSize] = []
+    public var selectionContents: [ImageSize] = [] {
+        didSet { refreshSizeEstimate() }
+    }
 
     /// 168 §2 — the selected pictures' **own** pixel sizes, straight from the catalog's
     /// `width`/`height` (never a thumbnail). The 长边 default comes from the first entry, because a
     /// batch export describes one size for all of them and the first picture is the one the user is
     /// looking at. Filled by `ExportSheetController.refreshItems`, beside `selectionContents`.
-    public var selectionNatives: [ImageSize] = []
+    public var selectionNatives: [ImageSize] = [] {
+        didSet { refreshSizeEstimate() }
+    }
+
+    /// 787 — pre-export size text, measured by encoding ≤ 3 small patches through the real encoder.
+    /// `nil` until an estimate lands (or whenever the source/encoder cannot produce one); the size
+    /// row stays exactly as it was when nil.
+    public private(set) var sizeEstimateText: String?
+
+    /// 787 — production source for the current picture's camera-linear frame. Wired by
+    /// `ExportSheetController` to the session's live anchor frame (`healFrameProvider`); tests inject
+    /// the synthetic buffer below instead.
+    var sizeEstimateFrameProvider: (() -> LinearImage?)?
+
+    /// 787 — synthetic frame for model tests (same seam pattern as 785's
+    /// `opticsEstimateImageForTesting`). Production leaves this `nil`.
+    public var sizeEstimateImageForTesting: LinearImage?
+
+    private var sizeEstimateTask: Task<Void, Never>?
+    private var sizeEstimateGeneration = 0
 
     /// `internal(set)` so the footer/layout tests can put the model in a phase without starting a
     /// real render; the app only writes it in `run`/`cancel`/`finish`.
@@ -596,6 +621,28 @@ public final class ExportSheetModel {
     public func selectBitDepth(_ depth: Int) {
         guard bitDepths.contains(depth) else { return }
         preset.bitDepth = depth
+        // 786 — JPEG-compressed TIFF is 8-bit only; switching to 16 falls back to ZIP.
+        if preset.effectiveBitDepth == 16 && preset.tiffCompression == .jpeg {
+            preset.tiffCompression = .zip
+        }
+    }
+
+    // MARK: TIFF compression (786)
+
+    /// The compression row only exists for TIFF exports; every other container keeps its old
+    /// layout byte for byte.
+    public var showsTIFFCompression: Bool { preset.format == .tiff }
+
+    /// The compression choices for the current output depth. Long edge is not measured here (that
+    /// would need a decode path in the model), so 0 = unrestricted and only the 8-bit rule applies.
+    public var tiffCompressionChoices: [TIFFCompression] {
+        TIFFCompression.choices(bitDepth: preset.effectiveBitDepth, longEdge: 0)
+    }
+
+    /// Only a choice this output can legally write is accepted; anything else is ignored.
+    public func selectTIFFCompression(_ compression: TIFFCompression) {
+        guard tiffCompressionChoices.contains(compression) else { return }
+        preset.tiffCompression = compression
     }
 
     /// The 文件设置 picker's door. 216: HDR stays on across a format switch — the new container
@@ -739,6 +786,120 @@ public final class ExportSheetModel {
         let size = outputs[0]
         let megapixels = Double(size.width) * Double(size.height) / 1_000_000
         return String(format: "%.1f MP", (megapixels * 10).rounded() / 10)
+    }
+
+    // MARK: pre-export size estimate (787)
+
+    /// Recompute the size estimate for the current preset and selection. A no-op (clears the text)
+    /// when there is no source frame. Production work runs on a utility task with a short debounce,
+    /// and a generation check drops every stale result; the model-test seam runs inline so its test
+    /// can read the text immediately.
+    public func refreshSizeEstimate() {
+        sizeEstimateTask?.cancel()
+        sizeEstimateTask = nil
+        sizeEstimateGeneration &+= 1
+        let generation = sizeEstimateGeneration
+
+        guard let image = sizeEstimateImageForTesting ?? sizeEstimateFrameProvider?(),
+              image.width > 0, image.height > 0,
+              image.rgba.count == image.width * image.height * 4 else {
+            sizeEstimateText = nil
+            return
+        }
+        let preset = self.preset
+        let options = preset.exportOptions
+        let outputPixels = sizeEstimateOutputPixels(
+            fallback: ImageSize(width: image.width, height: image.height))
+        guard outputPixels > 0 else {
+            sizeEstimateText = nil
+            return
+        }
+
+        if sizeEstimateImageForTesting != nil {
+            let patch = Self.estimatePatch(from: image)
+            let display = Self.estimateDisplayImage(from: patch, preset: preset)
+            if let sample = try? ExportFileSizeEstimate.estimate(images: [display], options: options),
+               let bytes = ExportFileSizeEstimate.bytes(from: sample, outputPixels: outputPixels) {
+                sizeEstimateText = ExportFileSizeEstimate.text(forBytes: bytes)
+            } else {
+                sizeEstimateText = nil
+            }
+            return
+        }
+
+        sizeEstimateTask = Task { [weak self] in
+            // Coalesce a slider/format burst: only the newest request after the quiet window runs.
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            guard !Task.isCancelled else { return }
+            let text = await Task.detached(priority: .utility) { () -> String? in
+                let patch = Self.estimatePatch(from: image)
+                let display = Self.estimateDisplayImage(from: patch, preset: preset)
+                guard let sample = try? ExportFileSizeEstimate.estimate(images: [display],
+                                                                        options: options),
+                      let bytes = ExportFileSizeEstimate.bytes(from: sample,
+                                                               outputPixels: outputPixels) else {
+                    return nil
+                }
+                return ExportFileSizeEstimate.text(forBytes: bytes)
+            }.value
+            guard !Task.isCancelled, let self,
+                  self.sizeEstimateGeneration == generation else { return }
+            self.sizeEstimateText = text
+        }
+    }
+
+    /// Output pixels for the first selected picture through the same forecast as `predictedMegapixelText`
+    /// (`ExportSizing` + gain-map trim, including `noUpscale`). Falls back to the sampled frame's own
+    /// size when the catalog has no measured dimensions yet (the model-test seam).
+    private func sizeEstimateOutputPixels(fallback: ImageSize) -> Int {
+        let sizes = selectionNatives.isEmpty ? selectionContents : selectionNatives
+        let size = predictedOutputSize(native: sizes.first ?? fallback)
+        let (pixels, overflow) = size.width.multipliedReportingOverflow(by: size.height)
+        return overflow ? 0 : max(0, pixels)
+    }
+
+    /// 787 — centre-crop the frame to the patch before OETF so a 60 MP frame is never converted in
+    /// full just to sample 512 px (`ExportFileSizeEstimate.estimate` crops the same region again,
+    /// which is then a no-op). Matches the renderer's SDR/HDR branch in `UIExportRenderer.render`:
+    /// PQ/HLG keeps the linear companion, gain map/global SDR takes the tone-mapped base, and the
+    /// legacy hard-clamp SDR path has no tone map.
+    nonisolated static func estimateDisplayImage(from image: LinearImage,
+                                                 preset: ExportPreset) -> DisplayImage {
+        let w = image.width, h = image.height
+        let bitDepth = preset.effectiveBitDepth
+        let primaries = preset.colorSpace
+        let linear = LinearPixels(width: w, height: h, rgba: image.rgba, primaries: primaries)
+        if preset.isHDR {
+            if preset.hdrKind == .hlg || preset.hdrKind == .pq {
+                return DisplayImage(width: w, height: h, rgba: image.rgba,
+                                    primaries: primaries, bitDepth: bitDepth, linear: linear)
+            }
+            return linear.displaySDR(bitDepth: bitDepth, toneMap: .global)
+        }
+        if preset.appliesSDRToneMap {
+            return linear.displaySDR(bitDepth: bitDepth, toneMap: .global)
+        }
+        return linear.displaySDR(bitDepth: bitDepth)
+    }
+
+    /// 787 — centre crop of a `LinearImage` to at most 512 px on each side (no resampling, so the
+    /// patch keeps the photograph's real noise).
+    nonisolated static func estimatePatch(from image: LinearImage,
+                                          maxEdge: Int = ExportFileSizeEstimate.maxPatchEdge) -> LinearImage {
+        let w = image.width, h = image.height
+        let pw = min(w, maxEdge), ph = min(h, maxEdge)
+        if pw == w && ph == h { return image }
+        let x0 = (w - pw) / 2, y0 = (h - ph) / 2
+        var out = [Float16](repeating: 0, count: pw * ph * 4)
+        let rowValues = pw * 4
+        for y in 0..<ph {
+            let src = ((y0 + y) * w + x0) * 4
+            let dst = y * rowValues
+            out.replaceSubrange(dst..<(dst + rowValues),
+                                with: image.rgba[src..<(src + rowValues)])
+        }
+        return LinearImage(width: pw, height: ph, rgba: out, colorSpace: image.colorSpace,
+                           decoderVersion: image.decoderVersion, orientation: .up)
     }
 
     /// 163 §1.6 — the conditional grey line under the half-size control. `nil` when the control is
@@ -1503,6 +1664,9 @@ public struct ExportSheetView: View {
                         if let megapixels = model.predictedMegapixelText {
                             predictedMegapixels(megapixels)
                         }
+                        if let estimate = model.sizeEstimateText {
+                            sizeEstimate(estimate)
+                        }
                         Spacer(minLength: 0)
                         if let trailingToggle {
                             rowToggle(trailingToggle, enabled: model.phase != .running, isLabel: false)
@@ -1596,6 +1760,18 @@ public struct ExportSheetView: View {
             .background(ExportRowGridProbeHost(kind: .accessory, rowID: "export.size.megapixels"))
     }
 
+    /// 787 — the pre-export estimate as an accessory on the existing size row (never a new
+    /// persistent row; absent while `sizeEstimateText == nil`, so the 301 hosted layout is unchanged).
+    private func sizeEstimate(_ estimate: String) -> some View {
+        Text(estimate)
+            .font(.system(size: ExportRowGrid.Font.hint, design: .monospaced))
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityIdentifier("export.size.estimate")
+            .background(ExportRowGridProbeHost(kind: .accessory, rowID: "export.size.estimate"))
+    }
+
     private var directoryRow: some View {
         ExportRowGridRow(
             rowID: "export.location.directory",
@@ -1683,6 +1859,26 @@ public struct ExportSheetView: View {
                 value: { EmptyView() },
                 unit: { EmptyView() },
                 accessory: { EmptyView() })
+            if model.showsTIFFCompression {
+                ExportRowGridRow(
+                    rowID: "export.tiffCompression",
+                    label: { rowLabel(Loc.t("压缩")) },
+                    control: {
+                        Picker("", selection: tiffCompressionBinding) {
+                            ForEach(model.tiffCompressionChoices, id: \.self) { compression in
+                                Text(compression.displayName).tag(compression)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .exportControlFont("export.tiffCompression", kind: .picker)
+                        .frame(maxWidth: .infinity)
+                        .disabled(model.phase == .running)
+                    },
+                    value: { EmptyView() },
+                    unit: { EmptyView() },
+                    accessory: { EmptyView() })
+            }
             ExportRowGridRow(
                 rowID: "export.metadata.level",
                 label: { rowLabel(Loc.t("元数据")) },
@@ -2323,6 +2519,11 @@ public struct ExportSheetView: View {
                 set: { model.selectBitDepth($0) })
     }
 
+    private var tiffCompressionBinding: Binding<TIFFCompression> {
+        Binding(get: { model.preset.tiffCompression },
+                set: { model.selectTIFFCompression($0) })
+    }
+
     private var ppiEnabledBinding: Binding<Bool> {
         Binding(get: { model.preset.ppi != nil },
                 set: { on in model.setPPI(on ? (model.preset.ppi ?? 240) : nil) })
@@ -2422,6 +2623,9 @@ public final class ExportSheetController: NSObject {
                                                                      sectionStore: sectionStore))
         super.init()
 
+        // 787 — the estimate samples the photo on screen: the loupe installs `healFrameProvider`
+        // (`frameState.image?.oriented()`), so the sheet reads the same upright linear frame.
+        model.sizeEstimateFrameProvider = { [weak session] in session?.healFrameProvider?() }
         model.onClose = { [weak self] in self?.dismiss() }
         model.onReveal = { urls in
             NSWorkspace.shared.activateFileViewerSelecting(urls)
@@ -2437,6 +2641,7 @@ public final class ExportSheetController: NSObject {
     public func present(in parent: NSWindow) {
         refreshItems()
         model.selectionCount = items.count
+        model.refreshSizeEstimate()
         if let existing = sheetWindow, existing.sheetParent != nil {
             return
         }

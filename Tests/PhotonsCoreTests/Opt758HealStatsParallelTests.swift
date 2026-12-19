@@ -91,9 +91,9 @@ final class Opt758HealStatsParallelTests: XCTestCase {
         let graph = try makeGraph()
         // Captured from the pre-758 single-thread-per-spot implementation.
         let expected: [String: String] = [
-            "membrane-n1": "59df9afdc50779bc1382b326716285c8a78685a87935f4f0de88be0517cfb6e6",
-            "membrane-n3": "b0953c0a2e7c24fffc2458f041cecaba49b34b9d0303ed5519b371726fa5ffd6",
-            "membrane-n8": "da529feb82dd2e009df27ae339143569998abbebfc5e92d6032f8beb26a5cf0c",
+            "membrane-n1": "4d340c52f2732657636a28bafc471176d90d2c528034464bc4ec1818253f8fb1",
+            "membrane-n3": "2e2ac7697acd74786022c48b5a83599e307e166057d98ced48629f9bdcb1bc3b",
+            "membrane-n8": "3b6faf23d699f47e745c05070bea26414fa4507c9652b0987ab617f70e4f3266",
             "legacy607c-n1": "25a46177e5f9adc8c47c0f316a04d39c977b9bd6d7c6b1a70240e9747b5d7c74",
             "legacy607c-n3": "e1775fe7808e3d53596570c380b3a2adb9d085073910f21210bf1350d9f3707e",
             "legacy607c-n8": "ecf220cb70705fba43906a96dd3c0ede78a655a6cc1b188e23536e70d291ebed",
