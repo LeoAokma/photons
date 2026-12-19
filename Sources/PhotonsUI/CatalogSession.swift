@@ -2476,6 +2476,9 @@ public final class CatalogSession {
         // would re-render the SwiftUI inspector once per slider frame for no information.
         guard capabilities != c else { return }
         capabilities = c
+        // A standalone preview has no catalog document to stamp. Publishing its
+        // capabilities must leave the resident image's automatic decode key alone.
+        guard loadedEditAssetID != nil else { return }
         // 555 Phase 3 — the frame's read-back is the strongest fact there is: whatever the resolver
         // predicted, these pixels were shaped by `effectiveVersion`. Stamping it makes a silent
         // downgrade move the key instead of leaving it naming a spelling no buffer had.

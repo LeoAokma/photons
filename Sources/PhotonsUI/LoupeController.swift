@@ -1160,11 +1160,12 @@ public final class LoupeController: NSViewController, HeadroomSource {
         let camera = viewport ?? jobViewport()
             ?? ImageSize(width: image.width, height: image.height)
         let document = session?.edit ?? frameSource?.edit ?? .neutral
-        // 194: the rung this frame draws is whichever buffer is resident, described by its **own**
-        // balance. Everything else about it (decoder version, detail amounts) is the document's, because
-        // that is what developed it; only the pair is read off the graph.
+        // Match the resident image even while a newly resolved decoder version or
+        // a change to detail settings is waiting for its first settled frame.
         var rungInputs = document.decodeInputs
         rungInputs.whiteBalance = frame.graph?.bufferWhiteBalance ?? .asShot
+        rungInputs.decoderVersion = frame.graphDecodeVersion
+        rungInputs.detail = frame.graphDetail
         return WhiteBalancePreviewRequest(
             target: target, token: 0, tickTime: CACurrentMediaTime(),
             edit: document,

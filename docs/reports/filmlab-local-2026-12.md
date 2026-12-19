@@ -53,3 +53,12 @@ FL-03 提交为 `2792f607`。
 
 - InspectorView、InspectorWorkspaceTabs、FilmInspector 及本地化将胶片模拟放在黑电平与明暗之间。默认“无”，可选 12 种片。选“无”或卡片复位清除本组，切换片种保留兼容设置。曝光步长 0.01，每次释放滑杆记录一次，回到 0 也单独提交。两个开关默认关。
 - 本轮在简体中文下运行 `swift test --disable-automatic-resolution --filter 'FilmInspectorTests|BlackLevelCardTests/testTheCardSits|InspectorWorkspaceTests|CurvePanelTests/test.*(Order|Workspace|Group|Card)|CopySheetCardTests'`，25 项通过。检查 276 pt 卡片在无、5207、UltraMax 400 下的显示。未跑全套、iPad 或实际照片窗口的手工操作。可独立回退入口，保留底层参数。
+
+FL-04 提交为 `ecb16a51`。
+
+## FL-05a　白平衡拖动预览
+
+FL-05 验证中发现的独立先决修复，基于 FL-04，无外部移植、PR 或 issue。初测使用 small-rggb.dng 时，已有三项白平衡测试与新增的分屏拖动测试失败。首次展示将独立预览的解码器从 auto 回写为 9，后续查不到同一张图。
+
+- CatalogSession 保留能力读回，仅向已载入的图库文档写回版本。LoupeController 白平衡预览根据当前帧的版本和细节设置复用解码结果。回退会影响 FL-05 的拖动预览。
+- 本轮以仓库的 small-rggb.dng 运行 `swift test --disable-automatic-resolution --filter 'WhiteBalancePreviewTests|DecoderPolicy555Tests|DecoderModelCardTests'`，40 项通过。含新解码设置尚未出图时的拖动测试，未跑全部机型或全套测试。
