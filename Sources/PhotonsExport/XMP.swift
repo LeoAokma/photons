@@ -461,9 +461,14 @@ public enum XMPWriter {
 
         // MARK: 1.7 effects
 
-        try write(metadata, "crs:PostCropVignetteAmount", zeroOrNil(e.vignetteAmount), &report)
+        // 794: the document's vignette travel is wider than Adobe's (amount −100…300,
+        // feather 0…350). `crs:` maps clamp to Adobe's own ranges so Lightroom keeps a legal
+        // value; the full number survives losslessly in `photons:settings` below.
+        let crsVignetteAmount = min(100.0, max(-100.0, e.vignetteAmount))
+        let crsVignetteFeather = min(100.0, max(0.0, e.vignetteFeather))
+        try write(metadata, "crs:PostCropVignetteAmount", zeroOrNil(crsVignetteAmount), &report)
         try write(metadata, "crs:PostCropVignetteMidpoint", e.vignetteMidpoint == 50 ? nil : number(e.vignetteMidpoint), &report)
-        try write(metadata, "crs:PostCropVignetteFeather", e.vignetteFeather == 50 ? nil : number(e.vignetteFeather), &report)
+        try write(metadata, "crs:PostCropVignetteFeather", e.vignetteFeather == 50 ? nil : number(crsVignetteFeather), &report)
         // 134: 圆度 has no field and is **not mapped** — the vignette is always circular. An imported
         // `crs:PostCropVignetteRoundness` is ignored (there is no matching document key), and this
         // writer deliberately emits none: the shape is not a parameter any more.

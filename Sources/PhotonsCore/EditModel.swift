@@ -2909,12 +2909,14 @@ public struct DetailGroup: Sendable, Equatable, Codable {
 /// The **ranges are the kernels' ranges** — a number the panel can produce and the shader cannot
 /// honour would be a slider that lies:
 ///
-///   · `vignetteAmount` −100…100 (`s3_vignette.metal`'s `gain`): negative darkens the corners,
-///     positive brightens them, 0 is the identity (the pass copies);
+///   · `vignetteAmount` −100…300 (`s3_vignette.metal`'s `gain`): negative darkens the corners,
+///     positive brightens them, 0 is the identity (the pass copies); 794 widened the travel past
+///     100 (300 = the kernel's 4× gain ceiling);
 ///   · `vignetteMidpoint` 0…100 — where the falloff's 50 % point sits on the half-diagonal scale:
 ///     0 = the centre (the whole frame darkens), 100 = the corner (`norm = 0.5·hypot(w, h)` makes
 ///     the corner 1.0 at every aspect ratio; 134);
-///   · `vignetteFeather` 0…100 — how soft the transition is (the kernel clamps it to 2…100 %);
+///   · `vignetteFeather` 0…350 — how soft the transition is (the kernel clamps it to 2…350 %;
+///     794 widened the travel past 100 %);
 ///
 /// The vignette is always circular (134, user 2026-10-29): the removed 圆度 field is an unknown key
 /// to this decoder and is ignored, so an old document still opens and renders with the pure-circle
@@ -2933,9 +2935,9 @@ public struct DetailGroup: Sendable, Equatable, Codable {
 /// Nothing here is a second copy of a value the shader also holds: the defaults are the shader's
 /// neutral, and `keyString`/`grainKeyString` are built from these fields only.
 public struct EffectsGroup: Sendable, Equatable, Codable {
-    public var vignetteAmount: Double      // -100…100, default 0 (negative = darker corners)
+    public var vignetteAmount: Double      // -100…300, default 0 (negative = darker corners; 300 = 4× gain)
     public var vignetteMidpoint: Double    // 0…100, default 50; 100 = the corner (half diagonal)
-    public var vignetteFeather: Double     // 0…100, default 50
+    public var vignetteFeather: Double     // 0…350, default 50 (kernel clamps 2…350%)
     /// 颗粒的**数量** (0…100, default 0). Kept under its original key `grain` so every document
     /// written before S3.7 re-encodes byte for byte (schema 5's `blackOffset` discipline).
     public var grain: Double

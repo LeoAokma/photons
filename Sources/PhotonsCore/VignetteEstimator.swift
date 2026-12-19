@@ -9,11 +9,13 @@ import Foundation
 /// of the transition band in percent (the kernel clamps it to ≥ 2 %). `nil` means there is no
 /// significant, fittable vignette — we never write a fake `0`.
 public struct VignetteEstimate: Sendable, Equatable {
-    /// 0…100, written to `effects.vignetteAmount` (positive = brighten the corners).
+    /// 0…300, written to `effects.vignetteAmount` (positive = brighten the corners; 794 widened
+    /// the travel past 100 to the kernel's 4× gain ceiling).
     public let amount: Double
     /// 0…100, written to `effects.vignetteMidpoint`.
     public let midpoint: Double
-    /// 2…100, written to `effects.vignetteFeather` (the kernel clamps feather to ≥ 2 %).
+    /// 2…350, written to `effects.vignetteFeather` (the kernel clamps feather to 2…350 %; 794
+    /// widened the travel past 100 %).
     public let feather: Double
     /// Gain of the fitted model at `d = 1` (the corner), computed from the unrounded optimum;
     /// diagnostic only.
@@ -192,19 +194,20 @@ public enum VignetteEstimator {
         // c = 0 ⇒ logG = 0: the best achievable residual of the flat model.
         let flatVariance = centeredY.reduce(0) { $0 + $1 * $1 } / Double(binN)
         let flatResidual = flatVariance.squareRoot()
+        // 794: a perfectly flat radial profile has nothing to fit. The old grid happened to keep
+        // c = 0 via strict `<`, but the extended c range lets a large-c candidate whose logG is
+        // constant across bins cancel to 0 by floating-point rounding; refuse up front instead.
+        guard flatVariance > 1e-24 else { return nil }
 
         /// Cost = variance over valid bins of `logY + logG(c, m, f)`, using the kernel's exact
-        /// gain formula (`logG = log(1 + c * smoothstep(m − hw, m + hw, d))`).
+        /// gain formula (`logG = log(1 + c * smoothstep(m − hw, m + hw, d))`). 794: `t` is the
+        /// smoothstep per bin, precomputed once per (m, f) so the c-loop only pays for `log1p`.
         @inline(__always)
-        func variance(c: Double, m: Double, f: Double) -> Double {
-            let hw = halfWidth(midpoint: m, feather: f)
-            let lo = m - hw
-            let hi = m + hw
+        func variance(c: Double, t: [Double]) -> Double {
             var sumLogG = 0.0
             var sumSquaredDeviation = 0.0
             for i in 0..<binN {
-                let t = smoothstep(lo, hi, dCenters[i])
-                let logG = c == 0 ? 0.0 : log1p(c * t)
+                let logG = c == 0 ? 0.0 : log1p(c * t[i])
                 let dev = centeredY[i] + logG
                 sumLogG += logG
                 sumSquaredDeviation += dev * dev
@@ -214,17 +217,33 @@ public enum VignetteEstimator {
             return max(0.0, sumSquaredDeviation / Double(binN) - meanLogG * meanLogG)
         }
 
-        // Coarse grid: m 0…1, f 0.02…1, c 0…1, all at 0.02.
-        let steps = Int((1.0 / coarseStep).rounded()) // 50
+        // Smoothstep stations per (m, f), in bin order.
+        var tPerBin = [Double](repeating: 0.0, count: binN)
+        @inline(__always)
+        func fillT(m: Double, f: Double) {
+            let hw = halfWidth(midpoint: m, feather: f)
+            let lo = m - hw
+            let hi = m + hw
+            for i in 0..<binN {
+                tPerBin[i] = smoothstep(lo, hi, dCenters[i])
+            }
+        }
+
+        // 794 coarse stations: m 0…1 (51), f 0.02…1.00 at 0.02 (50) + 1.05…3.50 at 0.05 (50),
+        // c 0…1.00 at 0.02 (51) + 1.05…3.00 at 0.05 (40). The old-range stations are first and
+        // unchanged, so old-range results stay bit-identical.
+        let mStations: [Double] = (0...50).map { Double($0) * coarseStep }
+        var fStations: [Double] = (1...50).map { Double($0) * coarseStep }
+        fStations += (21...70).map { Double($0) * 0.05 }
+        var cStations: [Double] = (0...50).map { Double($0) * coarseStep }
+        cStations += (21...60).map { Double($0) * 0.05 }
         var bestCost = Double.infinity
         var bestC = 0.0, bestM = 0.0, bestF = 0.02
-        for mi in 0...steps {
-            let m = Double(mi) * coarseStep
-            for fi in 1...steps {
-                let f = Double(fi) * coarseStep
-                for ci in 0...steps {
-                    let c = Double(ci) * coarseStep
-                    let cost = variance(c: c, m: m, f: f)
+        for m in mStations {
+            for f in fStations {
+                fillT(m: m, f: f)
+                for c in cStations {
+                    let cost = variance(c: c, t: tPerBin)
                     if cost < bestCost {
                         bestCost = cost
                         bestC = c
@@ -235,15 +254,16 @@ public enum VignetteEstimator {
             }
         }
 
-        // Fine grid: ±0.02 around the coarse optimum at 0.002, clamped to the parameter ranges.
+        // Fine grid: ±0.02 around the coarse optimum at 0.002, clamped to the 794 ranges.
         let fineSteps = Int((fineHalfWidth / fineStep).rounded()) // 10
         for mi in -fineSteps...fineSteps {
             let m = min(1.0, max(0.0, bestM + Double(mi) * fineStep))
             for fi in -fineSteps...fineSteps {
-                let f = min(1.0, max(0.02, bestF + Double(fi) * fineStep))
+                let f = min(3.5, max(0.02, bestF + Double(fi) * fineStep))
+                fillT(m: m, f: f)
                 for ci in -fineSteps...fineSteps {
-                    let c = min(1.0, max(0.0, bestC + Double(ci) * fineStep))
-                    let cost = variance(c: c, m: m, f: f)
+                    let c = min(3.0, max(0.0, bestC + Double(ci) * fineStep))
+                    let cost = variance(c: c, t: tPerBin)
                     if cost < bestCost {
                         bestCost = cost
                         bestC = c
@@ -259,9 +279,9 @@ public enum VignetteEstimator {
         let hw = halfWidth(midpoint: bestM, feather: bestF)
         let cornerT = smoothstep(bestM - hw, bestM + hw, 1.0)
         let cornerGain = 1.0 + bestC * cornerT
-        let amount = min(100.0, max(0.0, (bestC * 100.0).rounded()))
+        let amount = min(300.0, max(0.0, (bestC * 100.0).rounded()))
         let midpoint = min(100.0, max(0.0, (bestM * 100.0).rounded()))
-        let feather = min(100.0, max(2.0, (bestF * 100.0).rounded()))
+        let feather = min(350.0, max(2.0, (bestF * 100.0).rounded()))
 
         // Reject rather than write a guess: less than 2 slider units of correction, a fit that
         // leaves more than ~12 % gain residual, or a fit no flatter than the uncorrected profile.

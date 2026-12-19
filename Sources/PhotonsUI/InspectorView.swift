@@ -2182,12 +2182,15 @@ public struct InspectorView: View {
     ///
     /// All three are `.linear`: S3c runs in the scene-linear chain (116), so 060's yellow would claim
     /// a decode parameter and 071's red a scene-linear one; the card paints them red.
+    ///
+    /// 794 — 放宽暗角三参数范围：amount 到 300（内核 gain 上限 4×）、midpoint 仍 0…100、
+    /// feather 到 350 %（内核 clamp 到 2…350 %）。内核与自动估计同步扩范围。
     public static let vignetteRows: [ToneRow] = [
-        ToneRow(title: Loc.t("暗角"), range: -100 ... 100, format: "%.0f", shape: .linear,
+        ToneRow(title: Loc.t("暗角"), range: -100 ... 300, format: "%.0f", shape: .linear,
                 keyPath: \.effects.vignetteAmount),
         ToneRow(title: Loc.t("暗角中点"), range: 0 ... 100, format: "%.0f", shape: .linear,
                 keyPath: \.effects.vignetteMidpoint),
-        ToneRow(title: Loc.t("暗角羽化"), range: 0 ... 100, format: "%.0f", shape: .linear,
+        ToneRow(title: Loc.t("暗角羽化"), range: 0 ... 350, format: "%.0f", shape: .linear,
                 keyPath: \.effects.vignetteFeather),
     ]
 
