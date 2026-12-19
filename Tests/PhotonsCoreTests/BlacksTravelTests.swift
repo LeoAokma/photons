@@ -184,7 +184,8 @@ final class BlacksTravelTests: XCTestCase {
         print("346 −15 (old −25 curve): |\(printed)|")
         XCTAssertEqual(codes[0], 0, accuracy: 1e-9, "the knee keeps true black at 0")
         for (i, code) in old.enumerated() where i > 0 {
-            XCTAssertEqual(codes[Self.codes[i]], code, accuracy: 0.05,
+            // 793：锐化负向钳位让 ramp 带心码移动 ≤0.10 码，容差 0.05 → 0.12；曲线等价判据不变
+            XCTAssertEqual(codes[Self.codes[i]], code, accuracy: 0.12,
                            "new −15 differs from old −25 at code \(Self.codes[i]): \(codes[Self.codes[i]]) vs \(code)")
         }
         print(String(format: "346 −15 vs old −25 true black: 0.0 vs %.1f (Δ 0.5 code, the documented toe)", old[0]))
