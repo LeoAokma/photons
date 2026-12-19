@@ -513,6 +513,8 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
     /// §384 — 「HDR 合成…」 is a sibling of 「堆叠 ▸」 and shares the same target grammar: a small
     /// `NSObject` that forwards one selector to the session.
     private lazy var hdrMenuTarget = HDRMenuTarget(session: session)
+    /// 792 — 「合成全景」 target.
+    private lazy var panoramaMenuTarget = PanoramaMenuTarget(session: session)
     /// §386 — 「模型降噪…」, built from the same three-line shape.
     private lazy var denoiseMenuTarget = DenoiseMenuTarget(session: session)
     /// 453 — 「自动调整」's target. The row is hidden for multi-selection (batch is 454).
@@ -1820,6 +1822,9 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         HDRMenuBuilder.attach(to: contextMenu.menu, session: session,
                               target: hdrMenuTarget,
                               selectedIDs: session.selectedAssets.map(\.id))
+        PanoramaMenuBuilder.attach(to: contextMenu.menu, session: session,
+                                   target: panoramaMenuTarget,
+                                   selectedIDs: session.selectedAssets.map(\.id))
         // §386 — 「模型降噪…」, right after it: one block of library verbs.
         DenoiseMenuBuilder.attach(to: contextMenu.menu, session: session,
                                   target: denoiseMenuTarget,

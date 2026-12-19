@@ -72,7 +72,8 @@ let package = Package(
         // `HDRMergeService` — the GPLv3 `hdrmerge-swift` binary is spawned as a child process by that
         // module, never linked, so this edge keeps Photons MIT.
         .target(name: "PhotonsUI", dependencies: ["PhotonsCore", "PhotonsExport", "PhotonsCatalog",
-                                                  "PhotonsExtensions", "PhotonsLocalization"],
+                                                  "PhotonsExtensions", "PhotonsLocalization",
+                                                  "PhotonsPanorama"],
                 resources: []),
         .executableTarget(name: "PhotonsApp", dependencies: ["PhotonsCore", "PhotonsExport", "PhotonsCatalog",
                                                              "PhotonsUI", "PhotonsLocalization"]),
@@ -82,7 +83,7 @@ let package = Package(
         .testTarget(name: "PhotonsPanoramaTests", dependencies: ["PhotonsPanorama", "PhotonsCore"]),
         .testTarget(name: "PhotonsCatalogTests", dependencies: ["PhotonsCatalog", "PhotonsCore"]),
         .testTarget(name: "PhotonsUITests", dependencies: ["PhotonsUI", "PhotonsCatalog", "PhotonsExtensions",
-                                                            "PhotonsLocalization"]),
+                                                            "PhotonsLocalization", "PhotonsPanorama"]),
     ],
     // M0 keeps Swift 5 language mode: CIRAWFilter/MTLTexture are not Sendable and
     // strict-concurrency churn would bury the acceptance harness we are building here.
