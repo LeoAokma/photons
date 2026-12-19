@@ -10,7 +10,8 @@ public enum LinearDNGWriter {
     public static func write(image: CIImage, context: CIContext, to url: URL,
                              manifest: Data? = nil,
                              cancellation: PanoramaCancellation = .init(),
-                             progress: PanoramaEngine.Progress = { _ in }) throws {
+                             progress: PanoramaEngine.Progress = { _ in },
+                             markPanorama: Bool = false) throws {
         try cancellation.check()
 
         let rawExtent = image.extent
@@ -88,19 +89,26 @@ public enum LinearDNGWriter {
             }
         }
 
-        // Optional manifest goes into XMP tag 700. No other XMP field is written.
+        // Optional manifest goes into XMP tag 700. A marked panorama also carries photonsPano:ImageType.
         try cancellation.check()
         var xmpData: Data?
-        if let manifest {
+        if manifest != nil || markPanorama {
             let metadata = CGImageMetadataCreateMutable()
             _ = CGImageMetadataRegisterNamespaceForPrefix(
                 metadata,
-                "https://photons.app/ns/panorama/1.0/" as CFString,
-                "photonsPano" as CFString,
+                PhotonsPanoramaLabel.namespace as CFString,
+                PhotonsPanoramaLabel.prefix as CFString,
                 nil)
-            _ = CGImageMetadataSetValueWithPath(
-                metadata, nil, "photonsPano:Manifest" as CFString,
-                PanoramaMetadataPacket.string(manifest) as CFString)
+            if let manifest {
+                _ = CGImageMetadataSetValueWithPath(
+                    metadata, nil, "photonsPano:Manifest" as CFString,
+                    PanoramaMetadataPacket.string(manifest) as CFString)
+            }
+            if markPanorama {
+                _ = CGImageMetadataSetValueWithPath(
+                    metadata, nil, PhotonsPanoramaLabel.path as CFString,
+                    PhotonsPanoramaLabel.value as CFString)
+            }
             guard let xmp = CGImageMetadataCreateXMPData(metadata, nil) as Data? else {
                 throw PanoramaFailure("无法生成线性 DNG 的 XMP 元数据")
             }
@@ -211,7 +219,8 @@ public enum LinearDNGWriter {
         ]
 
         let initialHeader = makeHeader(root: rootEntries, sub: subEntries, thumbnail: thumbnail,
-                                       tileOffsets: tileOffsets, tileByteCounts: tileByteCounts)
+                                       tileOffsets: tileOffsets, tileByteCounts: tileByteCounts,
+                                       markPanorama: markPanorama)
 
         let fm = FileManager.default
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -278,7 +287,8 @@ public enum LinearDNGWriter {
 
             try cancellation.check()
             let finalHeader = makeHeader(root: rootEntries, sub: subEntries, thumbnail: thumbnail,
-                                         tileOffsets: tileOffsets, tileByteCounts: tileByteCounts)
+                                         tileOffsets: tileOffsets, tileByteCounts: tileByteCounts,
+                                         markPanorama: markPanorama)
             try handle.seek(toOffset: 0)
             try handle.write(contentsOf: finalHeader)
             try handle.synchronize()
@@ -328,9 +338,17 @@ public enum LinearDNGWriter {
     }
 
     private static func makeHeader(root: [Entry], sub: [Entry], thumbnail: Data,
-                                   tileOffsets: [UInt32], tileByteCounts: [UInt32]) -> Data {
+                                   tileOffsets: [UInt32], tileByteCounts: [UInt32],
+                                   markPanorama: Bool = false) -> Data {
         var rootEntries = root
         var subEntries = sub
+        var exifEntries: [Entry] = []
+        if markPanorama {
+            let comment = Data([0x41, 0x53, 0x43, 0x49, 0x49, 0x00, 0x00, 0x00])
+                + Data(PhotonsPanoramaLabel.comment.utf8)
+            exifEntries = [Entry(tag: 37510, type: 7, count: UInt32(comment.count), data: comment)]
+            rootEntries.append(Entry(tag: 34665, type: 4, count: 1, data: le32(0)))
+        }
 
         func replace(_ entries: inout [Entry], tag: UInt16, type: UInt16,
                      count: Int, data: Data) {
@@ -346,21 +364,29 @@ public enum LinearDNGWriter {
 
         rootEntries.sort { $0.tag < $1.tag }
         subEntries.sort { $0.tag < $1.tag }
+        if markPanorama { exifEntries.sort { $0.tag < $1.tag } }
 
         let rootIFDSize = 2 + rootEntries.count * 12 + 4
         let subOffset = align4(8 + rootIFDSize)
         let subIFDSize = 2 + subEntries.count * 12 + 4
-        let payloadStart = align4(subOffset + subIFDSize)
+        let exifOffset = align4(subOffset + subIFDSize)
+        let exifIFDSize = markPanorama ? (2 + exifEntries.count * 12 + 4) : 0
+        let payloadStart = align4(exifOffset + exifIFDSize)
 
         var cursor = payloadStart
         var rootPayloadOffsets: [UInt16: Int] = [:]
         var subPayloadOffsets: [UInt16: Int] = [:]
+        var exifPayloadOffsets: [UInt16: Int] = [:]
         for entry in rootEntries where entry.data.count > 4 {
             rootPayloadOffsets[entry.tag] = cursor
             cursor = align4(cursor + entry.data.count)
         }
         for entry in subEntries where entry.data.count > 4 {
             subPayloadOffsets[entry.tag] = cursor
+            cursor = align4(cursor + entry.data.count)
+        }
+        for entry in exifEntries where entry.data.count > 4 {
+            exifPayloadOffsets[entry.tag] = cursor
             cursor = align4(cursor + entry.data.count)
         }
         let thumbOffset = align4(cursor)
@@ -374,6 +400,9 @@ public enum LinearDNGWriter {
         }
         patchInlineLong(&rootEntries, tag: 273, value: UInt32(thumbOffset))
         patchInlineLong(&rootEntries, tag: 330, value: UInt32(subOffset))
+        if markPanorama {
+            patchInlineLong(&rootEntries, tag: 34665, value: UInt32(exifOffset))
+        }
 
         var out = Data()
         out.append(contentsOf: [0x49, 0x49, 0x2A, 0x00])
@@ -398,6 +427,9 @@ public enum LinearDNGWriter {
 
         appendIFD(rootEntries, offsets: rootPayloadOffsets, at: 8)
         appendIFD(subEntries, offsets: subPayloadOffsets, at: subOffset)
+        if markPanorama {
+            appendIFD(exifEntries, offsets: exifPayloadOffsets, at: exifOffset)
+        }
 
         while out.count < payloadStart { out.append(0) }
         for entry in rootEntries where entry.data.count > 4 {
@@ -405,6 +437,10 @@ public enum LinearDNGWriter {
             while out.count % 4 != 0 { out.append(0) }
         }
         for entry in subEntries where entry.data.count > 4 {
+            out += entry.data
+            while out.count % 4 != 0 { out.append(0) }
+        }
+        for entry in exifEntries where entry.data.count > 4 {
             out += entry.data
             while out.count % 4 != 0 { out.append(0) }
         }
