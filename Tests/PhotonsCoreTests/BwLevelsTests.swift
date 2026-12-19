@@ -176,8 +176,9 @@ final class BwLevelsTests: XCTestCase {
     private static let pinnedBlacksMinus25 = "c40b36d28b3400e9489527ed6dbf041711db5fd0091e7c7b868c02b3d4bbeacb"   // blacks −25
     private static let pinnedBlacksMinus50 = "91fa6516a40132ccea900b50ce547839e2bd10e79bd757a86dbdea9e413f8bc1"   // blacks −50
 
-    private static let pinnedNeutralHash = "496bfbc9bfa7292ab6259d65a1f9817f7669a71df3f851ef7ba5ca9c1615bde8"
-    private static let pinnedExposureHash = "efcea998f18e88fa6d09abbbebad3a002e3471acdbd760d7e591e01c56cc59db"
+    // 793 锐化负向钳到块暗端：neutral 496bfbc9…→77e11b6c…；exposure efcea998…→aa69233a…。
+    private static let pinnedNeutralHash = "77e11b6c61daa8914ef2e71c75db264b5adcfa8392ef3b9d1b60b4208cb9f254"
+    private static let pinnedExposureHash = "aa69233ab4f0665f260bbe15e6d332888adbddfe39a000822305559a53915c97"
 
     func testNeutralLevelsAreByteIdenticalToTheRecordedIdentity() throws {
         // Mixed fixture: true black, sub-black, mid-grey, near-white.

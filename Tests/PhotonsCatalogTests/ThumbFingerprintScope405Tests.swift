@@ -106,14 +106,16 @@ final class ThumbFingerprintScope405Tests: XCTestCase {
     // rebuild of the HD cache; the legacy/preview families are untouched (their keys carry no
     // document and no policy).
 
+    // 793 锐化负向钳到块暗端（sharpen 4→5）：neutral 983169dd…→5291c64b…；
+    // cropped 2b0e2ec8…→a7590952…；dehaze 8127d2d5…→f222c9e2…。
     func testTheNeutralDocumentFingerprintIsByteIdenticalToToday() {
         XCTAssertEqual(ThumbRecipe.editFingerprint(.neutral),
-                       "983169dd351aceef37e774ca948240a04d304f812d2f9112249f0434fe3d7e89")
+                       "5291c64b3e751cb3260ac4352d8de0ac97b4fef4de507783825388c81f6660a1")
     }
 
     func testACroppedAndRotatedDocumentFingerprintIsByteIdenticalToToday() {
         XCTAssertEqual(ThumbRecipe.editFingerprint(cropped),
-                       "2b0e2ec89fea216a046246cc36b739adce043bbd852f104724168e190d7eca61")
+                       "a7590952a566715b7c7c701572b86fa7a2d2d7e8ef94c968d31ad093c0e27eaf")
     }
 
     /// ③ today's key of a document that **runs** dehaze. 417 re-recorded it: `dehaze` moved 11 → 12
@@ -125,7 +127,7 @@ final class ThumbFingerprintScope405Tests: XCTestCase {
     /// decoder-policy token (see ①–③ above).
     func testADehazeOnlyEditChangesTheFingerprint() {
         XCTAssertEqual(ThumbRecipe.editFingerprint(dehazed),
-                       "8127d2d5c1cd9283b1fe7987cc76ec67e4c78f042fcf5f1fb6890318a98d54f5")
+                       "f222c9e2093866ea75724fa44098d4c60654cd3f16f48dc232a1fcdc0fe8f786")
         // …and it is genuinely a different key from neutral, i.e. ① is not passing by accident.
         XCTAssertNotEqual(ThumbRecipe.editFingerprint(dehazed),
                           ThumbRecipe.editFingerprint(.neutral))

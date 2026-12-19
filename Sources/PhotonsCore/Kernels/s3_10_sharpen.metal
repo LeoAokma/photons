@@ -21,7 +21,7 @@ using namespace metal;
 //     d        = d_wide + t·d_fine               t = sharpDetail / 100
 //     m        = smoothstep(g0, g1, |∇G_wide|)   the edge mask
 //     ω        = mix(1, m, masking / 100)        masking = 0 → ω = 1 (sharpen everything)
-//     Δ        = clamp(A·ω·d, −allow, +allow)    A = sharpAmount / 100
+//     Δ        = clamp(A·ω·d, max(−allow, lo − I), +allow)   A = sharpAmount / 100
 //     out      = rgb + Δ
 //
 // `t = 0` is why 「detail = 0 只放大 ≥ 4 px 结构」 is a fact and not a hope: the 1–2 px band only ever
@@ -34,10 +34,16 @@ using namespace metal;
 //
 //     allow = min(A · 8/255, A · (hi − lo))       lo/hi = the 4×4 block's range of I
 //
+// The negative side has a second bound, `lo − I` (793): Δ may not push a pixel below the dark end of
+// its own 4×4 block. Without it a dark pixel beside a bright neighbour can get a `rangeBudget` of
+// 0.2–0.3 linear from the bilinearly upsampled block range and be driven to ≤ 0, where the output
+// clamp turns it into exact black strips. `lo ≤ I` always holds, so this bound is never positive and
+// leaves the positive side untouched.
+//
 // In a flat block `hi == lo`, so `allow == 0` and nothing moves there — the halo is clipped by the
 // picture's own local range rather than by a constant. The same limiter is the noise guard: a *noisy*
 // flat block has `hi − lo ≈ 4σ_noise`, which is far above `8·A/255`, so the 8-code knee is what
-// applies and `masking = 0` still amplifies noise (the 反证 in §3 wants ≥ +20 %).
+// applies and `masking = 0` still amplifies noise (the 反证 in §3 wants ≥ +12 %).
 //
 // ## Parameters
 //
@@ -421,6 +427,11 @@ kernel void s3_10_sharpen_apply(texture2d<float, access::read> src [[texture(0)]
     //
     // In a **constant** block `hi == lo`, so both halves are 0 and nothing moves: the 3 px-from-an-edge
     // bound of §3 is the range half's work, not a separate guard.
+    //
+    // 793 — the negative side is additionally bounded by `lo − I`: a negative lobe may not take the
+    // pixel below the dark end of its own block (`lo ≤ I`, so the bound is always ≤ 0 and the positive
+    // side is unchanged). This is what stops a dark pixel next to a bright block from being crushed to
+    // 0 and clipped into a pure-black strip by the output clamp below.
     int q = max(p.b.z, 1);
     float2 uv = float2((float(x) + 0.5) / (float(q) * float(p.c.x)),
                        (float(y) + 0.5) / (float(q) * float(p.c.y)));
@@ -429,7 +440,7 @@ kernel void s3_10_sharpen_apply(texture2d<float, access::read> src [[texture(0)]
     float edgeBudget = s3_10_code_allowance(I, p.f.y);
     float rangeBudget = 0.5 * max(hi - lo, 0.0);
     float allowance = A * mix(rangeBudget, edgeBudget, m);
-    float delta = clamp(raw, -allowance, allowance);
+    float delta = clamp(raw, max(-allowance, lo - I), allowance);
 
     // 320 — **the clamp the user was hitting.** This line used to be `clamp(rgb + delta, 0.0, 4.0)`
     // and the pass is on by default (`SharpenGroup` rests at amount 50, 314), so every document's

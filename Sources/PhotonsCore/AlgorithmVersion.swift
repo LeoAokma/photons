@@ -379,7 +379,11 @@ public enum StageAlgorithmVersion {
     /// pixels** (`max(1, round(2·S))`) instead of a fixed 2 canvas px. Both change the pixels of the
     /// same document at every rung below 1:1 and above it; S = 1 is value-identical to 2, so the
     /// golden images do not move.
-    public static let sharpen = 4
+    ///
+    /// **5** — 793: the negative Δ is clamped to the dark end of the pixel's 4×4 block (`lo − I`), so a
+    /// dark pixel next to a bright block can no longer be crushed to exact black. Positive Δ is
+    /// unchanged, but every frame with a negative lobe could move, so the generation moves 4 → 5.
+    public static let sharpen = 5
     /// **3** — 134: the radius is normalised to half the **diagonal** (the corner is 1.0 at every
     /// aspect ratio), the contour is always circular (the `roundness` field is gone), and `midpoint`
     /// now spans centre → corner (`inner = mid/100`, was `mix(0.25, 1.05, …)` measured in half the

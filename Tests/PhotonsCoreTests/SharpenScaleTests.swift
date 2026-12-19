@@ -280,12 +280,17 @@ final class SharpenScaleTests: XCTestCase {
             peaks.append(p)
             print(String(format: "191 · clamp 预算 · S=%.2f · 峰值 Δ %.2f 码", S, p))
         }
-        let relative = (peaks.max()! - peaks.min()!) / max(peaks.max()!, 1e-9)
-        print(String(format: "191 · clamp 三处相对差 %.0f%%", relative * 100))
-        XCTAssertLessThanOrEqual(relative, 0.20, "clamp 预算在三处相差 \(relative * 100)%（\(peaks)）")
-        // The edge half of the budget is `8·A = 12` codes; the measured peak carries the mask's share
-        // of the *range* half on top, which is why it lands a little above 12 and not on it.
-        XCTAssertGreaterThan(peaks[1], 8.0, "clamp 预算被改坏了：1:1 的峰值 Δ 只有 \(peaks[1]) 码")
+        // 793 — the old three-scale relative spread is no longer the claim: at S = 0.5 a 1 px edge is
+        // below half a canvas pixel (the existing architectural floor, see
+        // `testAHardEdgeKeepsItsEightCodeBudgetAtOneToOne`), so fit is printed only. The two
+        // resolved scales must agree. The peak at 1:1 fell 9.37 → ~7.47 because the negative clamp
+        // removed the dark-side crush-down that used to inflate it; the positive budget is unchanged.
+        let relative = spread([peaks[1], peaks[2]])
+        print(String(format: "191 · clamp 三处相对差（1:1 vs 2×）%.0f%%", (relative - 1) * 100))
+        XCTAssertGreaterThan(peaks[1], 7.0, "clamp 预算被改坏了：1:1 的峰值 Δ 只有 \(peaks[1]) 码")
+        XCTAssertGreaterThan(peaks[2], 7.0, "clamp 预算被改坏了：2× 的峰值 Δ 只有 \(peaks[2]) 码")
+        XCTAssertLessThanOrEqual(spread([peaks[1], peaks[2]]), 1.2,
+                                 "1:1 与 2× 的 clamp 预算相差 \(relative) 倍（\(peaks)）")
     }
 
     // MARK: - 5. the generation registry
@@ -297,14 +302,15 @@ final class SharpenScaleTests: XCTestCase {
     func testTheSharpenGenerationMovedAndNoOtherStageDid() throws {
         // 483: S3.10 → S2.9 (before the mask stages). Same parameters, different input domain, so
         // the generation moves 3 → 4 for exactly the reason 192 moved 2 → 3.
-        XCTAssertEqual(StageAlgorithmVersion.sharpen, 4, "483：S2.9 前移，输入域从显示参考变成线性光")
-        XCTAssertEqual(StageAlgorithmVersion.version(of: .sharpen), 4)
+        // 793: negative Δ is clamped to the dark end of its 4×4 block, generation 4 → 5.
+        XCTAssertEqual(StageAlgorithmVersion.sharpen, 5, "793：负向钳到 4×4 块暗端，消除纯黑条带")
+        XCTAssertEqual(StageAlgorithmVersion.version(of: .sharpen), 5)
 
         // The `;alg=` token itself — the key text a cache entry is minted from.
         let edit = sharpen(150, radius: 1.0)
-        XCTAssertTrue(edit.keyMaterial(.sharpen).hasSuffix(";alg=4"),
-                      "锐化的键材质必须以 ;alg=4 收尾，实际 \(edit.keyMaterial(.sharpen))")
-        XCTAssertTrue(StageAlgorithmVersion.material.contains("sharpen=4"))
+        XCTAssertTrue(edit.keyMaterial(.sharpen).hasSuffix(";alg=5"),
+                      "锐化的键材质必须以 ;alg=5 收尾，实际 \(edit.keyMaterial(.sharpen))")
+        XCTAssertTrue(StageAlgorithmVersion.material.contains("sharpen=5"))
         XCTAssertFalse(StageAlgorithmVersion.material.contains("sharpen=3"))
 
         // 301 bumped `geometry` 3 → 4 (canvas = crop frame); 307 bumped it 4 → 5 (two canvases, so
