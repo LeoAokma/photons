@@ -3,6 +3,20 @@ import PhotonsCore
 @testable import PhotonsCatalog
 
 final class HistogramCacheTests:XCTestCase {
+    func testNewBuildRecomputesHistogramEvenWithIdenticalEdit() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = HistogramCacheKey(thumbnail: .hdJPEG(contentHash: "photo", document: .neutral))
+        let snapshot = HistogramSnapshot(sample: LinearSample(width: 1, height: 1, rgba: [0.2, 0.4, 2, 1]),
+                                         canvas: ImageSize(width: 100, height: 100))
+        HistogramCache(root: root).store(snapshot, for: key)
+        let first = HistogramCache(root: root, previewBuild: "0.4.5-1")
+        XCTAssertNil(first.load(key))
+        first.store(snapshot, for: key)
+        XCTAssertEqual(HistogramCache(root: root, previewBuild: "0.4.5-1").load(key), snapshot)
+        XCTAssertNil(HistogramCache(root: root, previewBuild: "0.4.5-2").load(key))
+    }
+
     func testReopenEditInvalidationAndCorruptCacheRecovery() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}

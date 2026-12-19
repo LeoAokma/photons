@@ -607,11 +607,16 @@ public final class ThumbnailProvider: @unchecked Sendable {
     }
 
     private func offlineThumbnail(for asset: Asset, excluding key: ThumbKey, display: ImageSize) -> CGImage? {
-        if let data = cache.lastHDJPEG(forContent: asset.contentHash, excluding: key.digest),
+        if let data = cache.offlineData(for: key) {
+            if key.spec.isHDFamily, let image = Self.decodeJPEG(data, display: display) { return image }
+            if !key.spec.isHDFamily, let image = ThumbnailCache.decode(data) { return image }
+        }
+        if let data = cache.lastHDJPEG(excluding: key),
            let image = Self.decodeJPEG(data, display: display) { return image }
         for tier: ThumbTier in [.t1024, .t512, .t256] {
             let preview = ThumbKey.preview(for: asset, tier: tier)
-            if preview != key, let image = cache.image(for: preview) { return image }
+            if preview != key, let data = cache.data(for: preview) ?? cache.offlineData(for: preview),
+               let image = ThumbnailCache.decode(data) { return image }
         }
         return nil
     }
@@ -661,7 +666,7 @@ public final class ThumbnailProvider: @unchecked Sendable {
             rememberPlaceholder(image, for: hd.digest)
             return image
         }
-        if offline, let data = cache.lastHDJPEG(forContent: asset.contentHash, excluding: hd.digest),
+        if offline, let data = cache.offlineData(for: hd) ?? cache.lastHDJPEG(excluding: hd),
            let image = Self.decodeHDForPlaceholder(data) {
             return image
         }
@@ -678,6 +683,10 @@ public final class ThumbnailProvider: @unchecked Sendable {
                 guard let decoded = ThumbnailCache.decode(data),
                       let image = ThumbnailProvider.displayP3Image(decoded) else { continue }
                 rememberPlaceholder(image, for: preview.digest)
+                return image
+            }
+            if offline, let data = cache.offlineData(for: preview),
+               let decoded = ThumbnailCache.decode(data), let image = ThumbnailProvider.displayP3Image(decoded) {
                 return image
             }
         }

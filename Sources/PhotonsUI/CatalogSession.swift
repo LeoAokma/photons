@@ -72,6 +72,14 @@ public final class CatalogSession {
     /// Content-addressed thumbnail files for this library (`~/Library/Caches/Photons/<hash>/thumbs`).
     /// Owned by the session so every view shares one instance (and one set of cache counters).
     public private(set) var thumbnailCache: ThumbnailCache?
+    // SwiftPM test hosts and command-line tools do not carry the application's build.
+    @ObservationIgnored var previewBuild: String? = {
+        guard Bundle.main.bundleURL.pathExtension == "app",
+              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              !version.isEmpty, !build.isEmpty else { return nil }
+        return "\(version)-\(build)"
+    }()
 
     // MARK: selection
 
@@ -544,7 +552,7 @@ public final class CatalogSession {
         libraryURL = c.layout.packageURL
         // A missing cache directory is created by the initialiser; a failure here only means the
         // grid falls back to placeholders, which must not stop the library from opening.
-        thumbnailCache = try? ThumbnailCache(layout: c.layout)
+        thumbnailCache = try? ThumbnailCache(layout: c.layout, previewBuild: previewBuild)
         loadedEditAssetID = nil
         // Anything still pending belongs to the library we are leaving (043): write it before the
         // path changes, so a fast 打开另一个库 → 回来 does not lose the last click.

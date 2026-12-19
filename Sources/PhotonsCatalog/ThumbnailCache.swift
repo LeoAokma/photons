@@ -548,12 +548,19 @@ public final class ThumbnailCache {
     /// (§3).
     private var touched: Set<String> = []
 
-    public convenience init(layout: LibraryLayout, policy: TrimPolicy = TrimPolicy()) throws {
+    /// Each session owns its provider and in-memory keys. Qualify the on-disk file
+    /// independently so an upgrade cannot hit yesterday's bytes on first paint.
+    public let previewBuild: String?
+    private let buildSuffix: String
+
+    public convenience init(layout: LibraryLayout, policy: TrimPolicy = TrimPolicy(), previewBuild: String? = nil) throws {
         try self.init(root: layout.cacheDirectory.appendingPathComponent("thumbs", isDirectory: true),
-                      policy: policy)
+                      policy: policy, previewBuild: previewBuild)
     }
 
-    public init(root: URL, policy: TrimPolicy = TrimPolicy()) throws {
+    public init(root: URL, policy: TrimPolicy = TrimPolicy(), previewBuild: String? = nil) throws {
+        self.previewBuild = previewBuild
+        self.buildSuffix = previewBuild.map { "-" + String(sha256Hex($0).prefix(16)) } ?? ""
         self.root = root.standardizedFileURL
         self.policy = policy
         try fm.createDirectory(at: self.root, withIntermediateDirectories: true)
@@ -873,7 +880,37 @@ public final class ThumbnailCache {
 
     // MARK: paths
 
-    public func url(for key: ThumbKey) -> URL { key.relativePath(in: root) }
+    public func url(for key: ThumbKey) -> URL {
+        let base = key.relativePath(in: root)
+        guard !buildSuffix.isEmpty else { return base }
+        return base.deletingLastPathComponent().appendingPathComponent(key.digest + buildSuffix + "." + key.spec.fileExtension)
+    }
+
+    /// Match a single edit, tier and orientation revision across builds. Keep
+    /// the last preview until its replacement has been published successfully.
+    private func olderFiles(for key: ThumbKey) -> [URL] {
+        let current = url(for: key)
+        let dir = current.deletingLastPathComponent()
+        let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        let ext = "." + key.spec.fileExtension
+        return names.compactMap { name in
+            guard name != current.lastPathComponent, name.hasSuffix(ext), name.hasPrefix(key.digest) else { return nil }
+            let suffix = name.dropFirst(key.digest.count).dropLast(ext.count)
+            guard suffix.isEmpty || (suffix.count == 17 && suffix.first == "-" && suffix.dropFirst().allSatisfy(\.isHexDigit)) else { return nil }
+            let file = dir.appendingPathComponent(name)
+            guard let info = try? file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey]),
+                  info.isRegularFile == true, info.isSymbolicLink != true else { return nil }
+            return file
+        }
+    }
+
+    /// Read-only stand-in. Never put this into the current memory or histogram caches.
+    public func offlineData(for key: ThumbKey) -> Data? {
+        for file in olderFiles(for: key) {
+            if let data = try? Data(contentsOf: file), Self.payloadLooksComplete(data, for: key) { return data }
+        }
+        return nil
+    }
 
     public func exists(_ key: ThumbKey) -> Bool {
         fm.fileExists(atPath: url(for: key).path)
@@ -883,16 +920,21 @@ public final class ThumbnailCache {
     /// the current document has no preview. Shards are shared by unrelated photos:
     /// only accept an owner tag matching the full hash, never the directory alone.
     /// The caller must not publish these bytes under the current document's key.
-    public func lastHDJPEG(forContent contentHash: String, excluding digest: String) -> Data? {
+    public func lastHDJPEG(excluding request: ThumbKey) -> Data? {
+        let contentHash = request.contentHash
         guard !contentHash.isEmpty else { return nil }
         let key = ThumbKey.hdJPEG(contentHash: contentHash, document: .neutral)
+        let excluded = url(for: request)
         let shard = url(for: key).deletingLastPathComponent()
         let attributes: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]
         guard let files = try? fm.contentsOfDirectory(at: shard, includingPropertiesForKeys: Array(attributes),
                                                       options: .skipsHiddenFiles) else { return nil }
         let candidates: [(URL, Date)] = files.compactMap { file in
             guard file.pathExtension == ThumbSpec.hdJPEG.fileExtension,
-                  file.deletingPathExtension().lastPathComponent != digest,
+                  file != excluded,
+                  // Unversioned IIQ files from before the rotation fix cannot
+                  // be attributed to a known revision by the ownership tag alone.
+                  !request.isIIQ || file.deletingPathExtension().lastPathComponent.contains("-"),
                   let info = try? file.resourceValues(forKeys: attributes),
                   info.isRegularFile == true, info.isSymbolicLink != true,
                   Self.hdOwner(ofFileAt: file.path) == contentHash else { return nil }
@@ -1013,6 +1055,8 @@ public final class ThumbnailCache {
         if key.spec.isHDFamily {
             tagOwner(dest.path, contentHash: key.contentHash)
             retainNewestHDOnly(for: key)
+        } else if previewBuild != nil {
+            for old in olderFiles(for: key) { try? fm.removeItem(at: old) }
         }
     }
 
@@ -1060,6 +1104,9 @@ public final class ThumbnailCache {
                 }
             }
             for key in keys {
+                for old in olderFiles(for: key) {
+                    if (try? fm.removeItem(at: old)) != nil { removed += 1 }
+                }
                 let path = url(for: key)
                 guard fm.fileExists(atPath: path.path) else { continue }
                 if (try? fm.removeItem(at: path)) != nil { removed += 1 }
@@ -1162,12 +1209,12 @@ public final class ThumbnailCache {
         report.totalBefore = items.reduce(0) { $0 + $1.bytes }
 
         var keyOf: [String: ThumbKey] = [:]
-        for key in knownKeys { keyOf[key.digest] = key }
+        for key in knownKeys { keyOf[key.digest + buildSuffix] = key }
         let present = Set(items.map { $0.url.deletingPathExtension().lastPathComponent })
         // `hash|tier` pairs that already have a graph rendering on disk. A set, not a scan: this
         // sweep runs over 50k files and a nested loop would make it O(n²).
         var graphPresent: Set<String> = []
-        for key in knownKeys where key.pipeline == .graph && present.contains(key.digest) {
+        for key in knownKeys where key.pipeline == .graph && present.contains(key.digest + buildSuffix) {
             graphPresent.insert("\(key.contentHash)|\(key.tier.rawValue)")
         }
 
