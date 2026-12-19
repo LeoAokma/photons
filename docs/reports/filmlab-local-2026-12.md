@@ -8,7 +8,8 @@
 | FL-02 | 可切换、随胶片曝光变化的空间频率响应 | FL-01 |
 | FL-03 | 可切换、随片种和胶片曝光变化的颗粒 | FL-01，渲染顺序接 FL-02 |
 | FL-04 | Mac 右栏黑电平与明暗之间的胶片模拟卡片 | FL-01 至 FL-03 |
-| FL-05 | 全局原片与编辑结果对比 | 复用原有分屏，验证 FL-01 至 FL-04 |
+| FL-05a | 白平衡预览跟随驻留图像，修复首次展示后找不到解码结果的问题 | FL-05 验证期间独立修复 |
+| FL-05 | 全局原片与编辑结果对比 | FL-05a，复用原有分屏，验证 FL-01 至 FL-04 |
 | FL-06 | 本机发行构建、核对、备份、替换和启动记录 | FL-01 至 FL-05 |
 
 可用 `git log --oneline --grep='^FL-'` 查找本记录对应的提交。回退按后文记录的依赖逆序执行。
@@ -73,3 +74,24 @@ FL-05a 提交为 `89747429`。
 - EditModel 让原片采用新照片默认设置，保留构图和文档元数据。LoupeController 和 ComparisonOriginal 在自定义白平衡、手动解码版本或解码端细节调整下，异步取得原始显影，独立缓存同一照片和分辨率的原片，避免分隔线每次移动重新解码。白平衡拖动预览沿用分屏，缩放过渡避免用已编辑底图填充原片区域。
 - 本次用 small-rggb.dng 执行 `swift test --disable-automatic-resolution --filter 'BeforeAfterTests|BeforeAfterUITests|LoupeCompareSessionTests|CompareOriginalKeepsGeometry546Tests|FilmComparisonTests|TopBarChrome423Tests|TopBarStatusClusterTests|WhiteBalancePreviewTests'`，界面 49 项、核心 9 项通过。包含 Metal 两侧逐点比对、独立白平衡与降噪原片、异步全分辨率窗口显示、按键和按钮同步、历史及解码次数。
 - 双份显影会增加首次显示等待和内存开销。原片采用 Photons 默认显影和默认锐化，裁切、旋转、透视与编辑侧对齐。未跑 151 MP 实照、iPad 或全套。可独立回退本项，保留下层胶片和白平衡修复。
+
+FL-05 提交为 `dc1f4a04`。
+
+## FL-06　本地构建、安装和交付
+
+本节所在提交仅更新记录，可用 `git log -1 --oneline --grep='^FL-06 '` 定位。基于 FL-05 的干净源码构建，版本角标为 `dc1f4a0`。无新移植、PR 或 issue。本机完成，未推送，未上传 TestFlight 或 App Store。
+
+### 本轮验证
+
+- 本机 SwiftPM Release 构建通过。主包使用 `swift build -c release --disable-automatic-resolution`。在 `Vendor/ansel-denoise-swift` 和 `Vendor/hdrmerge-swift` 各构建一次 Release。
+- 用 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --skip-build --filter 'FilmInspectorTests|BlackLevelCardTests/testTheCardSits|InspectorWorkspaceTests|CurvePanelTests/test.*(Order|Workspace|Group|Card)|CopySheetCardTests|BeforeAfterTests|BeforeAfterUITests|LoupeCompareSessionTests|CompareOriginalKeepsGeometry546Tests|FilmComparisonTests|TopBarChrome423Tests|TopBarStatusClusterTests|WhiteBalancePreviewTests|WhiteBalancePreviewTests|DecoderPolicy555Tests|DecoderModelCardTests|FilmMTFTests|FilmRenderTests|FilmSettingsTests|StageChainShapeTests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline)|CopySettingsSectionsTests|FieldCoverageTests|HistoryTests/test.*[Ss]tage|CopySheetLightroomTests|PresetSnapshotTests|PresetTests|CopyPasteSettingsTests'` 复核已构建的同版 Debug 测试，界面 119、导出 19、核心 81、图库 2，共 221 项通过，零失败。日志为 `local/filmlab-1218/regression.log`。未跑仓库全部测试和 iPad。
+- Release 的 `photonsctl render` 逐款渲染 small-rggb.dng 测试图。12 份 JPEG 都经过胶片阶段，像素摘要互异，Portra 400 与 Debug 输出逐字节相同。胶片曝光 −0.5 EV，颗粒打开，有空间频率数据的片种同时启用该选项。
+- 使用同一 Portra 400 配置和 `--scale 1 --trace-stages` 导出本机的 IQ4 转换 DNG `P0007775.dng`，输出 14204×10652。单次耗时 4.73 秒，其中 GPU 约 819 毫秒。这张暗场照片用于验证大图尺寸和导出。另用全景 DNG `B0001168_pano.dng` 在 1/8 尺寸检查无胶片和 Portra 400 的城市夜景。照片和日志只保留在忽略目录 `local/filmlab-1218/`。
+- 通过 `PHOTONS_APP=… scripts/bundle-app.sh release` 暂存，按现有本地试用版配置写入匹配的 0.4.4-2 标记并本机签名。用本地 check-local.py 校验应用版本、主程序 UUID、4 个辅助程序和 11 份校正文件，`codesign --verify --deep --strict` 通过。12 个色表、10 个空间频率数据文件、Metal 源和中英文本与源目录逐个核对通过。
+
+### 已替换的应用
+
+- 原路径为 `/Users/leohe/Applications/Photons Studio 0.4.4 (2) Local.app`。正常请求退出匹配该路径和 com.nousresearch.photons 的应用，确认退出后移动旧包并装入 Release，保留版本 0.4.4 (2)。未操作 /Applications 下的另一个版本。
+- 旧包 `9b893e2` 备份为 `local/filmlab-1218/backup/Photons Studio 0.4.4 (2) Local-9b893e2.app.backup`。移动前后主程序 SHA-256 一致，备份签名通过。新程序 UUID 为 `DD8B8BEF-6556-3A5B-BC69-0552081E5BDB`。需要回退时退出本地应用，保留新版，将备份完整移回上述原路径并恢复 .app 文件名。只回退 Git 记录不会改变安装。旧版无法显示新增胶片效果。
+- 启动后核对主窗口为 Panorama-Demo，角标 `dc1f4a0`。进入 IQ4 test 文件夹的 `P0001635.IIQ` 单图。右栏黑电平、胶片模拟、明暗顺序正确，预设为无。实机点击 A/B 验证开启，按 Y 验证关闭，保留该单图供试用。没有修改该照片的编辑参数。
+- 限制沿用各节。颗粒和胶片曝光对频率的影响是拟合模拟，未做实拍胶片标定。若已独立显影并在分屏期间修改全局解码偏好，原片缓存可能暂时沿用旧偏好，关开 A/B 会刷新。这一边界来自代码检查，本轮未实测。
