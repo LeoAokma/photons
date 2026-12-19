@@ -1,4 +1,8 @@
 {
+  "source.disconnected": "断开连接",
+  "source.reconnect": "重新连接",
+  "source.reconnectHelp": "接回原硬盘后，点此重新连接文件夹。",
+  "source.reconnectFailed": "无法重新连接文件夹",
   "source.cachedPreview": "离线 · 缓存预览",
   "source.noPreview": "离线 · 暂无缓存预览",
   "source.cacheOnly": "原片已断开，仅显示已有缓存",

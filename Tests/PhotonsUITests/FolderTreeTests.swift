@@ -80,6 +80,82 @@ final class FolderTreeTests: XCTestCase {
 
     private var tree: [BrowserPaneController.FolderTreeRow] { controller.folderTreeRows }
 
+    func testOfflineRootButtonReconnectsOnlyThatFolderWithoutSelectingIt() async throws {
+        let catalog = try session.catalogForTransfer()
+        let folder = tmp.appendingPathComponent("M10P", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let other = try catalog.ensureRoot(for: folder, mode: .reference)
+        try await catalog.dbQueue.write { db in
+            for index in 1...36 {
+                let name = "M10P\(index).dng"
+                let asset = Asset(sourceRootId: other.id, relPath: name, filename: name, ext: "dng",
+                                  kind: .raw, size: 1024, mtime: 0, contentHash: UUID().uuidString)
+                try asset.insert(db)
+            }
+        }
+        session.reload()
+        controller.selectFolderRow(rootID: root.id, path: "")
+        let selected = controller.selectedFolderKeys
+        let anchor = session.anchorID
+        let window = TestWindows.make(contentRect: NSRect(x: 0, y: 0, width: WorkspaceLayout.browserWidthDefault,
+                                                         height: 744), styleMask: [.borderless])
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = controller.view
+        defer { window.orderOut(nil) }
+        let outline = controller.sourceTreeForTesting
+        func rowView() throws -> NSView {
+            window.displayIfNeeded()
+            let row = try XCTUnwrap(tree.firstIndex { $0.rootID == other.id && $0.path.isEmpty })
+            let view = try XCTUnwrap(outline.view(atColumn: 0, row: row, makeIfNecessary: true))
+            view.layoutSubtreeIfNeeded()
+            return view
+        }
+        func button() throws -> NSButton {
+            try XCTUnwrap(rowView().subviews.compactMap { $0 as? NSButton }
+                .first { $0.identifier?.rawValue == "source.reconnect" })
+        }
+        XCTAssertTrue(try button().isHidden)
+        // Losing a volume does not change the photo list, so this exercises the
+        // source revision observation without manually refreshing the controller.
+        try catalog.volumeDidUnmount(at: tmp)
+        session.reload()
+        for _ in 0..<100 {
+            if try !button().isHidden { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(try button().isHidden)
+        XCTAssertNotNil(try button().image)
+        XCTAssertNotNil(try button().toolTip)
+        XCTAssertNotEqual(try button().imagePosition, .imageOnly)
+        window.setContentSize(NSSize(width: WorkspaceLayout.browserWidthMin, height: 744))
+        let labels = try rowView().subviews.compactMap { $0 as? NSTextField }
+        let name = try XCTUnwrap(labels.first { $0.stringValue == "M10P" })
+        let count = try XCTUnwrap(labels.first { $0.stringValue == "36" })
+        let reconnect = try button()
+        let nameSize = ("M10P" as NSString).size(withAttributes: [.font: try XCTUnwrap(name.font)])
+        XCTAssertGreaterThanOrEqual(name.frame.width, ceil(nameSize.width) + 4)
+        XCTAssertLessThanOrEqual(name.frame.maxX, reconnect.frame.minX)
+        XCTAssertLessThanOrEqual(reconnect.frame.maxX, count.frame.minX)
+        XCTAssertLessThanOrEqual(count.frame.maxX, try rowView().bounds.width)
+        if let path = ProcessInfo.processInfo.environment["PHOTONS_DRIVE_SNAPSHOT"] {
+            let pane = controller.paneCardViews.sources.scroll
+            let bitmap = try XCTUnwrap(pane.bitmapImageRepForCachingDisplay(in: pane.bounds))
+            pane.cacheDisplay(in: pane.bounds, to: bitmap)
+            let url = URL(fileURLWithPath: path).appendingPathComponent("offline-root.png")
+            try bitmap.representation(using: .png, properties: [:])?.write(to: url)
+        }
+        reconnect.performClick(nil)
+        for _ in 0..<200 {
+            if try button().isHidden { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(try button().isHidden)
+        XCTAssertEqual(session.roots.first { $0.id == other.id }?.status, .online)
+        XCTAssertEqual(session.roots.first { $0.id == root.id }?.status, .offline)
+        XCTAssertEqual(controller.selectedFolderKeys, selected)
+        XCTAssertEqual(session.anchorID, anchor)
+    }
+
     // MARK: row metrics
 
     func testRestoringTheFolderTreeKeepsCountsInsideTheInitialSidebar() throws {

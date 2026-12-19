@@ -97,12 +97,12 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         let rootID: String?
         /// Path relative to the root; `""` is the root itself (and 全部照片).
         let path: String
-        let status: String?
+        let status: RootStatus?
         /// 相册行的 id（`.album`），其余为 nil。
         let albumID: String?
         var children: [FolderTreeItem] = []
 
-        init(kind: Kind, title: String, detail: String, rootID: String?, path: String, status: String?,
+        init(kind: Kind, title: String, detail: String, rootID: String?, path: String, status: RootStatus?,
              albumID: String? = nil) {
             self.kind = kind
             self.title = title
@@ -527,7 +527,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
             let rootItem = FolderTreeItem(kind: .root, title: root.displayName,
                                           detail: "\(perRoot[root.id] ?? 0)",
                                           rootID: root.id, path: "",
-                                          status: root.status.rawValue)
+                                          status: root.managementMode == .reference ? root.status : nil)
             // The aggregation sorts by path, so every parent is attached before its children and a
             // single pass over the nodes builds the whole subtree. `""` is the root item itself.
             var itemsByPath: [String: FolderTreeItem] = ["": rootItem]
@@ -1123,10 +1123,33 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         guard let node = item as? FolderTreeItem else { return nil }
         let cell = SourceRowCell.reuse(in: outlineView, owner: self)
         cell.configure(title: node.title, detail: node.detail,
-                       isOffline: node.status == "offline",
+                       isOffline: node.status == .offline,
                        isAllPhotos: node.isAllPhotos,
                        symbolName: node.symbolName)
+        cell.reconnectButton.target = self
+        cell.reconnectButton.action = #selector(reconnectFolder(_:))
         return cell
+    }
+
+    /// Use the button's row even when a different folder or album is selected.
+    @objc private func reconnectFolder(_ sender: NSButton) {
+        let row = sourcesOutline.row(for: sender)
+        guard let session, row >= 0,
+              let item = sourcesOutline.item(atRow: row) as? FolderTreeItem,
+              item.status == .offline, let rootID = item.rootID else { return }
+        sender.isEnabled = false
+        session.reconnectSourceRoot(id: rootID) { [weak self, weak sender] error in
+            // Success repaints the tree via sourceConnectionRevision. A failure
+            // leaves the same row offline and lets the user try again.
+            guard let error, let self else { return }
+            sender?.isEnabled = true
+            guard let window = self.view.window else { return }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L10n.tr("source.reconnectFailed")
+            alert.informativeText = error.localizedDescription
+            alert.beginSheetModal(for: window)
+        }
     }
 
     public func numberOfRows(in tableView: NSTableView) -> Int {
@@ -1662,6 +1685,8 @@ private final class SourceRowCell: NSTableCellView {
     private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
+    let reconnectButton = NSButton(title: L10n.tr("source.disconnected"), target: nil, action: nil)
+    private var reconnectWidth: CGFloat = 0
 
     /// One cell for all three node kinds: 全部照片, a root, a subfolder. The glyph is what separates
     /// them at a glance; the outline supplies the indent and the disclosure triangle.
@@ -1685,9 +1710,21 @@ private final class SourceRowCell: NSTableCellView {
         detail.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         detail.textColor = .tertiaryLabelColor
         detail.alignment = .right
+        reconnectButton.isBordered = false
+        reconnectButton.controlSize = .small
+        reconnectButton.font = .systemFont(ofSize: 10, weight: .medium)
+        reconnectButton.contentTintColor = .systemOrange
+        let symbol = NSImage(systemSymbolName: "externaldrive.badge.xmark", accessibilityDescription: nil)
+            ?? NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
+        reconnectButton.image = symbol?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+        reconnectButton.imagePosition = .imageLeft
+        reconnectButton.toolTip = L10n.tr("source.reconnectHelp")
+        reconnectButton.identifier = NSUserInterfaceItemIdentifier("source.reconnect")
+        reconnectWidth = ceil(reconnectButton.intrinsicContentSize.width) + 2
         addSubview(icon)
         addSubview(title)
         addSubview(detail)
+        addSubview(reconnectButton)
     }
 
     required init?(coder: NSCoder) { fatalError("no nibs") }
@@ -1696,8 +1733,12 @@ private final class SourceRowCell: NSTableCellView {
                    symbolName: String = "folder") {
         title.stringValue = t
         detail.stringValue = d
-        title.textColor = isOffline ? .tertiaryLabelColor : .labelColor
-        title.toolTip = isOffline ? "offline" : nil
+        title.textColor = isOffline ? .secondaryLabelColor : .labelColor
+        title.toolTip = isOffline ? t + " · " + L10n.tr("source.disconnected") : nil
+        reconnectButton.isHidden = !isOffline
+        reconnectButton.isEnabled = isOffline
+        reconnectButton.setAccessibilityLabel(L10n.tr("source.reconnect") + " " + t)
+        needsLayout = true
         // A folder for a root and for every subfolder; the library glyph for 全部照片, so the
         // "everything" row never reads as a plain folder next to the folder it contains. 相册 段
         // 与相册行各有自己的 glyph（078 B10）：左栏里「一叠照片」和「一个文件夹」是两种东西。
@@ -1707,12 +1748,17 @@ private final class SourceRowCell: NSTableCellView {
             : (isAllPhotos ? .labelColor : .secondaryLabelColor)
     }
 
+    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
+        if responder === reconnectButton { return true }
+        return super.validateProposedFirstResponder(responder, for: event)
+    }
+
     override func layout() {
         super.layout()
         let rowHeight = bounds.height
         let side = SourceRowCell.iconSide
         icon.frame = NSRect(x: 2, y: (rowHeight - side) / 2, width: side, height: side)
-        let textX = SourceRowCell.iconToText
+        var textX = SourceRowCell.iconToText
         // Everything is centred on the row's own height, not on a hard-coded 46 pt: a row that comes
         // out shorter (a style change, a system metric, a test frame) must not push the name out of
         // the row it belongs to. The count keeps its 40 pt gutter on the right; the name truncates in
@@ -1720,10 +1766,25 @@ private final class SourceRowCell: NSTableCellView {
         let textHeight: CGFloat = 18
         let detailHeight: CGFloat = 16
         let titleY = (rowHeight - textHeight) / 2
-        detail.frame = NSRect(x: bounds.width - 44, y: (rowHeight - detailHeight) / 2,
-                              width: 40, height: detailHeight)
-        title.frame = NSRect(x: textX, y: titleY,
-                             width: max(10, bounds.width - textX - 48), height: textHeight)
+        let countWidth = reconnectButton.isHidden ? 40 : min(40, max(20, ceil(detail.intrinsicContentSize.width) + 2))
+        detail.frame = NSRect(x: bounds.width - countWidth - 4, y: (rowHeight - detailHeight) / 2,
+                              width: countWidth, height: detailHeight)
+        var endX = detail.frame.minX - 4
+        let needed = 44 + 3 + reconnectWidth
+        icon.isHidden = !reconnectButton.isHidden && endX - textX < needed
+        if !reconnectButton.isHidden {
+            // Keep 44 pt for short names such as M10P. Reclaim the redundant
+            // folder glyph before dropping the status text on narrow sidebars.
+            if icon.isHidden { textX = 2 }
+            let showText = endX - textX >= needed
+            let buttonWidth = showText ? reconnectWidth : 22
+            let position: NSControl.ImagePosition = showText ? .imageLeft : .imageOnly
+            if reconnectButton.imagePosition != position { reconnectButton.imagePosition = position }
+            reconnectButton.frame = NSRect(x: endX - buttonWidth, y: (rowHeight - 22) / 2,
+                                           width: buttonWidth, height: 22)
+            endX = reconnectButton.frame.minX - 3
+        }
+        title.frame = NSRect(x: textX, y: titleY, width: max(10, endX - textX), height: textHeight)
     }
 }
 

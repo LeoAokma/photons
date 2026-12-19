@@ -25,3 +25,9 @@
 依赖 DRV-01（`f5842c24`）。ThumbnailCache、ThumbnailService 和 ThumbnailProvider 将离线请求限制为只读缓存。先尝试当前编辑，再尝试具有相同内容标记的上次高清预览以及较小缓存。回退结果不写入当前编辑键，旧纵览可能早于最后一次调整。没有所有者标记的其他版本高清图不可用于回退。CatalogSession、网格、列表、胶片条和直方图跟踪连接状态，LoupeController 支持离线缩放、无缓存提示与同一锚点重连。InspectorView 暂停调整并提示，BackgroundTasks 和 PreviewPreparation 按每项实际派发时的可用性处理。保留图库编辑和评分记录。
 
 - 本次执行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'MissingFilesUITests|PreviewCacheManagementTests|PreviewCacheStorageTests|ThumbnailPQJPEGTests|BrowserListThumbnailTests|PlaceholderZoomTests|ThumbnailServiceTests|GridHistogramTests|PreviewFlicker363Tests|ThumbnailRefreshTests|OfflineLoupeTests'`。界面 37、图库 34 项通过，另有 6 项实拍或性能专项跳过。首次隔离在线与离线请求后，暂停的高清任务重复读同一缓存。已修复并复跑原共享解码测试，新增同键无缓存时不受暂停任务阻塞、旧版高清所有权与不污染新键、单图无缓存防串图、离线队列和保持选择等测试。未实际拔盘或跑全量测试。回退先撤 DRV-03。
+
+## DRV-03　Finder 事件与文件夹旁重连
+
+依赖 DRV-01（`f5842c24`）和 DRV-02（`0a2f0958`）。SourceVolumeMonitor 在后台按序处理卸载、挂载、唤醒和前台激活。CatalogSession 只发布当前图库的状态。BrowserPaneController 在离线引用根的名称旁显示橙色图标和“断开连接”，点击只重连该根，失败说明原因，保留选择。Finder 决定弹出，挂回时仍由用户点击。重新打开或手动重新扫描图库也会检查可用性。
+
+- 本次执行 `PHOTONS_DRIVE_SNAPSHOT="$PWD/local/drive-offline-1219" PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'SourceVolumeMonitorTests|FolderTreeTests|BrowserPaneChrome423Tests|FolderRemovalTests|BrowserPaneDoubleClickTests|MissingFilesUITests|SourceAccessTests|PlaceholderZoomTests/testOffline'`。首次补全测试中的异步写入等待，检查截图发现最窄侧栏将 M10P 显示成省略号，改为先收起重复的文件夹图标。最终 58 个界面测试和 6 个图库测试通过，截图 `local/drive-offline-1219/offline-root.png` 保留名称、文字、符号和 36 张的计数。测试包含通知顺序、唤醒补查、失败保留记录、同一锚点、仅点击目标文件夹、重连后不抢选择。未实际弹出硬盘或跑全量、iPad 测试。回退移除提示和监控，不恢复已分发的软件。
