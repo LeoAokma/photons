@@ -62,3 +62,14 @@ FL-05 验证中发现的独立先决修复，基于 FL-04，无外部移植、PR
 
 - CatalogSession 保留能力读回，仅向已载入的图库文档写回版本。LoupeController 白平衡预览根据当前帧的版本和细节设置复用解码结果。回退会影响 FL-05 的拖动预览。
 - 本轮以仓库的 small-rggb.dng 运行 `swift test --disable-automatic-resolution --filter 'WhiteBalancePreviewTests|DecoderPolicy555Tests|DecoderModelCardTests'`，40 项通过。含新解码设置尚未出图时的拖动测试，未跑全部机型或全套测试。
+
+FL-05a 提交为 `89747429`。
+
+## FL-05　全局 A/B
+
+复用本仓库的前后分屏，依赖 FL-05a，覆盖 FL-01 至 FL-04。无外部移植、PR 或 issue。
+
+- WorkspaceRootView、EditorWindowController、LoupeCompareSession 及本地化提供可见的 A/B，快捷键 Y 切换，⇧Y 旋转分隔线。默认左侧或上侧为原片，另一侧为所有当前调整。分隔线可拖动。临时显示整幅解码图时，按 A/B 直接回到分屏。不生成编辑历史。
+- EditModel 让原片采用新照片默认设置，保留构图和文档元数据。LoupeController 和 ComparisonOriginal 在自定义白平衡、手动解码版本或解码端细节调整下，异步取得原始显影，独立缓存同一照片和分辨率的原片，避免分隔线每次移动重新解码。白平衡拖动预览沿用分屏，缩放过渡避免用已编辑底图填充原片区域。
+- 本次用 small-rggb.dng 执行 `swift test --disable-automatic-resolution --filter 'BeforeAfterTests|BeforeAfterUITests|LoupeCompareSessionTests|CompareOriginalKeepsGeometry546Tests|FilmComparisonTests|TopBarChrome423Tests|TopBarStatusClusterTests|WhiteBalancePreviewTests'`，界面 49 项、核心 9 项通过。包含 Metal 两侧逐点比对、独立白平衡与降噪原片、异步全分辨率窗口显示、按键和按钮同步、历史及解码次数。
+- 双份显影会增加首次显示等待和内存开销。原片采用 Photons 默认显影和默认锐化，裁切、旋转、透视与编辑侧对齐。未跑 151 MP 实照、iPad 或全套。可独立回退本项，保留下层胶片和白平衡修复。

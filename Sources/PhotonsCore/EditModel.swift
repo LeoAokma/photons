@@ -391,32 +391,13 @@ public struct EditModel: Sendable, Equatable, Codable {
         return v
     }
 
-    /// The document with every **parameter** group zeroed and its geometry kept.
-    ///
-    /// This is the spelling 「参数清零后的渲染」, i.e. exactly what `\` must *not* be: it still crops,
-    /// straightens and flips, so on a cropped document it shows a differently-framed picture from the
-    /// decode. It exists here — public, one definition — so the test can render it and show that the
-    /// two are different pixels (`BeforeAfterTests`), and so the refutation can make `\` return *this*
-    /// and watch the first assertion go red.
+    /// The original side of global comparison uses a new photo's defaults with the edited frame.
+    /// Carry only geometry and document metadata so newly added adjustments also reset automatically.
+    /// This projection describes the settings. It cannot undo processing baked into a decoded buffer.
     public var disregardingParameters: EditModel {
-        var v = self
-        v.light = .identity
-        v.film = .identity
-        v.curve = .identity
-        v.color = .identity
-        v.colorGrading = .identity
-        v.effects = .identity
-        // 185: the display-domain sharpen is an edit like any other, so 「参数清零」 clears it too.
-        v.sharpen = .identity
-        v.optics = .identity
-        v.masks = []
-        v.showMaskID = nil
-        // 2026-10-28 (078 P0-1): a repair is an edit like any other, so 「参数清零」 clears it too.
-        v.healSpots = []
-        // 365: the prototype denoise is an edit too, so the cleared document renders the pre-365
-        // frame; the field is not part of the document's JSON either way.
-        v.linearDenoiseLuma = 0
-        return v
+        EditModel(schemaVersion: schemaVersion, processVersion: processVersion,
+                  geometry: geometry, forwardExtras: forwardExtras,
+                  forwardCompatVersion: forwardCompatVersion)
     }
 
     /// 派单 076 / 101: does S3.6 exist for this document? Judged **by value** — any of the 24 band

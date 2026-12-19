@@ -1,4 +1,6 @@
 {
+  "comparison.label": "Compare original and edited photo",
+  "comparison.help": "Compare original and edited photo (Y). Drag the divider or press ⇧Y to switch direction.",
   "film.exposure.help": "Shift the film response to change color, detail and grain. Use Exposure under Light for overall brightness.",
   "film.mtf.help": "Apply the spatial frequency response of this stock.",
   "film.mtf.missing": "No MTF data for this stock",

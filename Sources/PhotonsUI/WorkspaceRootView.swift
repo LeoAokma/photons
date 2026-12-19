@@ -109,6 +109,7 @@ public final class TopBarView: NSView {
     public var onOpen: (() -> Void)?
     public var onModeChange: ((CatalogSession.Mode) -> Void)?
     public var onToggleFilmstrip: (() -> Void)?
+    var onToggleComparison: (() -> Void)?
     public var onToggleBrowser: (() -> Void)?
     /// 排序按钮（`新→旧 / 旧→新`）。One click flips the order the grid, the browser and the strip read.
     public var onToggleSort: (() -> Void)?
@@ -130,6 +131,7 @@ public final class TopBarView: NSView {
     private let modeControl = NSSegmentedControl(labels: [L10n.tr("e41ecc67ca28"), L10n.tr("e71b76b45a24")],
                                                  trackingMode: .selectOne, target: nil, action: nil)
     private let stripButton = ToolButton(title: L10n.tr("38559373577e"), symbol: "rectangle.split.1x2")
+    let comparisonButton = ToolButton(title: "A/B", symbol: "rectangle.split.2x1")
     /// 胶片条按钮右边那一个：同款 `ToolButton`、同高、10 pt 间距。
     ///
     /// 文字是**当前顺序**（`新→旧` / `旧→新`），图标是通用的 `arrow.up.arrow.down` 且不随方向变——
@@ -171,6 +173,12 @@ public final class TopBarView: NSView {
         exportButton.setAccessibilityIdentifier("toolbar.export")
         stripButton.target = self
         stripButton.action = #selector(stripTapped)
+        comparisonButton.target = self
+        comparisonButton.action = #selector(comparisonTapped)
+        comparisonButton.toolTip = L10n.tr("comparison.help")
+        comparisonButton.setAccessibilityLabel(L10n.tr("comparison.label"))
+        comparisonButton.setAccessibilityIdentifier("toolbar.compare")
+        comparisonButton.isHidden = true
         sortButton.target = self
         sortButton.action = #selector(sortTapped)
         // 图标盒与邻居逐点一致（18 × 14），见 `PhotoSortOrder.symbolConfiguration`。
@@ -186,7 +194,7 @@ public final class TopBarView: NSView {
         modeControl.font = .systemFont(ofSize: 11, weight: .medium)
         modeControl.selectedSegment = 0
 
-        for v: NSView in [openButton, importButton, exportButton, modeControl, stripButton, sortButton, tasksButton, statusCluster] {
+        for v: NSView in [openButton, importButton, exportButton, modeControl, comparisonButton, stripButton, sortButton, tasksButton, statusCluster] {
             addSubview(v)
         }
         addSeparator()
@@ -222,6 +230,8 @@ public final class TopBarView: NSView {
     public func update(mode: CatalogSession.Mode, assetCount: Int, selectionCount: Int,
                        libraryName: String?, filmstrip: Bool) {
         modeControl.selectedSegment = mode == .grid ? 0 : 1
+        comparisonButton.isHidden = mode != .loupe
+        comparisonButton.isEnabled = selectionCount > 0
         stripButton.isActive = filmstrip
         importButton.isEnabled = libraryName != nil
         exportButton.isEnabled = libraryName != nil && selectionCount > 0
@@ -245,6 +255,13 @@ public final class TopBarView: NSView {
         sortButton.title = order.label
         sortButton.toolTip = order.tooltip
         needsLayout = true
+    }
+
+    func updateComparison(_ active: Bool) {
+        guard comparisonButton.isActive != active else { return }
+        comparisonButton.isActive = active
+        comparisonButton.contentTintColor = active ? .controlAccentColor : .labelColor
+        comparisonButton.setAccessibilityValue(active)
     }
 
     /// 排序按钮本体。测试要量它的 frame / 字体 / 图标，`--ui-smoke` 可以读它的字。
@@ -280,6 +297,10 @@ public final class TopBarView: NSView {
                                      width: 1, height: WorkspaceLayout.toolSeparatorHeight)
         x += 11
         place(modeControl, width: max(112,modeControl.intrinsicContentSize.width))
+        if !comparisonButton.isHidden {
+            x += 6
+            place(comparisonButton, width: comparisonButton.intrinsicContentSize.width)
+        }
         x += 10
         separators[1].frame = NSRect(x: x, y: (h - WorkspaceLayout.toolSeparatorHeight) / 2,
                                      width: 1, height: WorkspaceLayout.toolSeparatorHeight)
@@ -320,6 +341,7 @@ public final class TopBarView: NSView {
 
     @objc private func openTapped() { onOpen?() }
     @objc private func stripTapped() { onToggleFilmstrip?() }
+    @objc private func comparisonTapped() { onToggleComparison?() }
     @objc private func sortTapped() { onToggleSort?() }
     @objc private func modeChanged() { onModeChange?(modeControl.selectedSegment == 0 ? .grid : .loupe) }
 }
@@ -611,6 +633,12 @@ public final class WorkspaceRootView: NSView {
             self.focusPhotoCanvas(for: mode)
         }
         topBar.onToggleFilmstrip = { [weak self] in self?.toggleFilmstrip() }
+        topBar.onToggleComparison = { [weak self] in
+            self?.loupeController.toggleCompare()
+        }
+        loupeController.onComparisonVisibilityChange = { [weak self] active in
+            self?.topBar.updateComparison(active)
+        }
         // 排序：一个值写进会话，网格/左侧栏/胶片条各自观察它（三个 `observeModel` 都读
         // `session.sortOrder`），按钮文字在 `updateTopBar` 里跟着刷新。
         topBar.onToggleSort = { [weak self] in

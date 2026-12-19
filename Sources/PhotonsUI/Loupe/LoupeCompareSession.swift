@@ -40,6 +40,14 @@ public final class LoupeCompareSession {
 
     @discardableResult
     public func toggleCompare() -> Bool {
+        // Y or A/B always acts on the visible frame. A temporary original-only
+        // view may already have a saved split. Restore it with a single redraw.
+        if showOriginal {
+            showOriginal = false
+            split = split ?? lastSplit ?? .half
+            changed()
+            return true
+        }
         setCompare(split == nil)
         return split != nil
     }

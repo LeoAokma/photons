@@ -479,6 +479,9 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// document, the history and the decode ladder are untouched. `onChange` is wired in `init` to
     /// `frameModeDidChange`, the one place that moves the generation and asks for a frame.
     public let compare = LoupeCompareSession()
+    private let comparisonOriginal = ComparisonOriginal()
+    var onComparisonVisibilityChange: ((Bool) -> Void)?
+    var comparisonVisible: Bool { compareSplit != nil && !showOriginal }
 
     /// 「显示原图」(`\`). True while the canvas is showing the **decode** rather than the document.
     ///
@@ -564,6 +567,8 @@ public final class LoupeController: NSViewController, HeadroomSource {
     ///
     /// The count lives in `compare` (P5a); this method only moves the generation.
     private func frameModeDidChange() {
+        if compareSplit == nil { comparisonOriginal.clear() }
+        onComparisonVisibilityChange?(comparisonVisible)
         // 547 — the readout's `修改前` row follows `showOriginal` (the mode change is the only writer,
         // and it also runs before the view is on screen for a test that drives the state directly).
         statusChip.showsOriginal = showOriginal
@@ -976,6 +981,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// One preview render, snapshotted on the main thread. The render queue must never read
     /// `session.edit` itself.
     private struct WhiteBalancePreviewRequest {
+        let mode: LoupeFrameMode
         var target: WhiteBalance
         var token: Int
         var tickTime: CFAbsoluteTime
@@ -1167,6 +1173,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
         rungInputs.decoderVersion = frame.graphDecodeVersion
         rungInputs.detail = frame.graphDetail
         return WhiteBalancePreviewRequest(
+            mode: frameMode,
             target: target, token: 0, tickTime: CACurrentMediaTime(),
             edit: document,
             url: url, baseIdentity: frame.graphPhoto ?? url.lastPathComponent,
@@ -1188,7 +1195,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
         // luck.
         return try makeFrame(url: request.url, cacheIdentity: request.baseIdentity,
                              viewport: request.viewport, decodeScale: request.decodeScale,
-                             edit: edit, state: request.state, hashPixels: false,
+                             edit: edit, state: request.state, mode: request.mode, hashPixels: false,
                              resolve: .residentOnly, useCache: request.useCache,
                              measurement: false,
                              rungInputs: request.rungInputs,
@@ -1229,6 +1236,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
                 switch outcome {
                 case .success(let frame):
                     if self.whiteBalancePreviewToken == request.token,
+                       self.frameMode == request.mode,
                        self.whiteBalancePreview != nil {
                         // Slider tick → pixels ready. The present is a commit after this point; on a
                         // real window it does not wait, and a headless test has no drawable to wait
@@ -6037,6 +6045,19 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// already been queued by `requestDevelopment`.
     private func residentFrame(_ job: RenderJob, reportingFailure: Bool = true) -> FrameResult? {
         guard let rung = ladder.best(identity: job.identity, atOrBelow: job.target) else { return nil }
+        if case .compare = job.mode, ComparisonOriginal.needsDevelopment(job.edit.decodeInputs) {
+            let key = ComparisonOriginal.Key(url: job.url, photo: job.baseIdentity, scale: rung.scale)
+            let ready = comparisonOriginal.prepare(key) { [weak self] error in
+                DispatchQueue.main.async {
+                    guard let self, self.comparisonVisible,
+                          (self.frameSource?.identity ?? self.session?.anchorAsset.map { self.ladderIdentity($0) }) == key.photo
+                    else { return }
+                    if let error { self.lastPresentError = String(describing: error) }
+                    else { self.requestViewportRender() }
+                }
+            }
+            guard ready else { return nil }
+        }
         do {
             // `baseIdentity`, not `job.identity`: `makeFrame` appends the document's decode inputs
             // itself, and this is the same derivation the job's `identity` uses — so the rung this
@@ -6161,6 +6182,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// with it and cannot be aborted.
     public func cancelPendingFrames() {
         generation += 1
+        comparisonOriginal.clear()
         // P1b — the document this graph was feeding is going away (leaving the loupe, another module,
         // another photo), so its idle textures are for a canvas no frame will ask for. Trimmed on the
         // render queue because the pool belongs to that queue; a queued frame still runs unchanged.
@@ -7559,6 +7581,16 @@ public final class LoupeController: NSViewController, HeadroomSource {
         frameBox.store(next)
         guard let graph = next.graph else { throw RenderError.allocationFailed("loupe graph") }
 
+        let originalGraph: RenderGraph
+        if case .compare = mode, ComparisonOriginal.needsDevelopment(inputs) {
+            let key = ComparisonOriginal.Key(url: url, photo: baseIdentity, scale: decodeScale)
+            guard let source = try comparisonOriginal.source(key, allowDevelopment: resolve == .developIfMissing)
+            else { throw LoupeFrameError.notResident(scale: decodeScale) }
+            originalGraph = source
+        } else {
+            originalGraph = graph
+        }
+
         // The camera. 080: 「显示原图」 shows the **whole decode**, so its framing is the whole decode's
         // — the crop is a property of the document, and a frame of the decode that framed itself with
         // the crop would be the right pixels of the wrong picture (it would take the crop's rectangle
@@ -7657,7 +7689,8 @@ public final class LoupeController: NSViewController, HeadroomSource {
             options.collectHistogram = measure
             options.histogramSampleLongEdge = (measure || wantsPointerSample)
                 ? Histogram.frameSampleLongEdge : 0
-            let r = try graph.render(editForRender, options: options)
+            let renderer = clearsParameters ? originalGraph : graph
+            let r = try renderer.render(editForRender, options: options)
             return (r, (CFAbsoluteTimeGetCurrent() - t) * 1000)
         }
 
@@ -7707,27 +7740,19 @@ public final class LoupeController: NSViewController, HeadroomSource {
             // only the parameters zeroed (`originalRendersAsParametersCleared`). Passing `editedShot`
             // rather than a shot of the geometry-stripped document is what makes the two canvases and
             // the two picture quads equal — 「原图要包含透视校正，否则比较无意义」.
+            defer { graph.recycle(output: editedTexture) }
             let o = try renderOne(.decoded, editedShot, model, measure: false,
                                   clearsParameters: true)
             guard let originalTexture = o.result.output else {
-                graph.recycle(output: editedTexture)
                 throw RenderError.executeFailed("loupe produced no original texture")
             }
+            defer { originalGraph.recycle(output: originalTexture) }
             lastCompareQuadsForTesting = (o.result.photoQuad ?? [], e.result.photoQuad ?? [])
             lastCompareCanvasesForTesting = (o.result.canvas, e.result.canvas)
             // The two frames are recycled the moment the composite has read them: the composite is
             // what the canvas presents, and it came from the same pool.
-            let composed: MTLTexture
-            do {
-                composed = try graph.composite(original: originalTexture, edited: editedTexture,
+            let composed = try graph.composite(original: originalTexture, edited: editedTexture,
                                                split: split)
-            } catch {
-                graph.recycle(output: originalTexture)
-                graph.recycle(output: editedTexture)
-                throw error
-            }
-            graph.recycle(output: originalTexture)
-            graph.recycle(output: editedTexture)
             drawing = e.result
             texture = composed
             renderMs = e.ms + o.ms
@@ -7884,7 +7909,9 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// generated: the pass then falls back to 025's edge extrapolation, which is what keeps 「没有未渲染
     /// 的黑」 true even before the first pointer entry.
     private func backdropTexture(for window: PresentWindow) -> MTLTexture? {
-        guard !window.coversCanvas else { return nil }
+        // The zoom backdrop contains the edited picture across the entire canvas.
+        // Never extend it onto the original side while waiting for a new frame.
+        guard frameMode == .edited, !window.coversCanvas else { return nil }
         // A backdrop belongs to one photo. Between a switch and the next pointer entry the cached
         // texture is still the **previous** picture's, and drawing it behind a shrinking frame would
         // show the old photograph's edge around the new one — a worse artefact than 025's extrapolation.

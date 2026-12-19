@@ -2,7 +2,7 @@ import XCTest
 import AppKit
 import Metal
 import PhotonsCore
-import PhotonsUI
+@testable import PhotonsUI
 
 /// 080 — 「显示原图」(`\`) and 前后对比 through the **loupe**, i.e. on a real decode, through the real
 /// frame path and the real menu.
@@ -147,13 +147,17 @@ final class BeforeAfterUITests: XCTestCase {
         let url = try Self.rawFixture()
         let session = CatalogSession()
         let loupe = makeLoupe(session)
-        let doc = editedDocument()
+        var doc = editedDocument()
+        doc.calibration.redHue = 42
+        doc.film = FilmSettings(stock: .portra400, exposure: -1, mtf: true, grain: true)
 
         let edited = try frame(loupe, url, doc)
         // 546 — 对比's original side is the document with its **parameters cleared and its geometry
         // kept**, not `\`'s whole decode. The two spellings are different pictures on this document
         // (it has a crop and a 6° turn), so the reference frame has to be the cleared one.
-        let original = try frame(loupe, url, doc.disregardingParameters)
+        var asImported = EditModel.neutral
+        asImported.geometry = doc.geometry
+        let original = try frame(loupe, url, asImported)
 
         loupe.setCompare(true)
         let split = try XCTUnwrap(loupe.compareSplit)
@@ -266,6 +270,114 @@ final class BeforeAfterUITests: XCTestCase {
 
         print("LOUPE round trip: before=\(before.prefix(16))… afterOriginal=\(afterOriginal.prefix(16))… "
               + "afterCompare=\(afterCompare.prefix(16))…")
+    }
+
+    func testOriginalUsesAsShotDevelopmentWhenWhiteBalanceAndDetailAreBakedIn() throws {
+        let url = try Self.rawFixture()
+        let loupe = makeLoupe()
+        var doc = editedDocument()
+        doc.light.temperature = 3400
+        doc.light.tint = 20
+        doc.detailSettings = DetailSettings(luminanceNR: 35)
+        doc.film = FilmSettings(stock: .portra400, exposure: 2, mtf: true, grain: true)
+        var original = EditModel.neutral
+        original.geometry = doc.geometry
+        let reference = try frame(makeLoupe(), url, original)
+        _ = try frame(loupe, url, doc)
+        loupe.toggleCompare()
+        loupe.setCompareFraction(1)
+        let comparison = try frame(loupe, url, doc, mode: loupe.frameMode)
+        for x in stride(from: 480, through: 800, by: 40) {
+            XCTAssertEqual(codes(comparison.texture, x: x, y: 400),
+                           codes(reference.texture, x: x, y: 400))
+        }
+        let count = decodeTotal()
+        loupe.setCompareFraction(0.25)
+        _ = try frame(loupe, url, doc, mode: loupe.frameMode)
+        XCTAssertEqual(decodeTotal(), count)
+    }
+
+    func testLiveComparisonLandsAfterIndependentAsShotDevelopment() throws {
+        let url = try Self.rawFixture()
+        let session = CatalogSession()
+        let loupe = makeLoupe(session)
+        let window = TestWindows.make(contentRect: NSRect(x: 0, y: 0, width: 640, height: 400),
+                                      styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = loupe.view
+        TestWindows.show(window)
+        defer {
+            loupe.autoRenderEnabled = false
+            loupe.cancelPendingFrames()
+            window.orderOut(nil)
+        }
+        var doc = editedDocument()
+        doc.light.temperature = 3600
+        doc.film = FilmSettings(stock: .portra400, grain: true)
+        loupe.frameSource = LoupeController.FrameSource(url: url, identity: "compare-live",
+                                                        viewport: Self.viewport, edit: doc)
+        loupe.autoRenderEnabled = true
+        loupe.toggleCompare()
+        let end = Date().addingTimeInterval(25)
+        while Date() < end && (loupe.lastFrame?.mode != .compare(.half) ||
+                               loupe.lastFrame?.decodeScale != 1) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertEqual(loupe.lastFrame?.mode, .compare(.half))
+        XCTAssertEqual(loupe.lastFrame?.decodeScale, 1)
+        XCTAssertEqual(session.edit.film, .identity)
+    }
+
+    func testToolbarUsesTheGlobalSplitAndNeverWritesAnEdit() {
+        let session = CatalogSession()
+        let root = WorkspaceRootView(session: session)
+        let loupe = root.loupeController
+        loupe.autoRenderEnabled = false
+        let bar = root.topBar
+        let button = bar.comparisonButton
+        bar.frame = NSRect(x: 0, y: 0, width: 1080, height: 40)
+        bar.update(mode: .grid, assetCount: 1, selectionCount: 1, libraryName: "A", filmstrip: false)
+        XCTAssertTrue(button.isHidden)
+        bar.update(mode: .loupe, assetCount: 1, selectionCount: 1, libraryName: "A", filmstrip: false)
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertFalse(button.isHidden)
+        XCTAssertLessThan(bar.chromeControlViews.mode.frame.maxX, button.frame.minX)
+        XCTAssertLessThan(button.frame.maxX, bar.filmstripButtonView.frame.minX)
+        let document = session.edit
+        let history = session.history.count
+        loupe.setShowOriginal(true)
+        button.performClick(nil)
+        XCTAssertEqual(loupe.frameMode, .compare(.half))
+        XCTAssertTrue(button.isActive)
+        loupe.setCompareFraction(0.32)
+        loupe.toggleCompareAxis()
+        let split = loupe.frameMode
+        loupe.toggleShowOriginal()
+        XCTAssertFalse(button.isActive)
+        button.performClick(nil)
+        XCTAssertEqual(loupe.frameMode, split)
+        XCTAssertTrue(button.isActive)
+        loupe.toggleCompare()
+        XCTAssertFalse(button.isActive)
+        XCTAssertEqual(loupe.frameMode, .edited)
+        XCTAssertEqual(session.edit, document)
+        XCTAssertEqual(session.history.count, history)
+    }
+
+    func testWhiteBalanceDragKeepsTheVisibleSplitAndOriginalModes() throws {
+        let url = try Self.rawFixture()
+        let session = CatalogSession()
+        let loupe = makeLoupe(session)
+        session.applyEdit { $0.film = FilmSettings(stock: .portra400, exposure: -1) }
+        let base = try frame(loupe, url, session.edit)
+        loupe.presentForTesting(base, state: .fit)
+        let target = WhiteBalance(temperature: 4650, tint: 10)
+        loupe.toggleCompare()
+        loupe.setCompareFraction(0.37)
+        let comparison = try loupe.renderWhiteBalancePreview(target, viewport: Self.viewport)
+        XCTAssertEqual(comparison.mode, loupe.frameMode)
+        loupe.toggleShowOriginal()
+        let before = try loupe.renderWhiteBalancePreview(target, viewport: Self.viewport)
+        XCTAssertEqual(before.mode, .original)
     }
 
     // MARK: - ④ 菜单与快捷键

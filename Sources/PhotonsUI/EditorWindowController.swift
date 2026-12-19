@@ -680,8 +680,8 @@ public final class EditorWindowController: NSWindowController {
             return session.mode == .loupe && session.anchorID != nil
                 && !rootView.loupeController.isTransformModeActive
         case #selector(toggleCompareAction(_:)):
-            item.state = rootView.loupeController.compareSplit == nil ? .off : .on
-            if let split = rootView.loupeController.compareSplit {
+            item.state = rootView.loupeController.comparisonVisible ? .on : .off
+            if rootView.loupeController.comparisonVisible, let split = rootView.loupeController.compareSplit {
                 // The title carries the state the tick cannot: which way the line runs and where it is.
                 item.title = L10n.tr("b48eb61a5163" , String(describing: (split.axis.displayName)))
                     + "\(Int((split.fraction * 100).rounded())) %）"
@@ -694,7 +694,7 @@ public final class EditorWindowController: NSWindowController {
             // switch *to*, which is what the title promises.
             let axis = rootView.loupeController.compareSplit?.axis ?? .vertical
             item.title = L10n.tr("d585528e5409") + axis.displayName
-            return rootView.loupeController.compareSplit != nil
+            return rootView.loupeController.comparisonVisible
         case #selector(showGridAction(_:)):
             item.state = session.mode == .grid ? .on : .off
             return true
