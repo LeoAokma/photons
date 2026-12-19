@@ -382,8 +382,9 @@ public enum StageAlgorithmVersion {
     public static let vignette = 3
     /// Unchanged.
     public static let grain = 1
+    /// 2 — FL-07 replaces the per-pixel luminance lock with inverse EV after development.
+    public static let film = 2
     /// Unchanged (the OETF/encode).
-    public static let film = 1
     public static let display = 1
 
     /// The version of one stage. Every case is answered explicitly: a new stage cannot be added

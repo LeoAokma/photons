@@ -11,6 +11,8 @@
 | FL-05a | 白平衡预览跟随驻留图像，修复首次展示后找不到解码结果的问题 | FL-05 验证期间独立修复 |
 | FL-05 | 全局原片与编辑结果对比 | FL-05a，复用原有分屏，验证 FL-01 至 FL-04 |
 | FL-06 | 本机发行构建、核对、备份、替换和启动记录 | FL-01 至 FL-05 |
+| FL-07 | 胶片按输入曝光显色，在线性输出反向补偿，保留非线性影调 | FL-01 至 FL-04，替代 FL-01 最初的逐像素亮度匹配 |
+| FL-08 | 重新构建、验证并替换试用版 | FL-07，延用 FL-06 本地配置 |
 
 可用 `git log --oneline --grep='^FL-'` 查找本记录对应的提交。回退按后文记录的依赖逆序执行。
 
@@ -95,3 +97,15 @@ FL-05 提交为 `dc1f4a04`。
 - 旧包 `9b893e2` 备份为 `local/filmlab-1218/backup/Photons Studio 0.4.4 (2) Local-9b893e2.app.backup`。移动前后主程序 SHA-256 一致，备份签名通过。新程序 UUID 为 `DD8B8BEF-6556-3A5B-BC69-0552081E5BDB`。需要回退时退出本地应用，保留新版，将备份完整移回上述原路径并恢复 .app 文件名。只回退 Git 记录不会改变安装。旧版无法显示新增胶片效果。
 - 启动后核对主窗口为 Panorama-Demo，角标 `dc1f4a0`。进入 IQ4 test 文件夹的 `P0001635.IIQ` 单图。右栏黑电平、胶片模拟、明暗顺序正确，预设为无。实机点击 A/B 验证开启，按 Y 验证关闭，保留该单图供试用。没有修改该照片的编辑参数。
 - 限制沿用各节。颗粒和胶片曝光对频率的影响是拟合模拟，未做实拍胶片标定。若已独立显影并在分屏期间修改全局解码偏好，原片缓存可能暂时沿用旧偏好，关开 A/B 会刷新。这一边界来自代码检查，本轮未实测。
+
+FL-06 提交为 `b8b5fff5`。
+
+## FL-07　先增加胶片曝光，再补偿相反档数
+
+本次调整覆盖 FL-01 最初的逐像素亮度匹配。基于 FL-06，依赖 FL-01 至 FL-04。正向曝光参考用户提供的 FilmLab-Python 1.0.0 的 `filmlab/render.py` 中 `render_linear`，SHA-256 为 `7efe345c6d6363e17b3ecc46107b1444b8f0242d996277a022aa1c326181d5cd`。该目录无 Git 元数据，无 PR 或 issue。反向补偿按本次要求新增。
+
+- `film.metal` 将胶片前的线性 RGB 乘以 2 的 EV 次方，再按片种显色。移除逐像素 0 EV 亮度恢复及色度压缩。空间频率和颗粒仍按胶片曝光变化。RenderGraph 将等档反向补偿合入胶片最后一步的线性 RGB 转换，有无空间频率均只执行一次。补偿使用 LightGroup 的曝光增益函数。
+- 例如明暗曝光 +0.5 EV、胶片曝光 +1 EV，原有明暗调节保留 +0.5 EV，胶片显色前再乘 2，完成显色和可选模拟后统一乘 0.5。补偿没有单独的滑杆、存储或历史记录。影调、对比度和明暗分布可以随胶片曲线自然改变。调整提示已同步中英文。
+- `StageAlgorithmVersion.film` 从 1 升至 2。在两种高清缩略图缓存上验证启用胶片会更新指纹，未启用的保持原指纹。既有非零胶片曝光直接按新算法显示。负档反向补偿可产生大于 1 的线性输出，继续使用 Photons 的高光和显示上限。回退本提交并重建即可恢复旧算法。
+- 本轮运行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmSettingsTests|FilmMTFTests|FilmComparisonTests|FilmInspectorTests|BeforeAfterUITests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline|FilmExposure)|CacheVersionTests'`。界面 13 项、核心 24 项、图库 11 项，共 48 项通过。覆盖 Portra 400 七档正负 EV、暗部抬升与高光压缩、手动曝光独立、空间频率两种路径、高光余量、颗粒、原片对比、缓存失效及撤销。
+- 参考色经原项目的 Python 采样函数读取已烘焙网格计算，未启动 Windows GUI 或重新拟合光谱。另用 Debug 工具渲染 B0001168_pano.dng 的 1/8 画幅，固定明暗 +0.5 EV，打开空间频率和颗粒，核查胶片 −1、0、+1 EV 的明暗与反差变化。未跑全套或 iPad。
