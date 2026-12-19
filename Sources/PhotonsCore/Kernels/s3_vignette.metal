@@ -57,7 +57,8 @@ kernel void s3_vignette(texture2d<float, access::read> src [[texture(0)]],
     float dist = length(px) / norm;
 
     float midpoint = clamp(p.a.y / 100.0, 0.0, 1.0);
-    float feather = clamp(p.a.z / 100.0, 0.02, 1.0);
+    // 794 — feather travel widened to 0…350 % (was 0…100); old ≤100 % values clamp identically.
+    float feather = clamp(p.a.z / 100.0, 0.02, 3.5);
     float inner = midpoint;   // 0 = centre, 1 = the corner
     // There must be room outside `inner` for a band of this width: at the corner there is none, so
     // the feather narrows with the remaining radius (a hard step at the very corner, rather than a

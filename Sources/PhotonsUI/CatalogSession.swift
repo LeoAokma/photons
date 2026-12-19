@@ -1609,6 +1609,14 @@ public final class CatalogSession {
         return ImportService(catalog: catalog)
     }
 
+    /// 792 — after a panorama compose result was imported: refresh the library projection and select
+    /// the new photo (same tail as `finishHDRMerge`).
+    @MainActor public func panoramaDidImport(assetID: String) {
+        metadataRevision &+= 1
+        reload()
+        if assets.contains(where: { $0.id == assetID }) { selectOnly(assetID) }
+    }
+
     /// After an import: reload, then select the first of `ids` that survived the current filter.
     /// A photo the filter hides must not become the anchor — that would leave the grid showing no
     /// selection at all. With nothing added the current selection is kept as it is.
