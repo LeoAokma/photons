@@ -52,3 +52,26 @@
 
 - 本次 `python3 -B local/testflight-045-1/verify.py macos local/testflight-045-1` 通过。确认 `com.leoaokma.photons`、0.4.5（1）、免订阅标记、Apple Distribution 签名、描述文件、沙盒与全景子进程，11 份镜头配置摘要一致，未混入测试包、StoreKit 测试文件和所查 RAW 文件。归档与本地版主程序 UUID 相同，胶片表、渲染内核和本地化与源码一致。主程序和四个辅助程序各自匹配 dSYM。预编译 dnglab 缺源码级调试信息，`dwarfdump --debug-info` 未见编译单元，排查该组件崩溃时可用信息有限。
 - 执行 `xcodebuild -exportArchive -archivePath .build/testflight-045-1/Photons-Studio-Mac-0.4.5-1.xcarchive -exportPath .build/testflight-045-1/export -exportOptionsPlist local/testflight-035-26/macos-upload.plist`。使用已有 macOS 手动签名配置，保留 0.4.5（1），包含符号。纽约时间 2026-12-19 01:36:02 收到 `Upload succeeded` 和 `EXPORT SUCCEEDED`，Apple 已接收并开始处理，日志为 `local/testflight-045-1/upload.log`。分组见 DRV-06。未上传 iPad 包、未提交正式上架。回退记录不会撤销远端上传或使构建号恢复可用。
+
+## DRV-06　测试组与外测审核
+
+依赖 DRV-05（`92021813`）。纽约时间 2026-12-19 约 01:40 通过内置浏览器核验 [macOS 0.4.5（1）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/eccef30d-2ec4-400f-92c0-f00d8667f146)。上传状态从 Processing 变为 Complete，构建从 Ready to Submit 进入分发。将中英文说明写在同一 What to Test 字段，包括免订阅导出、胶片与画幅、全局 A/B 和在 Finder 中弹出原片盘后的缓存浏览、重连。选择两个现有组，保留自动通知，提交 TestFlight Beta App Review。重新打开构建详情，说明回读一致，Groups (2)、Individual Testers (0)。
+
+| 测试组 | 人数 | 该 Mac 构建的实际状态 |
+| --- | ---: | --- |
+| [Developer Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9/builds) | 5 | Testing，可测试 |
+| [Private Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624/builds) | 2 | Waiting for Review，等待 Apple 外测审核 |
+
+两个组的 Builds 列表均已核实平台、版本、构建号和详情链接。未变更成员、旧包或正式发布状态。外测审核结果、个人安装及通知到达尚未验证。此步仅改交付记录，没有重跑代码测试。回退文档不会撤销远端分发。
+
+## 本轮提交索引
+
+| 编号 | Git 提交 |
+| --- | --- |
+| DRV-01 | `f5842c24` |
+| DRV-02 | `0a2f0958` |
+| DRV-03 | `955458df` |
+| DRV-03b | `0e08ed37` |
+| DRV-04 | `a1a3aee0` |
+| DRV-05 | `92021813` |
+| DRV-06 | 本节所在提交，可执行 `git log -1 --oneline --grep='^DRV-06 '` 查询 |
