@@ -1369,7 +1369,7 @@ public final class UISmokeRunner {
         var index = 200
         while index < session.assets.count {
             if let asset = session.assets[safe: index] {
-                let key = ThumbKey.preview(contentHash: asset.contentHash, tier: tier)
+                let key = ThumbKey.preview(for: asset, tier: tier)
                 if generated[key.digest] == nil, !provider.cache.peek(key),
                    let url = session.fileURL(for: asset) {
                     return (asset, url, key)

@@ -294,6 +294,10 @@ public enum ThumbNamespace {
 /// file (M2 `moved`) and a duplicate copy share one cached image (§3).
 public struct ThumbKey: Hashable, Sendable {
     public let contentHash: String
+    // IQ4-ORI-02: both the embedded and developed IIQ previews used to be sideways.
+    // Keep content ownership, edit identity and all other formats' keys unchanged.
+    fileprivate let isIIQ: Bool
+    private var sourceRevision: String { isIIQ ? "|iiq-orientation-2" : "" }
     public let tier: ThumbTier
     public let pipeline: ThumbPipeline
     public let recipeDigest: String
@@ -314,8 +318,9 @@ public struct ThumbKey: Hashable, Sendable {
     /// first frame after a commit would have nothing to draw.
     public init(contentHash: String, tier: ThumbTier, pipeline: ThumbPipeline, recipeDigest: String,
                 spec: ThumbSpec = .legacy,
-                editFingerprint: String = ThumbRecipe.placeholderDigest) {
+                editFingerprint: String = ThumbRecipe.placeholderDigest, sourceExtension: String = "") {
         self.contentHash = contentHash
+        self.isIIQ = sourceExtension.lowercased() == "iiq"
         self.tier = tier
         self.pipeline = pipeline
         self.recipeDigest = pipeline == .preview ? ThumbRecipe.placeholderDigest : recipeDigest
@@ -323,14 +328,22 @@ public struct ThumbKey: Hashable, Sendable {
         self.editFingerprint = spec.isHDFamily ? editFingerprint : ThumbRecipe.placeholderDigest
     }
 
-    public static func preview(contentHash: String, tier: ThumbTier) -> ThumbKey {
+    public static func preview(contentHash: String, tier: ThumbTier, sourceExtension: String = "") -> ThumbKey {
         ThumbKey(contentHash: contentHash, tier: tier, pipeline: .preview,
-                 recipeDigest: ThumbRecipe.placeholderDigest)
+                 recipeDigest: ThumbRecipe.placeholderDigest, sourceExtension: sourceExtension)
     }
 
-    public static func graph(contentHash: String, tier: ThumbTier, developJSON: String) -> ThumbKey {
+    public static func preview(for asset: Asset, tier: ThumbTier) -> ThumbKey {
+        .preview(contentHash: asset.contentHash, tier: tier, sourceExtension: asset.ext)
+    }
+
+    public static func graph(contentHash: String, tier: ThumbTier, developJSON: String, sourceExtension: String = "") -> ThumbKey {
         ThumbKey(contentHash: contentHash, tier: tier, pipeline: .graph,
-                 recipeDigest: ThumbRecipe.recipeDigest(developJSON: developJSON))
+                 recipeDigest: ThumbRecipe.recipeDigest(developJSON: developJSON), sourceExtension: sourceExtension)
+    }
+
+    public static func graph(for asset: Asset, tier: ThumbTier) -> ThumbKey {
+        .graph(contentHash: asset.contentHash, tier: tier, developJSON: asset.developJson, sourceExtension: asset.ext)
     }
 
     /// 218 — the one key the grid, the browser list and the filmstrip share.
@@ -351,20 +364,20 @@ public struct ThumbKey: Hashable, Sendable {
     /// a new key), a different file family, and the same `.t2048` sentinel: the file *is* a 1920
     /// image, so the LRU's large-tier staleness rule applies to it exactly as it does to the HEIC.
     /// The cell's own pixel size does not enter the key — the decode shrinks, the file does not.
-    public static func hdJPEG(contentHash: String, document: EditModel) -> ThumbKey {
+    public static func hdJPEG(contentHash: String, document: EditModel, sourceExtension: String = "") -> ThumbKey {
         ThumbKey(contentHash: contentHash, tier: .t2048, pipeline: .graph,
                  recipeDigest: ThumbRecipe.placeholderDigest, spec: .hdJPEG,
-                 editFingerprint: ThumbRecipe.editFingerprint(document, spec: .hdJPEG))
+                 editFingerprint: ThumbRecipe.editFingerprint(document, spec: .hdJPEG), sourceExtension: sourceExtension)
     }
 
     /// The exact string that gets hashed. Kept public and stable so `grep` on a cache directory
     /// explains itself and so the format can be asserted in a unit test.
     public var keyString: String {
         if spec == .legacy {
-            return "thumb|v1|\(contentHash)|\(tier.rawValue)|\(pipeline.rawValue)|\(recipeDigest)"
+            return "thumb|v1|\(contentHash)|\(tier.rawValue)|\(pipeline.rawValue)|\(recipeDigest)" + sourceRevision
         }
         return "thumb|v2|\(contentHash)|\(spec.rawValue)|sv\(spec.schemaVersion)"
-            + "|\(tier.rawValue)|\(pipeline.rawValue)|\(recipeDigest)|\(editFingerprint)"
+            + "|\(tier.rawValue)|\(pipeline.rawValue)|\(recipeDigest)|\(editFingerprint)" + sourceRevision
     }
 
     /// 64 hex chars; also the file name (minus the spec's extension).
@@ -980,7 +993,8 @@ public final class ThumbnailCache {
     }
 
     private func pruneShadowedPreview(for key: ThumbKey) {
-        let shadow = ThumbKey.preview(contentHash: key.contentHash, tier: key.tier)
+        let shadow = ThumbKey.preview(contentHash: key.contentHash, tier: key.tier,
+                                      sourceExtension: key.isIIQ ? "iiq" : "")
         try? fm.removeItem(at: url(for: shadow))
     }
 
@@ -1002,10 +1016,17 @@ public final class ThumbnailCache {
         var removed = 0
         lock.lock(); audit.removeAllCalls += 1; lock.unlock()
         let recipes = developJSONs.isEmpty ? ["{}"] : Array(Set(developJSONs))
+        // Removal has only the content hash. Include both IIQ generations, including
+        // the pre-fix files stored under the same key format as other cameras.
+        let digests = recipes.map { ThumbRecipe.recipeDigest(developJSON: $0) }
         for tier in ThumbTier.allCases {
-            var keys = [ThumbKey.preview(contentHash: contentHash, tier: tier)]
-            for json in recipes {
-                keys.append(.graph(contentHash: contentHash, tier: tier, developJSON: json))
+            var keys = [ThumbKey]()
+            for ext in ["", "iiq"] {
+                keys.append(.preview(contentHash: contentHash, tier: tier, sourceExtension: ext))
+                for digest in digests {
+                    keys.append(ThumbKey(contentHash: contentHash, tier: tier, pipeline: .graph,
+                                         recipeDigest: digest, sourceExtension: ext))
+                }
             }
             for key in keys {
                 let path = url(for: key)

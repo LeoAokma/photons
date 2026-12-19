@@ -44,7 +44,10 @@ final class IQ4LCCTests: XCTestCase {
             throw XCTSkip("Set PHOTONS_TEST_IIQ_PORTRAIT to P0001633.IIQ")
         }
         let url = URL(fileURLWithPath: path)
-        let source = try PanoramaSource(url: url)
+        let frame = try LCCCreationFrame(url: url)
+        let source = frame.source
+        XCTAssertEqual(frame.thumbnail?.width, 240)
+        XCTAssertEqual(frame.thumbnail?.height, 320)
         XCTAssertEqual(source.orientation, 8)
         XCTAssertEqual(source.size, CGSize(width: 10652, height: 14204))
         XCTAssertEqual(source.sensor?.width, 40)
