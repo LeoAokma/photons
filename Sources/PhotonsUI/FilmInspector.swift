@@ -9,27 +9,15 @@ extension InspectorView {
         return InspectorCardShell(title: Section.film.title,
                                   reset: { selectFilm(nil) },
                                   accessory: { EmptyView() }) {
-            HStack(spacing: 6) {
-                Text(L10n.tr("film.stock"))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                Spacer(minLength: 0)
-                Picker(L10n.tr("film.stock"), selection: Binding(
-                    get: { session.edit.film.stock }, set: { selectFilm($0) })) {
-                    Text(L10n.tr("film.none")).tag(FilmStock?.none)
-                    Divider()
-                    ForEach(FilmStock.allCases, id: \.self) { item in
-                        Text(item.displayName).tag(Optional(item))
-                    }
+            filmPicker("film.stock", selection: Binding(
+                get: { session.edit.film.stock }, set: { selectFilm($0) })) {
+                Text(L10n.tr("film.none")).tag(FilmStock?.none)
+                Divider()
+                ForEach(FilmStock.allCases, id: \.self) { item in
+                    Text(item.displayName).tag(Optional(item))
                 }
-                .labelsHidden()
-                .controlSize(.mini)
-                .pickerStyle(.menu)
-                .frame(maxWidth: 186)
-                .help(stock?.displayName ?? L10n.tr("film.none"))
-                .accessibilityIdentifier("inspector.film.stock")
             }
+            .help(stock?.displayName ?? L10n.tr("film.none"))
             sliderRow(L10n.tr("film.exposure"), filmExposure, FilmSettings.exposureRange,
                       "%.2f EV", decimals: 2, enabled: stock != nil,
                       accessibilityID: "inspector.film.exposure",
@@ -37,6 +25,14 @@ extension InspectorView {
                 if !$0 { commitFilmExposure() }
             }
             .help(L10n.tr("film.exposure.help"))
+
+            filmPicker("film.format", selection: filmFormat) {
+                ForEach(FilmFormat.allCases, id: \.self) { format in
+                    Text("\(format.displayName) · \(format.longEdgeMM.formatted()) mm").tag(format)
+                }
+            }
+            .disabled(stock == nil)
+            .help(L10n.tr("film.format.help"))
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 18) { filmSwitches(supported) }
@@ -48,6 +44,24 @@ extension InspectorView {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    private func filmPicker<Value: Hashable, Content: View>(
+        _ label: String, selection: Binding<Value>, @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(spacing: 6) {
+            Text(L10n.tr(label))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            Spacer(minLength: 0)
+            Picker(L10n.tr(label), selection: selection, content: content)
+                .labelsHidden()
+                .controlSize(.mini)
+                .pickerStyle(.menu)
+                .frame(maxWidth: 186, alignment: .trailing)
+                .accessibilityIdentifier("inspector." + label)
         }
     }
 
@@ -83,6 +97,13 @@ extension InspectorView {
     func commitFilmExposure() {
         // Save each release, even if the user has dragged back to the previous value.
         session.commitEdit(label: L10n.tr("film.exposure"), coalesce: false)
+    }
+
+    var filmFormat: Binding<FilmFormat> {
+        Binding(get: { session.edit.film.format }, set: { value in
+            session.applyEdit { $0.film.format = value }
+            session.commitEdit(label: L10n.tr("film.format"), coalesce: false)
+        })
     }
 
     func filmSwitch(_ key: WritableKeyPath<FilmSettings, Bool>, label: String) -> Binding<Bool> {

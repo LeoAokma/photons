@@ -137,3 +137,9 @@ FL-07 提交为 `0bfb1e50`。
 - `scripts/generate-film-mtf.py` 与 10 份 FilmData 频率表上限从 32768 扩到 131072 等效像素，可覆盖 60000 px、APS、−3 EV。更高等效长边仍按上限处理 MTF，颗粒独立换算。沿用 ≤384 等效像素跳过 MTF、至 512 渐入的规则。Pro Image 100 与 UltraMax 400 仍缺 MTF。
 - 依据用户提供且无 Git 元数据的 FilmLab-Python 1.0.0，`filmlab/mtf.py` SHA-256 为 `65b394ec599d69c4464a787e8544f4c9cae24433ff6d6597c1efa0dd43b46df9`，无 PR 或 issue。执行 `python3.11 -B scripts/generate-film-mtf.py /Users/leohe/Downloads/FilmLab-Python --check`，10 份表每份 230 + 362 条通过，另核对扩展前的系数记录逐字节不变。
 - 本次首轮测试的新增断言将画幅误置于缓存版本后，修正测试后执行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmSettingsTests|FilmRenderTests|FilmMTFTests|FieldCoverageTests|ForwardCompatTests|FilmComparisonTests|FilmInspectorTests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline|FilmExposure)'`，核心 39、界面 3、图库 3 共 45 项通过。Metal 在五幅不同长边、同为 60 px/mm 的条纹图上，固定坐标的渲染块完全相同。另测同图切换画幅、分别启用两种模拟、关闭后颜色不变、窗口一致性、历史与预设。未跑全量或 iPad。
+
+## FL-10　右栏选择画幅
+
+依赖 FL-04 与 FL-09（`c4564c4d`）。PhotonsUI/FilmInspector 将新菜单放在胶片曝光和两个模拟开关之间，显示画幅与长边毫米数。未选片种时禁用。可以先指定画幅，再单独开启任一项，没有 MTF 的片种仍可使用颗粒。中英文提示说明换算依据。无移植、PR 或 issue。撤销本提交隐藏选择入口，保留 FL-09 的渲染支持。
+
+- 执行 `PHOTONS_FILM_SNAPSHOTS="$PWD/local/filmlab-format-1219" PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmInspectorTests|BlackLevelCardTests/testTheCardSits|InspectorWorkspaceTests|CurvePanelTests/test.*(Order|Workspace|Group|Card)|CopySheetCardTests'`，本轮 26 项通过，含 FilmInspectorTests 的选择、撤销、重做、切换片种和重置。检查 276 pt 的中文卡片后将两个下拉菜单右对齐，重新验证通过。无片种、VISION3 250D 和 UltraMax 400 的截图位于本地 `local/filmlab-format-1219/`。未做其他语言逐一目视、iPad 或全量回归。
