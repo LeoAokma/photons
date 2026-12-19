@@ -154,7 +154,65 @@ final class RawLosslessJPEGTests: XCTestCase {
                 XCTAssertLessThan(UInt32(table.code[c]), UInt32(1) << UInt32(table.length[c]),
                                   "类别 \(c) 的码字装不进码长")
             }
+            // JPEG padding needs the all-ones codeword free: Kraft must be strictly below one.
+            XCTAssertLessThan(kraft, 1.0, "Huffman 树被占满，缺少填充码字")
         }
+    }
+
+    func testRoundTripsThreeComponentRGB() throws {
+        let w = 96, h = 32
+        var rng = SplitMix64(seed: 0x3C0)
+        var tile = [UInt16](repeating: 0, count: w * h)
+        for y in 0..<h {
+            for x in 0..<(w / 3) {
+                for c in 0..<3 {
+                    let value: Int
+                    if y % 5 == 0 && x < 8 {
+                        value = (x + y + c) * 17
+                    } else {
+                        value = Int(rng.next() & 0x3FFF)
+                    }
+                    tile[y * w + x * 3 + c] = UInt16(value)
+                }
+            }
+        }
+        let tables = RawLosslessJPEG.buildTables([tile], width: w, height: h, components: 3)
+        XCTAssertEqual(tables.count, 3)
+        let bytes = tile.withUnsafeBufferPointer {
+            RawLosslessJPEG.encode($0, width: w, height: h, components: 3, tables: tables)
+        }
+        // SOF3: Nf = 3, and SOS selectors carry table ids 0, 1, 2 in the high nibble.
+        let sos = try XCTUnwrap(bytes.indices.dropFirst().first {
+            bytes[$0] == 0xDA && bytes[$0 - 1] == 0xFF
+        })
+        XCTAssertEqual(bytes[sos + 3], 3, "Ns 必须是 3")
+        XCTAssertEqual(bytes[sos + 4], 0)
+        XCTAssertEqual(bytes[sos + 5], 0x00)
+        XCTAssertEqual(bytes[sos + 6], 1)
+        XCTAssertEqual(bytes[sos + 7], 0x10)
+        XCTAssertEqual(bytes[sos + 8], 2)
+        XCTAssertEqual(bytes[sos + 9], 0x20)
+        let decoded = try SOF3Decoder.decode(bytes, width: w, height: h, components: 3)
+        XCTAssertEqual(decoded, tile)
+    }
+
+    func testRoundTripsCategory16Boundary() throws {
+        // First sample 0 against the initial predictor 32768 has difference -32768, category 16.
+        let w = 12, h = 8
+        var tile = [UInt16](repeating: 0, count: w * h)
+        for y in 0..<h {
+            for x in 0..<(w / 3) {
+                tile[y * w + x * 3] = x == 0 && y == 0 ? 0 : 600
+                tile[y * w + x * 3 + 1] = x == 0 && y == 0 ? 0 : 1200
+                tile[y * w + x * 3 + 2] = x == 0 && y == 0 ? 0 : 1800
+            }
+        }
+        let tables = RawLosslessJPEG.buildTables([tile], width: w, height: h, components: 3)
+        try roundTrip(tile, width: w, height: h, tables: tables)
+        // Also exercise the single-component path, where top-left black is category 16.
+        let single = [UInt16](repeating: 0, count: 16 * 4)
+        let singleTables = RawLosslessJPEG.buildTables([single], width: 16, height: 4, components: 1)
+        try roundTrip(single, width: 16, height: 4, tables: singleTables)
     }
 }
 
@@ -250,7 +308,9 @@ private enum SOF3Decoder {
                         }
                     }
                     var d: Int32 = 0
-                    if category > 0 {
+                    // In 16-bit lossless JPEG category 16 encodes -32768 with no amplitude bits.
+                    if category == 16 { d = -32768 }
+                    else if category > 0 {
                         let extra = Int32(reader.read(category))
                         let threshold = Int32(1) << Int32(category - 1)
                         d = extra >= threshold ? extra : extra - (Int32(1) << Int32(category)) + 1

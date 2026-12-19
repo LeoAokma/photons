@@ -19,6 +19,7 @@ let package = Package(
         // Optional post-processing that writes a NEW file (AI denoise, HDR merge). No
         // dependency on PhotonsCore by design; see Sources/PhotonsExtensions/README.md.
         .library(name: "PhotonsExtensions", targets: ["PhotonsExtensions"]),
+        .library(name: "PhotonsPanorama", targets: ["PhotonsPanorama"]),
         // The UI shell lives in a library so its pure layout math and model are unit-testable;
         // `PhotonsApp` is the thin `@main` + `AppDelegate`/menu/bundle shim; a test target can depend on
         // a library, not on an executable, which is the other reason the shell lives here.
@@ -48,12 +49,15 @@ let package = Package(
         // SwiftPM has no dependable .metal build step here, and the Metal toolchain component is a
         // network download that has already failed on this machine (see the session-bus pitfalls).
         .target(name: "PhotonsLocalization", resources: [.process("Resources")]),
-        .target(name: "PhotonsCore", dependencies: ["PhotonsLocalization"], resources: [.copy("Kernels")]),
+        .target(name: "PhotonsImageCodecs"),
+        .target(name: "PhotonsCore", dependencies: ["PhotonsLocalization", "PhotonsImageCodecs"],
+                resources: [.copy("Kernels")]),
         .target(name: "PhotonsExport", dependencies: ["PhotonsCore", "PhotonsLocalization"]),
-        .target(name: "PhotonsExtensions", dependencies: ["PhotonsLocalization",
+        .target(name: "PhotonsExtensions", dependencies: ["PhotonsLocalization", "PhotonsImageCodecs",
                                                           .product(name: "NonlocalMatchFilter",
                                                                    package: "nonlocal-matchfilter-swift")],
                 resources: [.copy("Denoise/Models")]),
+        .target(name: "PhotonsPanorama", dependencies: ["PhotonsCore", "PhotonsImageCodecs"]),
         .target(name: "PhotonsCatalog", dependencies: [
             "PhotonsCore", "PhotonsLocalization",
             .product(name: "GRDB", package: "GRDB.swift"),
@@ -75,6 +79,7 @@ let package = Package(
         .testTarget(name: "PhotonsCoreTests", dependencies: ["PhotonsCore", "PhotonsExport", "PhotonsLocalization"]),
         .testTarget(name: "PhotonsExportTests", dependencies: ["PhotonsExport", "PhotonsCore"]),
         .testTarget(name: "PhotonsExtensionsTests", dependencies: ["PhotonsExtensions"]),
+        .testTarget(name: "PhotonsPanoramaTests", dependencies: ["PhotonsPanorama"]),
         .testTarget(name: "PhotonsCatalogTests", dependencies: ["PhotonsCatalog", "PhotonsCore"]),
         .testTarget(name: "PhotonsUITests", dependencies: ["PhotonsUI", "PhotonsCatalog", "PhotonsExtensions",
                                                             "PhotonsLocalization"]),
