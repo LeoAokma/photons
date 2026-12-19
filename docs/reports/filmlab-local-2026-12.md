@@ -13,6 +13,9 @@
 | FL-06 | 本机发行构建、核对、备份、替换和启动记录 | FL-01 至 FL-05 |
 | FL-07 | 胶片按输入曝光显色，在线性输出反向补偿，保留非线性影调 | FL-01 至 FL-04，替代 FL-01 最初的逐像素亮度匹配 |
 | FL-08 | 重新构建、验证并替换试用版 | FL-07，延用 FL-06 本地配置 |
+| FL-09 | 以虚拟画幅长边映射空间频率与颗粒，支持保存和撤销 | FL-01 至 FL-03、FL-07 |
+| FL-10 | 在空间频率和颗粒开关上方选择画幅 | FL-04、FL-09 |
+| FL-11 | 本机画幅版构建、样片验证和替换 | FL-10，沿用 FL-08 的本地配置 |
 
 可用 `git log --oneline --grep='^FL-'` 查找本记录对应的提交。回退按后文记录的依赖逆序执行。
 
@@ -123,3 +126,14 @@ FL-07 提交为 `0bfb1e50`。
 - **另发现的导出问题**　该全景 DNG 的 0 EV 首次 Release 输出和 Debug 输出不同，右下局部出现暗带。重复导出时两种构建均得到过正常与异常结果。关闭胶片、只保留明暗 +0.5 EV 后，五次独立导出有一次出现同样暗带。参考样片选用无暗带的输出。原因未定，本轮没有改动通用 DNG 解码路径。日志和复现文件在 `local/filmlab-1219/`，未加入版本库。
 - 通过正常退出替换 `/Users/leohe/Applications/Photons Studio 0.4.4 (2) Local.app`，确认启动角标为 `0bfb1e5`。恢复至重启前的 291 MP 全景 `B0000613-Pano.dng` 单图，Portra 400、胶片曝光与明暗曝光各 0.00 EV、两个模拟开关均关。未修改照片参数。
 - 前版 `dc1f4a0` 的签名与主程序摘要在移动后验证通过，备份为 `local/filmlab-1219/backup/Photons Studio 0.4.4 (2) Local-dc1f4a0.app.backup`。需要恢复时先退出本地应用，保留新版，将该完整备份恢复为原路径和文件名。回退此记录不会改变已安装应用。
+
+## FL-09　虚拟画幅与成片比例
+
+依赖 FL-01、FL-02、FL-03 和 FL-07（`0bfb1e50`）。本次在原有 36 mm 标定基础上加画幅映射，保留胶片曝光与明暗分离。回退需先撤 FL-10。旧版无法解释新的画幅选择。
+
+- FilmSettings、EditModel、JSONValue、History 系列及双语字段加入 APS 23.6、135 36、6×9 84、4×5 127、8×10 254 mm。旧照片和未知值沿用 135。预设、复制、撤销和单项还原支持画幅。只要选了片种，即便两个开关都关也记住画幅。选“无”重置这一组。
+- FilmMTF、RenderGraph 和胶片阶段版本 3 以整张成片长边除以画幅长边得到 px/mm，再乘 36 转为原表的等效像素。将同一值乘以 2^(−0.15 × 胶片 EV) 用于 MTF 和颗粒。例图 10000 px 选 4×5，得到 78.7402 px/mm，0 EV 时等效长边 2834.65 px。已拼接的成片走同样的编辑流程。局部窗口沿用整帧比例，拼接工作区的直接合成导出未变。
+- 原有颗粒是两层旋转、平滑插值的格点噪声，82% 共享、18% 分通道。ISO 100、0 EV 的基准间距为 0.0072 mm，按 (ISO / 100)^0.28 和上述 EV 因子缩放。低于 1 px 时将间距下限设为 1 px 并成比例减弱强度。胶片显色后的 sRGB 亮度 Y 通过 √(4Y(1−Y)) 调制强度，局部密度不决定间距。未做实测颗粒标定。
+- `scripts/generate-film-mtf.py` 与 10 份 FilmData 频率表上限从 32768 扩到 131072 等效像素，可覆盖 60000 px、APS、−3 EV。更高等效长边仍按上限处理 MTF，颗粒独立换算。沿用 ≤384 等效像素跳过 MTF、至 512 渐入的规则。Pro Image 100 与 UltraMax 400 仍缺 MTF。
+- 依据用户提供且无 Git 元数据的 FilmLab-Python 1.0.0，`filmlab/mtf.py` SHA-256 为 `65b394ec599d69c4464a787e8544f4c9cae24433ff6d6597c1efa0dd43b46df9`，无 PR 或 issue。执行 `python3.11 -B scripts/generate-film-mtf.py /Users/leohe/Downloads/FilmLab-Python --check`，10 份表每份 230 + 362 条通过，另核对扩展前的系数记录逐字节不变。
+- 本次首轮测试的新增断言将画幅误置于缓存版本后，修正测试后执行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmSettingsTests|FilmRenderTests|FilmMTFTests|FieldCoverageTests|ForwardCompatTests|FilmComparisonTests|FilmInspectorTests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline|FilmExposure)'`，核心 39、界面 3、图库 3 共 45 项通过。Metal 在五幅不同长边、同为 60 px/mm 的条纹图上，固定坐标的渲染块完全相同。另测同图切换画幅、分别启用两种模拟、关闭后颜色不变、窗口一致性、历史与预设。未跑全量或 iPad。

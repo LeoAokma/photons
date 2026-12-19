@@ -136,6 +136,12 @@ public struct FieldChange: Equatable, Codable, Sendable {
             }
             return "\(field.displayName) \(label(a)) → \(label(b))"
         }
+        if field.key == "film.format", case .text(let a) = from, case .text(let b) = to {
+            func label(_ raw: String) -> String {
+                (FilmFormat(rawValue: raw) ?? .film135).displayName
+            }
+            return "\(field.displayName) \(label(a)) → \(label(b))"
+        }
         let structural = field.isStructural
         return "\(field.displayName) \(from.display(structural: structural)) → "
             + "\(to.display(structural: structural))"
@@ -241,6 +247,7 @@ extension EditHistory {
         num("film.exposure", .color, before.film.exposure, after.film.exposure)
         flag("film.mtf", .color, before.film.mtf, after.film.mtf)
         flag("film.grain", .color, before.film.grain, after.film.grain)
+        add("film.format", .color, .text(before.film.format.rawValue), .text(after.film.format.rawValue))
 
         // S1.7 — the curve. Structure first: a point added or removed is one row ("点数 2 → 3"),
         // not a coordinate that happens to land where the new point is.
@@ -681,6 +688,7 @@ extension EditHistory {
         "film.exposure": L10n.tr("film.exposure"),
         "film.mtf": L10n.tr("film.mtf"),
         "film.grain": L10n.tr("film.grain"),
+        "film.format": L10n.tr("film.format"),
         "color.vibrance": L10n.tr("ea9f8caa4ed3"),
         "color.saturation": L10n.tr("1394938c0161"),
         "color.global.hue": L10n.tr("139d78846dee"),

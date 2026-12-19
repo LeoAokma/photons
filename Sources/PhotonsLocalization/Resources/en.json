@@ -8,6 +8,7 @@
   "film.title": "Film Simulation",
   "film.stock": "Film Stock",
   "film.exposure": "Film Exposure",
+  "film.format": "Film Format",
   "film.mtf": "Spatial Frequency (MTF)",
   "film.grain": "Film Grain",
   "film.none": "None",
