@@ -1,4 +1,6 @@
 {
+  "source.unavailable": "The originals folder is unavailable. Check that the original drive is mounted in Finder and grant access to the folder again if needed.",
+  "source.differentVolume": "A different volume is mounted here. Connect the original drive and try again.",
   "iiq.aspectMismatch": "The decoded aspect ratio of {0} differs from its IIQ capture dimensions. Stitching stopped to avoid distortion.",
   "lcc.back.title": "Use a profile from a different digital back?",
   "lcc.back.warning": "This profile was measured with {0}. The selected photo uses {1}. Color cast and brightness falloff can differ. Correction uses the target back’s dimensions and the measured area of the profile.",

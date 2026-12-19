@@ -25,3 +25,15 @@
 本次 SwiftPM 调试构建完成。xcrun xctest 分别运行 testPhaseOneDirectoryUsesSensorOrderAndValidatesEntries 与 testIIQAspectRejectsStretchedRegistrationInputButAllowsPreviewRounding，2 项通过。实拍综合回归另行汇总。
 
 未知 IIQ 布局继续由 ImageIO 处理。未验证全部机背，回退会撤去比例保护。
+
+### PR-03 实拍回归
+
+在 3fa861ff 对应实现上运行 `swift test --filter 'IIQBayerTests|IQ4LCCTests|IQ4LibraryTests'`，13 项通过，无跳过。五张竖拍输入均为 10652 × 14204、方向 8，横向注册为 20996 × 14239，恢复接片快照后渲染为 1200 × 814。覆盖横竖幅导入、浏览、编辑、导出、切库、LCC 及旧 Bayer 缓存，不代表验证了全部机背。
+
+## PR-04a 按卷识别离线原片并在重连前核验来源
+
+来源为个人分支 f5842c24，依赖 6eb15a07 的文件授权及 PR-03c 3fa861ff 所在分支。卷卸载时原片可能被误记为丢失。SourceConnection、SourceAccess、CatalogAPI 与 ImportService 记录和校验来源，Database 更新结构，Availability 只向在线根写入缺失状态，保留本分支已有文件级书签流程。
+
+本次 swift build --target PhotonsCatalogTests 成功，xcrun xctest 运行 MissingFilesTests、SourceAccessTests、ImportRootSelectionTests 和 IndependentImportTests 共 22 项通过。
+
+临时目录模拟，未实际卸载磁盘。旧库无卷标识时仍需依靠书签和原路径。回退时先撤销上层离线与重连逻辑，不要删除用户数据。

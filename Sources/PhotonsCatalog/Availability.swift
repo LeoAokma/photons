@@ -166,7 +166,10 @@ extension Catalog {
             let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
             var args: [any DatabaseValueConvertible] = [missing]
             args.append(contentsOf: chunk)
-            try db.execute(sql: "UPDATE assets SET missing = ? WHERE id IN (\(marks))",
+            try db.execute(sql: """
+                UPDATE assets SET missing = ? WHERE id IN (\(marks))
+                AND source_root_id IN (SELECT id FROM source_roots WHERE status='online')
+                """,
                            arguments: StatementArguments(args))
         }
     }
