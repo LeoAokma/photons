@@ -1508,6 +1508,8 @@
   "import.skipDuplicates": "Don’t import duplicates",
   "import.duplicateCopies": "When unchecked, import independent copies with their own edits and ratings. Original files are shared.",
   "previews.title": "Generate previews",
+  "previews.upgrade": "Update library previews",
+  "previews.deferred": "Previews updated for available photos. Waiting for {0} originals.",
   "previews.progress": "Generating previews · {0}/{1}",
   "previews.failed": "Preview generation failed for {0} of {1} photos",
   "panorama.geometry": "Validate geometry {0} ↔ {1}",

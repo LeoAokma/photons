@@ -1508,6 +1508,8 @@
   "import.skipDuplicates": "不重复导入",
   "import.duplicateCopies": "取消勾选后，创建可独立编辑、评分的图库副本，共用原始文件。",
   "previews.title": "生成初始预览",
+  "previews.upgrade": "更新图库预览",
+  "previews.deferred": "已更新可用照片的预览，等待 {0} 张原片重新连接。",
   "previews.progress": "生成预览 · {0}/{1}",
   "previews.failed": "共 {1} 张，{0} 张预览生成失败",
   "panorama.geometry": "验证几何匹配 {0} ↔ {1}",

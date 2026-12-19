@@ -553,6 +553,24 @@ public final class ThumbnailCache {
     public let previewBuild: String?
     private let buildSuffix: String
 
+    // Outside the thumbnail namespaces swept during algorithm migrations.
+    private var buildMarker: URL {
+        root.deletingLastPathComponent().appendingPathComponent(".previews-complete")
+    }
+
+    public var needsPreviewUpgrade: Bool {
+        guard let previewBuild else { return false }
+        return (try? String(contentsOf: buildMarker, encoding: .utf8)) != previewBuild
+    }
+
+    public func finishPreviewUpgrade(generation: UInt64) throws -> Bool {
+        guard let previewBuild else { return false }
+        return try PreviewCacheStorage.publish(in: root.deletingLastPathComponent(), generation: generation) {
+            try Data(previewBuild.utf8).write(to: buildMarker, options: .atomic)
+            return true
+        } ?? false
+    }
+
     public convenience init(layout: LibraryLayout, policy: TrimPolicy = TrimPolicy(), previewBuild: String? = nil) throws {
         try self.init(root: layout.cacheDirectory.appendingPathComponent("thumbs", isDirectory: true),
                       policy: policy, previewBuild: previewBuild)

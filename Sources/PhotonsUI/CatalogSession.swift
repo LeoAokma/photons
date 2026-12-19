@@ -50,8 +50,10 @@ public final class CatalogSession {
         let offline = Set(values.lazy.filter { $0.managementMode == .reference && $0.status == .offline }.map(\.id))
         if roots != values { roots = values }
         if offline != offlineSourceIDs {
+            let reconnected = !offlineSourceIDs.isSubset(of: offline)
             offlineSourceIDs = offline
             sourceConnectionRevision &+= 1
+            if reconnected { resumePreviewUpgrade() }
         }
     }
     public private(set) var assets: [Asset] = []
@@ -508,6 +510,14 @@ public final class CatalogSession {
     public var isOpen: Bool { catalog != nil }
 
     private var recoveringLibrary: ObjectIdentifier?
+    @ObservationIgnored private(set) weak var previewUpgrade: PreviewPreparation?
+
+    private func resumePreviewUpgrade() {
+        guard let catalog, let cache = thumbnailCache, cache.needsPreviewUpgrade else { return }
+        previewUpgrade = BackgroundTasks.shared.preparePreviews(
+            assets: [], provider: ThumbnailProvider.shared(for: cache), upgrade: catalog
+        ) { try? catalog.fileURL(for: $0) }
+    }
 
     /// Opening a just-authorized library can reveal many GB of previously
     /// unavailable originals. Keep the initial scan stat-only on the UI thread.
@@ -525,6 +535,7 @@ public final class CatalogSession {
             do {
                 self.lastAvailability = try result.get()
                 self.reload()
+                self.resumePreviewUpgrade()
             } catch {
                 self.lastAvailabilityError = error.localizedDescription
             }
@@ -537,10 +548,14 @@ public final class CatalogSession {
         try catalog.authorizeSourceFolder(url)
         lastAvailability = try scanAvailability(catalog)
         reload()
+        resumePreviewUpgrade()
     }
 
     public func open(_ url: URL) throws {
         let c = try Catalog.open(at: url)
+        previewUpgrade?.cancel()
+        previewUpgrade = nil
+        offlineSourceIDs = []
         #if os(macOS)
         IIQImageCache.shared.activate(library: c.layout.packageURL)
         #endif
@@ -591,6 +606,7 @@ public final class CatalogSession {
         if remembersRecentLibrary {
             RecentLibrary.remember(url, in: recentLibraryStore)
         }
+        resumePreviewUpgrade()
     }
 
     /// Where this library's filter archive lives. The path is the library *directory*; the hash of it
@@ -2991,6 +3007,7 @@ public final class CatalogSession {
         let report = try? scanAvailability(catalog)
         lastAvailability = report
         reload()
+        resumePreviewUpgrade()
         return report
     }
 
@@ -3206,7 +3223,7 @@ public final class CatalogSession {
             }
         }
         lastAvailabilityError = outcome.failures.isEmpty ? nil : outcome.failures.joined(separator: "；")
-        if !outcome.relinked.isEmpty { reload() }
+        if !outcome.relinked.isEmpty { reload(); resumePreviewUpgrade() }
         return outcome
     }
 

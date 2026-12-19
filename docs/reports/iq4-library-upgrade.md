@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | IQ4-LIB-01 `8a9b981a` | 用旧库、真实原片、旧 Bayer 缓存及受控元数据冲突对照 | f25f3ad2 |
 | IQ4-PANO `0cf87952` | 接片按原始像素和拍摄方向确定画幅，防止拉伸 | IQ4-LIB-01 |
-| IQ4-LIB-02a | 按 Mac 版本与构建号区分预览和直方图，保留离线占位 | IQ4-PANO |
+| IQ4-LIB-02a `5099dd0e` | 按 Mac 版本与构建号区分预览和直方图，保留离线占位 | IQ4-PANO |
 | IQ4-LIB-02b | 每个 Mac 版本和构建首次开库时后台更新全库预览 | IQ4-LIB-02a |
 | IQ4-LIB-03 | 回归切库、重开、原片重连与接片预览 | IQ4-PANO、IQ4-LIB-02b |
 
@@ -45,3 +45,21 @@
 依赖 IQ4-PANO `0cf87952`。以前只有显影算法指纹或特定格式的键发生改变才会更新缓存，普通版本变动可能复用旧预览。Mac 的 CatalogSession 现在读取应用版本和构建号，传给每库的 ThumbnailCache 和 HistogramCache。缩略图文件名携带构建摘要，直方图的有效性校验包含构建号。内存仍按图库会话隔离。兼容旧图仅在离线时供网格及单图临时显示，不写入当前键。IIQ 离线高清图不能按内容哈希随意回退到早于方向修复的文件。新文件发布后清理对应旧预览，移除照片时也清理旧版本。命令行与未指定应用版本的测试保持原有格式。
 
 本轮 `swift test --filter 'ThumbnailCacheTests|CacheVersionTests|PreviewCacheStorageTests|HistogramCacheTests|ThumbnailRetentionTests|PreviewCacheManagementTests|ThumbnailServiceTests'` 通过 77 项。覆盖跨版本、同版重开、仅 build 改变、离线占位、移除及缓存清理。当前实现针对 Mac，iPad 的独立存储保持不变。缺少兼容离线预览时需重连原片。回退此项也需回退后续重建入口，旧程序可能重算自己的缓存。
+
+## IQ4-LIB-02b 在每个图库首次打开时后台更新
+
+依赖 IQ4-LIB-02a `5099dd0e`。CatalogSession 在打开图库时核对当前应用版本和构建号。通过 CatalogAPI 遍历全部未删除照片，包含堆叠成员和筛选隐藏的记录。BackgroundTasks、PreviewPreparation 复用原有浏览预览队列，每次按最新的编辑状态取一张，允许屏幕项优先。已有当前版本预览的项目跳过。缩略图与有编辑时的高清浏览图按需选择，其他缩放级别在使用时按新版本生成。无需改数据库结构、重新导入或改写原片。
+
+每库的 ThumbnailCache 在完整成功后才原子写入完成标记。离线时暂留兼容预览并提示，重连、授权、重新定位或重开后可补做。手动取消、切库、清理过程中断及解码失败后保留未完成状态。两种语言均有任务提示。大库扫描只在内存中保留待检查的 ID，仍可能耗时并占用磁盘。未测真实拔盘、万张大库和 iPad。回退会停用自动任务，不影响已留存的原片和编辑。
+
+本次 `swift build --target PhotonsUI` 成功。初版测试因用非 JPEG 字节模拟旧缓存，触发写入校验，换成有效 JPEG 后通过。本次 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'LibraryPreviewUpgradeTests|SourceVolumeMonitorTests|MissingFilesUITests|PreviewCacheManagementTests|PreviewCacheStorageTests|OfflineLoupeTests'` 27 项通过，无跳过。新增四项测试覆盖 build 变化、大版本号变化、同版重开、堆叠与相册、评分和调整保留、切库与取消、清理、离线后增量重试、无效照片修复后重试。
+
+### 追加交付要求
+
+| 编号 | 内容 | 依赖 |
+| --- | --- | --- |
+| TEXT-01 | 中文胶片曝光基准名称 | 可独立验收 |
+| TEXT-02 | 文件夹断开状态中英文 | 可独立验收 |
+| DIST-01a | Mac 0.4.5（2）免订阅构建设置 | IQ4-LIB-03、TEXT-01、TEXT-02 |
+| DIST-01b | Mac 归档、验证和上传 | DIST-01a |
+| DIST-01c | 内置浏览器配置并检查两个测试组 | DIST-01b |
