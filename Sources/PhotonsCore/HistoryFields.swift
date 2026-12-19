@@ -239,6 +239,7 @@ extension EditHistory {
         add("film.stock", .color, .text(before.film.stock?.rawValue ?? ""),
             .text(after.film.stock?.rawValue ?? ""))
         num("film.exposure", .color, before.film.exposure, after.film.exposure)
+        flag("film.mtf", .color, before.film.mtf, after.film.mtf)
 
         // S1.7 — the curve. Structure first: a point added or removed is one row ("点数 2 → 3"),
         // not a coordinate that happens to land where the new point is.
@@ -677,6 +678,7 @@ extension EditHistory {
         "light.blackOffset": L10n.tr("e5ad5eed0e3a"),
         "film.stock": L10n.tr("film.stock"),
         "film.exposure": L10n.tr("film.exposure"),
+        "film.mtf": L10n.tr("film.mtf"),
         "color.vibrance": L10n.tr("ea9f8caa4ed3"),
         "color.saturation": L10n.tr("1394938c0161"),
         "color.global.hue": L10n.tr("139d78846dee"),

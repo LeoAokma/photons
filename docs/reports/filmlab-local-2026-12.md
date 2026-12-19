@@ -22,3 +22,14 @@
 - 本轮重算对照 12/12 通过，独立 Swift Metal 纹理回读与 Python 量化网格逐字节一致。首轮编译发现 DecodeInputs 的长表达式超时，拆分后重新验证。
 - 片种本身按 Python 的 SDR 显色，后续照常经过 Photons 色彩管理。沿用 Photons 解码，不保证 M10-P 显影或 HDR 高光和 Python 成片等同。源项目的技术图采样为近似，来源见原项目 SOURCES.md。其余实现依赖本项，需后退先撤。
 - 本次 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmSettingsTests|StageChainShapeTests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline)|CopySheetCardTests|CopySettingsSectionsTests|FieldCoverageTests|HistoryTests/test.*[Ss]tage|CopySheetLightroomTests|PresetSnapshotTests|PresetTests|CopyPasteSettingsTests'` 构建成功，102 项通过。包含全片种参考色、独立曝光、默认锐化高光、无片种旁路与历史记录。未跑全套、iPad 实机或真实胶片配对。
+
+FL-01 提交为 `b1ea044a`。
+
+## FL-02　空间频率模拟
+
+依赖 FL-01。使用用户目录 `filmlab/mtf.py`（SHA-256 为 `65b394ec599d69c4464a787e8544f4c9cae24433ff6d6597c1efa0dd43b46df9`）与十款片种的曲线。厂商资料读图只提供标称响应，曝光关联是本项目的近似。
+
+- `scripts/generate-film-mtf.py` 以原模型为 36 mm 长边拟合多档 RGB 卷积核，保存对称部分。FilmMTF 为当前渲染长边插值，局部放大沿用全幅尺度。RenderGraph、film.metal 实现 9×9 或 19×19 卷积和四分之一分辨率高斯补偿。使用浮点中间值。图像边缘镜像，画布空白不参与补偿。
+- 胶片曝光每增加一档，空间响应计算使用的有效长边乘以 2 的 −0.15 次方，模拟更细的成像。低曝光方向更粗。曲线外推在 32768 像素封顶。小尺寸拟合有相互抵消的大权重，故有效长边不超过 384 像素时跳过，384 至 512 平滑过渡。任意长边插值、低频重采样和视口边缘与 OpenCV 可能有小差异。
+- FilmSettings、EditModel、历史、复制和中英文文本支持独立开关，默认关。Pro Image 100 与 UltraMax 400 无数据，切换过去会关闭该选项。回退前先撤销后续对开关和渲染路径的引用。
+- 本轮生成器验证 4,640 组对称重建及直流增益。运行 `swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmMTFTests|FilmSettingsTests|FieldCoverageTests'` 20 项通过。含 5207 条纹与 Python 原版对照、放大视口、边缘、灰阶与曝光。未跑全套、实拍大图导出或 iPad。
