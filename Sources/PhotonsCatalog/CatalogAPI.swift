@@ -282,6 +282,7 @@ extension Catalog {
             if var hit = existing
                 .filter({ Self.path($0.pathHint, contains: rootPath) })
                 .max(by: { $0.pathHint.count < $1.pathHint.count }) {
+                try Self.checkVolume(of: path, against: hit)
                 if hit.status != .online {
                     hit.status = .online
                     try dbQueue.write { db in try hit.update(db) }
@@ -326,34 +327,6 @@ extension Catalog {
     static func path(_ ancestor: String, contains descendant: String) -> Bool {
         let a = ancestor.hasSuffix("/") ? String(ancestor.dropLast()) : ancestor
         return descendant == a || descendant.hasPrefix(a + "/")
-    }
-
-    /// Re-check every root for reachability. Offline roots keep all their rows (never delete).
-    @discardableResult
-    public func refreshRootStatus() throws -> [SourceRoot] {
-        let fm = FileManager.default
-        var out: [SourceRoot] = []
-        for var root in try roots() {
-            var reachable = fm.fileExists(atPath: root.pathHint, isDirectory: nil)
-            #if os(macOS)
-            if !reachable, root.managementMode == .reference {
-                reachable = FileAccessStore.shared.rememberedURLs().contains { url in
-                    guard AssetKind.detect(url.pathExtension) != nil,
-                          Self.path(root.pathHint, contains: url.path) else { return false }
-                    let access = FileAccessStore.shared.access(to: url)
-                    return withExtendedLifetime(access) { fm.fileExists(atPath: access.url.path) }
-                }
-            }
-            #endif
-            let status: RootStatus = reachable ? .online : .offline
-            if status != root.status {
-                root.status = status
-                let r = root
-                try dbQueue.write { db in try r.update(db) }
-            }
-            out.append(root)
-        }
-        return out
     }
 
     // MARK: assets
@@ -552,6 +525,7 @@ extension Catalog {
     /// Resolve the on-disk location of an asset (copy roots live inside the package).
     public func folderURL(rootID: String, path: String = "") throws -> URL {
         guard let root = try root(id: rootID) else { throw CatalogError.noSuchSourceRoot(rootID) }
+        try root.requireOriginals()
         let base = root.managementMode == .copy ? layout.originalsURL : sourceURL(for: root)
         return path.isEmpty ? base : base.appendingPathComponent(path, isDirectory: true)
     }
@@ -560,6 +534,7 @@ extension Catalog {
         guard let root = try root(id: asset.sourceRootId) else {
             throw CatalogError.noSuchSourceRoot(asset.sourceRootId)
         }
+        try root.requireOriginals()
         let base = root.managementMode == .copy
             ? layout.originalsURL
             : sourceURL(for: root)
@@ -681,10 +656,10 @@ extension Catalog {
 
     // MARK: stats
 
-    public func stats() throws -> CatalogStats {
+    public func stats(refreshRoots: Bool = true) throws -> CatalogStats {
         // Root reachability is a derived fact; re-derive it on every report rather than trusting a
         // status written at import time (a card can be unplugged between commands).
-        _ = try refreshRootStatus()
+        if refreshRoots { _ = try refreshRootStatus() }
         return try dbQueue.read { db in
             var s = CatalogStats()
             s.total = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM assets WHERE deleted = 0") ?? 0

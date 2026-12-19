@@ -1,4 +1,6 @@
 {
+  "source.unavailable": "The originals folder is unavailable. Check that the original drive is mounted in Finder and grant access to the folder again if needed.",
+  "source.differentVolume": "A different volume is mounted here. Connect the original drive and try again.",
   "comparison.label": "Compare original and edited photo",
   "comparison.help": "Compare original and edited photo (Y). Drag the divider or press ⇧Y to switch direction.",
   "film.exposure.help": "Expose the film, then compensate by the opposite number of stops. Tone, color, detail and grain respond to the film exposure. Exposure under Light stays independent.",

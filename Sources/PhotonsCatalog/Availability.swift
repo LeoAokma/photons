@@ -210,6 +210,7 @@ extension Catalog {
                 try db.execute(sql: """
                     UPDATE assets SET content_hash=?,size=?,mtime=?,missing=0
                     WHERE id=? AND source_root_id=? AND rel_path=? AND content_hash LIKE ?
+                      AND source_root_id IN (SELECT id FROM source_roots WHERE status='online')
                     """, arguments: [info.hash, info.size, info.mtime, id, source.root, source.rel,
                                       LightroomMigration.pendingHash + "%"])
             }
@@ -232,7 +233,10 @@ extension Catalog {
             let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
             var args: [any DatabaseValueConvertible] = [missing]
             args.append(contentsOf: chunk)
-            try db.execute(sql: "UPDATE assets SET missing = ? WHERE id IN (\(marks))",
+            try db.execute(sql: """
+                UPDATE assets SET missing = ? WHERE id IN (\(marks))
+                AND source_root_id IN (SELECT id FROM source_roots WHERE status='online')
+                """,
                            arguments: StatementArguments(args))
         }
     }

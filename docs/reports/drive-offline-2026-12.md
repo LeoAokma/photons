@@ -1,0 +1,21 @@
+# 外置原片离线浏览与重连
+
+基线为 `cd5e64b5`。用户指定由 Finder 负责断开，Photons 只识别状态、展示已有缓存并响应用户点击重连。图库和预览缓存需存放在仍可访问的位置。全程使用临时目录、图库和通知模拟断连，保留真实外置盘挂载。没有代码移植、PR 或 issue。用户随后指定交付 macOS 0.4.5（1）本地版与 TestFlight，均免订阅导出，分发到 Developer Beta 和 Private Beta。不推送 Git、不正式上架。
+
+| 编号 | 独立验收内容 | 依赖 |
+| --- | --- | --- |
+| DRV-01 | 区分整盘离线和单文件丢失，校验原卷并恢复授权 | 基线 |
+| DRV-02 | 无原片时通过缓存浏览缩略图与单图，重连后能恢复渲染 | DRV-01 |
+| DRV-03 | macOS 磁盘状态监听、文件夹旁的断开提示与点击重连 | DRV-01、DRV-02 |
+| DRV-03b | 配置 macOS 0.4.5（1）构建号与显式免订阅导出 | DRV-03 |
+| DRV-04 | 构建、验证、备份及替换 Mac 本地版 | DRV-03b |
+| DRV-05 | 签名、验证、上传 TestFlight | DRV-04 |
+| DRV-06 | 核实 Apple 处理状态并分发至两个测试组 | DRV-05 |
+
+各记录提交可用 `git log --oneline --grep='^DRV-'` 定位。如需回退，请逆依赖顺序处理。
+
+## DRV-01　引用根的离线状态与卷身份
+
+依赖基线 `cd5e64b5`。PhotonsCatalog 中的 SourceConnection、SourceAccess、CatalogAPI、Database、Availability 和 ImportService 共同处理状态与访问授权，附中英错误提示。按旧挂载点的路径边界标记离线，托管副本继续读图库。离线后禁止提供原片路径，释放目录和单文件授权，保留书签、照片和缓存。避免导入同名副本时移动离线记录。重连时重解书签并比对卷 UUID，支持只授权单文件的根。没有 UUID 的旧库沿用书签或路径。未改变数据库结构。
+
+- 本次执行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'SourceAccessTests|MissingFilesTests|LightroomMigrationTests|CatalogTests/test(Offline|FilenameChange|MovedFile)|IndependentImportTests|ImportUITests'`。界面 20、图库 30 项通过。未提供可选的本机 Lightroom 样本，跳过 1 项。新增测试首次依赖同秒建根时的排序，改按照片数量定位后复测通过。覆盖同名错误卷、书签跟随目录改名、无目录书签、重复导入、相邻目录、托管副本与断开后重试。未操作真实外置盘。回退需先撤 DRV-03、DRV-02。

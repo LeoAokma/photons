@@ -252,7 +252,7 @@ public final class ImportService: @unchecked Sendable {
             // Heuristic (deliberately conservative): a *missing old file with the same filename*
             // is a move. Byte-identical copies elsewhere (same content, different name) stay
             // duplicates — otherwise a duplicate twin would hijack the row's location.
-            if root.managementMode == .reference, !oldExists,
+            if root.managementMode == .reference, oldURL != nil, !oldExists,
                url.lastPathComponent == existing.filename,
                newRelPath != existing.relPath || existing.sourceRootId != root.id {
                 try catalog.relocate(existing, toRoot: root.id, relPath: newRelPath)

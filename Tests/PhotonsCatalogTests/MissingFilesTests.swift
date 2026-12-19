@@ -395,3 +395,31 @@ final class MissingFilesTests: XCTestCase {
         return ThumbnailJPEG.encode(image) ?? Data()
     }
 }
+
+extension MissingFilesTests {
+    func testVolumeLossDoesNotMoveReferencesToAnImportedTwin() throws {
+        let catalog = try newLibrary()
+        let original = try sourceDir("Disk/M10P")
+        let photo = try importOne(catalog, name: "a.jpg", seed: 31, in: original)
+        let root = try XCTUnwrap(catalog.root(id: photo.sourceRootId))
+        let neighbour = try catalog.ensureRoot(for: sourceDir("Disk 1"), mode: .reference)
+        let copied = try catalog.ensureRoot(for: original, mode: .copy)
+        try catalog.volumeDidUnmount(at: original.deletingLastPathComponent())
+        XCTAssertEqual(try catalog.root(id: root.id)?.status, .offline)
+        XCTAssertEqual(try catalog.root(id: neighbour.id)?.status, .online)
+        XCTAssertNotNil(try catalog.folderURL(rootID: copied.id))
+        XCTAssertEqual(try catalog.root(id: root.id)?.bookmark, root.bookmark)
+        XCTAssertThrowsError(try catalog.fileURL(for: photo))
+        XCTAssertThrowsError(try catalog.folderURL(rootID: root.id))
+        _ = try catalog.refreshRootStatus(reconnectOffline: false)
+        XCTAssertEqual(try catalog.stats(refreshRoots: false).byRoot.first(where: { $0.count == 1 })?.status, "offline")
+        let twin = try sourceDir("Twin").appendingPathComponent(photo.filename)
+        try FileManager.default.copyItem(at: original.appendingPathComponent(photo.filename), to: twin)
+        let other = try ImportService(catalog: catalog).run(sources: [twin], options: ImportOptions())
+        XCTAssertEqual(other.duplicate, 1)
+        XCTAssertEqual(try catalog.asset(id: photo.id), photo)
+        try catalog.reconnectSourceRoot(id: root.id)
+        XCTAssertEqual(try catalog.fileURL(for: photo).lastPathComponent, photo.filename)
+        XCTAssertEqual(try catalog.asset(id: photo.id), photo)
+    }
+}

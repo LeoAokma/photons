@@ -79,6 +79,8 @@ public final class Catalog {
     public let layout: LibraryLayout
     public let dbQueue: DatabaseQueue
     private let libraryAccess: FileAccess
+    // Serialize volume events and explicit reconnects without holding the hot file-grant lock during I/O.
+    let sourceConnectionLock = NSLock()
     let sourceAccessLock = NSLock()
     var sourceAccess: [String: FileAccess] = [:]
 
