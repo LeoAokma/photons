@@ -6,6 +6,14 @@ import XCTest
 @testable import PhotonsPanorama
 
 final class IQ4LCCTests: XCTestCase {
+    func testIIQAspectRejectsStretchedRegistrationInputButAllowsPreviewRounding() throws {
+        let portrait = CGSize(width: 10652, height: 14204)
+        try LCCProfileBuilder.validateIIQAspect(CGSize(width: 1536, height: 2048), expected: portrait, name: "A.IIQ")
+        for input in [CGSize.zero, CGSize(width: 2048, height: 1536), CGSize(width: 1800, height: 2048)] {
+            XCTAssertThrowsError(try LCCProfileBuilder.validateIIQAspect(input, expected: portrait, name: "A.IIQ"))
+        }
+    }
+
     func testFivePortraitFramesRegisterAcrossTheHorizontalAxis() throws {
         guard let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_IIQ_STITCH"] else {
             throw XCTSkip("Set PHOTONS_TEST_IIQ_STITCH to the P0001633–1637 folder")
@@ -21,7 +29,8 @@ final class IQ4LCCTests: XCTestCase {
         let engine = PanoramaEngine()
         let plan = try engine.analyze(urls: urls)
         XCTAssertTrue(plan.isRegistered)
-        XCTAssertNotNil(plan.preview)
+        let preview = try XCTUnwrap(plan.preview)
+        XCTAssertEqual(Double(preview.width) / Double(preview.height), 20996.0 / 14239.0, accuracy: 0.02)
         XCTAssertEqual(plan.sources.count, 5)
         for source in plan.sources {
             XCTAssertEqual(source.orientation, 8)

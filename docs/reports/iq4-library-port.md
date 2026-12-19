@@ -17,3 +17,11 @@
 本次 swift test --filter 运行 IIQBayerTests、ThumbnailCacheTests 及 IQ4LibraryTests.testPortraitImportBrowseEditExportAndSwitchLibraries，27 项通过，含实拍竖幅导入、浏览、编辑、导出和切库。
 
 未验证所有型号的嵌入 JPEG。回退时需先撤销后续缓存隔离与几何修复，旧缓存键可能再次命中。
+
+## PR-03c 用 IIQ 有效像素与拍摄方向计算接片尺寸并阻止错误拉伸
+
+来源为个人分支 0cf87952，依赖 PR-03a 7f536236 和 PR-03b fb478fc6。部分 IIQ 的标准尺寸已转正，旧流程再次交换宽高。IIQGeometry 仅读取受限的相机目录，MetadataReader、RAWDecoder、ImageSourceDecoder、IIQImageCache 和 PanoramaModel 共用方向与尺寸。LCCProfileBuilder 拦截超过舍入误差的比例冲突并给出双语提示。
+
+本次 SwiftPM 调试构建完成。xcrun xctest 分别运行 testPhaseOneDirectoryUsesSensorOrderAndValidatesEntries 与 testIIQAspectRejectsStretchedRegistrationInputButAllowsPreviewRounding，2 项通过。实拍综合回归另行汇总。
+
+未知 IIQ 布局继续由 ImageIO 处理。未验证全部机背，回退会撤去比例保护。

@@ -1269,10 +1269,14 @@ public final class RAWDecoder {
     }
 
     static func imageIOOrientation(of url: URL) -> Int? {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-        else { return nil }
-        return (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue
+        let props = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap {
+            CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any]
+        }
+        let value = (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue
+        #if os(macOS)
+        if let geometry = IIQGeometry.read(url) { return geometry.orientation(imageIO: value).rawValue }
+        #endif
+        return value
     }
 
     /// `irot` from an ISO-BMFF container, as an EXIF orientation. `nil` for non-HEIF files and for

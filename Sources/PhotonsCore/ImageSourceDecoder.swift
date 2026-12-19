@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 /// Decode to extended linear sRGB before editing; an SDR thumbnail would discard the gain map.
 public enum ImageSourceDecoder {
     public static func isRAW(_ url: URL) -> Bool {
+        #if os(macOS)
+        if IIQGeometry.read(url) != nil { return true }
+        #endif
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source) else { return true }
         return UTType(type as String)?.conforms(to: .rawImage) == true
     }

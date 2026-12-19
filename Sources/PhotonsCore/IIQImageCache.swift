@@ -7,7 +7,15 @@ extension RAWDecoder {
         let native = CIRAWFilter(imageURL: url)
         #if os(macOS)
         if IIQBayer.accepts(url) {
-            if let native, native.nativeSize.width > 0, native.nativeSize.height > 0, native.outputImage != nil { return native }
+            if let native, native.nativeSize.width > 0, native.nativeSize.height > 0,
+               let output = native.outputImage {
+                guard let geometry = IIQGeometry.read(url) else { return native }
+                let rotation = sourceOrientation(of: url)
+                let expected = rotation.uprightSize(width: geometry.width, height: geometry.height)
+                if native.orientation.rawValue == rotation.rawValue,
+                   output.extent.size == CGSize(width: expected.width, height: expected.height) { return native }
+                // A preview-sized or sideways native output cannot serve as the full RAW.
+            }
             let data = try IIQImageCache.shared.withImageURL(for: url) {
                 try Data(contentsOf: $0, options: .alwaysMapped)
             }

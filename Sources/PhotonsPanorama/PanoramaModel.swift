@@ -100,9 +100,16 @@ public struct PanoramaSource: Codable {
         }
         self.url = url
         let type = CGImageSourceGetType(src).flatMap { UTType($0 as String) }
+        let imageIOOrientation = (props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue
+        #if os(macOS)
+        let geometry = IIQGeometry.read(url)
+        isRAW = geometry != nil || type?.conforms(to: .rawImage) == true
+        orientation = geometry?.orientation(imageIO: imageIOOrientation).rawValue ?? imageIOOrientation ?? 1
+        #else
         isRAW = type?.conforms(to: .rawImage) == true
-        isRenderedRGBTIFF = type == .tiff && props[kCGImagePropertyColorModel as String] as? String == kCGImagePropertyColorModelRGB as String
-        orientation = (props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue ?? 1
+        orientation = imageIOOrientation ?? 1
+        #endif
+        isRenderedRGBTIFF = !isRAW && type == .tiff && props[kCGImagePropertyColorModel as String] as? String == kCGImagePropertyColorModelRGB as String
         let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
         camera = SensorSize.cameraModel(properties: props) ?? L10n.tr("1e3818fd0c54")
         let model = camera.uppercased()
@@ -120,7 +127,10 @@ public struct PanoramaSource: Codable {
         // Reading a plate's identity or adding it to the list must not start a full unpack.
         var iiqSize: CGSize?
         #if os(macOS)
-        if IIQBayer.accepts(url) {
+        if let geometry {
+            let upright = geometry.orientation(imageIO: imageIOOrientation).uprightSize(width: geometry.width, height: geometry.height)
+            iiqSize = CGSize(width: upright.width, height: upright.height)
+        } else if IIQBayer.accepts(url) {
             if let w = exif?[kCGImagePropertyExifPixelXDimension as String] as? NSNumber,
                let h = exif?[kCGImagePropertyExifPixelYDimension as String] as? NSNumber,
                w.doubleValue > 0, h.doubleValue > 0 {
