@@ -75,7 +75,11 @@ public enum MetadataReader {
         let exif = (props[kCGImagePropertyExifDictionary as String] as? [String: Any]) ?? [:]
 
         #if os(macOS)
-        if IIQBayer.accepts(url), let w = exif[kCGImagePropertyExifPixelXDimension as String] as? NSNumber,
+        if let geometry = IIQGeometry.read(url) {
+            meta.orientation = geometry.orientation(imageIO: meta.orientation).rawValue
+            meta.width = geometry.width
+            meta.height = geometry.height
+        } else if IIQBayer.accepts(url), let w = exif[kCGImagePropertyExifPixelXDimension as String] as? NSNumber,
            let h = exif[kCGImagePropertyExifPixelYDimension as String] as? NSNumber, w.intValue > 0, h.intValue > 0 {
             meta.width = w.intValue
             meta.height = h.intValue

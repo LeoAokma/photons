@@ -4,6 +4,41 @@ import XCTest
 @testable import PhotonsCore
 
 final class IIQBayerTests: XCTestCase {
+    func testPhaseOneDirectoryUsesSensorOrderAndValidatesEntries() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".IIQ")
+        defer { try? FileManager.default.removeItem(at: url) }
+        func sample(_ turn: UInt32, big: Bool = false) -> Data {
+            var data = Data(big ? [77, 77, 0, 42] : [73, 73, 42, 0])
+            let words: [UInt32] = [
+                0, big ? 0x4d4d4d4d : 0x49494949, 0x52617743, 12, 3, 0,
+                0x10d, 4, 4, 10652, 0x100, 4, 4, turn, 0x10c, 4, 4, 14204
+            ]
+            for value in words {
+                var ordered = big ? value.bigEndian : value.littleEndian
+                withUnsafeBytes(of: &ordered) { data.append(contentsOf: $0) }
+            }
+            return data
+        }
+        let rotations: [ImageOrientation] = [.up, .right, .left, .down]
+        for (index, expected) in rotations.enumerated() {
+            try sample(UInt32(index) | 0x10, big: index % 2 == 1).write(to: url)
+            let raw = try XCTUnwrap(IIQGeometry.read(url))
+            XCTAssertEqual(raw.width, 14204)
+            XCTAssertEqual(raw.height, 10652)
+            XCTAssertEqual(raw.orientation(imageIO: nil), expected)
+            XCTAssertEqual(raw.orientation(imageIO: 1), expected)
+            XCTAssertEqual(raw.orientation(imageIO: 6), .right)
+        }
+        for (index, byte): (Int, UInt8) in [(0, 0), (13, 0), (16, 255), (23, 1), (48, 3), (52, 8), (60, 0)] {
+            var broken = sample(2)
+            broken[index] = byte
+            try broken.write(to: url)
+            XCTAssertNil(IIQGeometry.read(url), "Corrupt byte at offset \(index)")
+        }
+        try sample(2).dropLast().write(to: url)
+        XCTAssertNil(IIQGeometry.read(url))
+    }
+
     func testOnlyUprightIIQPreviewsSkipTheQuarterTurn() {
         let iiq = URL(fileURLWithPath: "portrait.IIQ")
         let dng = URL(fileURLWithPath: "portrait.dng")

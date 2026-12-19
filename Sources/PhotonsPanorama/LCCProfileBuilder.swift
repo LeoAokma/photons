@@ -164,9 +164,26 @@ public enum LCCProfileBuilder {
             guard let image=raw.outputImage else {throw PanoramaFailure(L10n.tr("12edd19f4454" , String(describing: (source.url.lastPathComponent))))};output=image
         } else if let image=CIImage(contentsOf:source.url,options:[.applyOrientationProperty:true,.expandToHDR:true]) {output=image}
         else {throw PanoramaFailure(L10n.tr("12edd19f4454" , String(describing: (source.url.lastPathComponent))))}
+        #if os(macOS)
+        if IIQBayer.accepts(source.url) {
+            try validateIIQAspect(output.extent.size, expected: source.size, name: source.url.lastPathComponent)
+        }
+        #endif
         let normal=output.transformed(by:CGAffineTransform(translationX:-output.extent.minX,y:-output.extent.minY))
         return normal.transformed(by:CGAffineTransform(scaleX:source.size.width*scale/normal.extent.width,y:source.size.height*scale/normal.extent.height))
     }
+    #if os(macOS)
+    // The RAW decoder rounds fractional preview dimensions. Larger aspect errors
+    // must never become a stretched registration input or a distorted export.
+    static func validateIIQAspect(_ decoded: CGSize, expected: CGSize, name: String) throws {
+        let scale = min(decoded.width / expected.width, decoded.height / expected.height)
+        guard scale.isFinite, scale > 0,
+              abs(decoded.width - expected.width * scale) <= 2,
+              abs(decoded.height - expected.height * scale) <= 2 else {
+            throw PanoramaFailure(L10n.tr("iiq.aspectMismatch", name))
+        }
+    }
+    #endif
     static func jpeg(_ cg:CGImage)->Data? {
         let output=NSMutableData()
         guard let dest=CGImageDestinationCreateWithData(output,UTType.jpeg.identifier as CFString,1,nil) else { return nil }

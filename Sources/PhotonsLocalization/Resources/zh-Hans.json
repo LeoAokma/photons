@@ -2138,6 +2138,7 @@
   "iiq.helper": "无法找到用于 {0} 的内置 IIQ 转换工具。",
   "iiq.convert": "无法解包 {0} 的飞思 RAW 数据。",
   "iiq.bayer": "{0} 未生成支持的 16 位 Bayer 数据。",
+  "iiq.aspectMismatch": "{0} 的显影比例与 IIQ 拍摄尺寸不一致。已停止接片，避免画面变形。",
   "lcc.create.guide.skip": "跳过",
   "lcc.create.guide.next": "下一步",
   "lcc.create.guide.back": "上一步",

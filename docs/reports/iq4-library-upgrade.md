@@ -4,7 +4,7 @@
 
 | 编号及提交 | 验收点 | 依赖 |
 | --- | --- | --- |
-| IQ4-LIB-01 | 用旧库、真实原片、旧 Bayer 缓存及受控元数据冲突对照 | f25f3ad2 |
+| IQ4-LIB-01 `8a9b981a` | 用旧库、真实原片、旧 Bayer 缓存及受控元数据冲突对照 | f25f3ad2 |
 | IQ4-PANO | 接片按原始像素和拍摄方向确定画幅，防止拉伸 | IQ4-LIB-01 |
 | IQ4-LIB-02 | 每个 Mac 版本和构建首次开库时更新图库预览 | IQ4-LIB-01，使用 IQ4-PANO 的显影结果 |
 | IQ4-LIB-03 | 回归切库、重开、原片重连与接片预览 | IQ4-PANO、IQ4-LIB-02 |
@@ -28,3 +28,13 @@
 | 0.4.5（1） | 1800 × 1221 | 20996 × 14239 | 竖幅单帧，水平排列 |
 
 上述测试不能复现纯粹因沿用旧库导致的升级后拉伸。为检验对宽高语义的依赖，另在隔离副本中只交换 EXIF 0xa002 与 0xa003 的两个 SHORT 值，模拟外部元数据已按显示方向记录尺寸。传感器有效尺寸仍为 14204 × 10652，方向仍为 8，像素未动。0.4.5（1）的接片对副本再次交换宽高，得到错误的 14204 × 10652 横向目标，两个方向独立缩放使单帧变形，合成画布 27996 × 10678。用副本设置 PHOTONS_TEST_IIQ_STITCH，运行 `swift test -c release --filter IQ4LCCTests.testFivePortraitFramesRegisterAcrossTheHorizontalAxis` 报告 6 处断言失败。另存 `swap-preview-before.preview.jpg`。这是受控条件下的复现，不能据此判定内测用户的文件或操作。该项仅记录结果，回退不改变程序。
+
+## IQ4-PANO 让接片预览按 IIQ 传感器顺序确定画幅
+
+依赖 IQ4-LIB-01 `8a9b981a`。在 PhotonsCore 新增 `IIQGeometry`，只读取 IIQ 文件头和有上限的飞思目录。0x10c、0x10d 为有效像素尺寸，参考项目内 dnglab/rawler 的 iiq.rs。0x100 的低两位结合实拍样片和 [ExifTool 的方向说明](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/PhaseOne.pm#L32-L40) 核对。保留 ImageIO 显式旋转和镜像，缺失或默认方向用相机记录，无法解析的布局保留原兼容路径。
+
+图库新导入、预览、转换缓存和接片使用同一套方向规则。PhotonsPanorama 的 PanoramaSource 只对有效像素旋转一次，原生解码的宽高和方向异常时走 Bayer 转换。LCCProfileBuilder 在接片输入缩放前校验像素比例，允许预览解码有两个像素的取整差异，超出时用中英文消息提示具体原片，避免继续输出变形画面。未修改原片、已有图库记录、拍摄标注或用户选择的校准配置。
+
+本次 `swift build --target PhotonsUI` 与 `swift build -c release --target PhotonsPanorama` 成功。IIQBayerTests 6 项以及 IQ4LCCTests 的比例检查通过。IQ4LibraryTests 首次因测试路径拼写为 photos 而系统返回 Photos 的 URL 比较失败，按实际路径用 xcrun xctest 重跑两项均通过。受控副本的单帧显影与灰片、五帧自动接片两项均通过，含真实合成预览比例断言。Release 探针合成预览由 1801 × 687 恢复为 1800 × 1221，画布由 27996 × 10678 恢复为 20996 × 14239。修复后副本预览与未改动原片在 0.4.5（1）生成的正确预览逐字节一致。实际导出渲染缩至 2048 × 1389。
+
+本次原片为 IQ4 150MP，实际方向 1 和 8，其余旋转和异常标签用合成目录测试。未在用户的电脑、其他后背或 iPad 上测试。回退会重新允许冲突的 EXIF 尺寸拉伸预览。版本级缓存重建另行提交。
