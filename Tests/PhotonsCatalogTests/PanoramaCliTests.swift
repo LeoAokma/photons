@@ -10,7 +10,7 @@ import PhotonsCore
 import PhotonsCatalog
 
 /// 783 — `photonsctl panorama stitch` end to end: linear DNG output, three projections,
-/// argument rejection, library import/develop and the explicit panorama identity label.
+/// argument rejection and library import/develop.
 final class PanoramaCliTests: XCTestCase {
 
     private var workDir: URL!
@@ -219,30 +219,9 @@ final class PanoramaCliTests: XCTestCase {
         return try XCTUnwrap(object["projection"] as? String)
     }
 
-    private func imageTypeLabel(from url: URL) throws -> String? {
-        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
-        guard let meta = mutableMetadata(source) else { return nil }
-        return CGImageMetadataCopyStringValueWithPath(
-            meta, nil, "photonsPano:ImageType" as CFString) as String?
-    }
+    // MARK: - ⑦ success
 
-    private func userComment(from url: URL) throws -> String? {
-        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
-        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
-              let exif = props[kCGImagePropertyExifDictionary as String] as? [String: Any]
-        else { return nil }
-        return exif[kCGImagePropertyExifUserComment as String] as? String
-    }
-
-    private func trimmedComment(_ value: String?) -> String {
-        guard var s = value else { return "" }
-        while s.hasSuffix("\0") { s.removeLast() }
-        return s
-    }
-
-    // MARK: - ⑦ success + ⑫ identity label
-
-    func testStitchPerspectiveWritesLinearDNGAndLabel() throws {
+    func testStitchPerspectiveWritesLinearDNG() throws {
         let (a, b) = try writeSourcePair()
         let out = workDir.appendingPathComponent("out.dng")
         let result = try run(["panorama", "stitch", "--projection", "perspective",
@@ -265,11 +244,6 @@ final class PanoramaCliTests: XCTestCase {
                        canvas.height)
         XCTAssertEqual(try manifestProjection(from: out), "perspective")
 
-        // ⑫ explicit identity label survives in XMP and EXIF UserComment; pixels still decode.
-        XCTAssertEqual(try imageTypeLabel(from: out), "Panorama")
-        let comment = trimmedComment(try userComment(from: out))
-        XCTAssertTrue(comment.components(separatedBy: .newlines).contains("Photons Panorama"),
-                      "UserComment=\(comment)")
         let filter = try XCTUnwrap(CIRAWFilter(imageURL: out))
         let output = try XCTUnwrap(filter.outputImage)
         XCTAssertEqual(Int(output.extent.width.rounded()), canvas.width)

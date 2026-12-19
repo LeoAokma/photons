@@ -27,8 +27,7 @@ public enum RotationPanoramaDNG {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         }
         try LinearDNGWriter.write(image: image, context: context, to: url,
-                                  manifest: data, cancellation: cancellation, progress: progress,
-                                  markPanorama: plan.sources.count > 1)
+                                  manifest: data, cancellation: cancellation, progress: progress)
     }
 
     /// 从 DNG 内嵌 XMP 读回 manifest。找不到 / 解包失败 / JSON 失败 / validate 失败 → 抛 PanoramaFailure。
@@ -47,8 +46,8 @@ public enum RotationPanoramaDNG {
         }
         _ = CGImageMetadataRegisterNamespaceForPrefix(
             meta,
-            PhotonsPanoramaLabel.namespace as CFString,
-            PhotonsPanoramaLabel.prefix as CFString,
+            "https://photons.app/ns/panorama/1.0/" as CFString,
+            "photonsPano" as CFString,
             nil)
         guard let value = CGImageMetadataCopyStringValueWithPath(
             meta, nil, "photonsPano:Manifest" as CFString) as String? else {

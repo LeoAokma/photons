@@ -216,35 +216,6 @@ final class RotationPanoramaDNGTests: XCTestCase {
 
     // MARK: - image metadata helpers
 
-    private func mutableMetadata(_ source: CGImageSource) -> CGMutableImageMetadata? {
-        guard let raw = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return nil }
-        guard let copy = CGImageMetadataCreateMutableCopy(raw) else { return nil }
-        _ = CGImageMetadataRegisterNamespaceForPrefix(
-            copy, PhotonsPanoramaLabel.namespace as CFString,
-            PhotonsPanoramaLabel.prefix as CFString, nil)
-        return copy
-    }
-
-    private func imageTypeLabel(_ source: CGImageSource) -> String? {
-        guard let meta = mutableMetadata(source) else { return nil }
-        return CGImageMetadataCopyStringValueWithPath(
-            meta, nil, PhotonsPanoramaLabel.path as CFString) as String?
-    }
-
-    private func userComment(_ source: CGImageSource) -> String? {
-        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
-        else { return nil }
-        guard let exif = props[kCGImagePropertyExifDictionary as String] as? [String: Any]
-        else { return nil }
-        return exif[kCGImagePropertyExifUserComment as String] as? String
-    }
-
-    private func trimmedComment(_ value: String?) -> String {
-        guard var s = value else { return "" }
-        while s.hasSuffix("\0") { s.removeLast() }
-        return s
-    }
-
     private func property(_ properties: [CFString: Any], _ name: String) -> Any? {
         if let value = properties[name as CFString] { return value }
         if let tiff = properties[kCGImagePropertyTIFFDictionary as CFString] as? [CFString: Any],
@@ -507,51 +478,5 @@ final class RotationPanoramaDNGTests: XCTestCase {
             XCTAssertFalse(frame.filename.contains("/"), "filename 含路径：\(frame.filename)")
             XCTAssertEqual(frame.filename, (frame.filename as NSString).lastPathComponent)
         }
-    }
-
-    // MARK: - ⑫ ⑬ explicit label and unmarked single-frame
-
-    func testPanoramaLabelAndSingleFrameUnmarked() throws {
-        let fixture = try makeFixture()
-        let out = fixture.dir.appendingPathComponent("marked.dng")
-        try RotationPanoramaDNG.write(plan: fixture.plan, to: out)
-
-        let source = try XCTUnwrap(CGImageSourceCreateWithURL(out as CFURL, nil))
-        XCTAssertEqual(imageTypeLabel(source), "Panorama")
-        let comment = trimmedComment(userComment(source))
-        XCTAssertTrue(comment.components(separatedBy: .newlines).contains("Photons Panorama"),
-                      "UserComment=\(comment)")
-        let rawMetadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil)
-        XCTAssertTrue(PhotonsPanoramaLabel.isMarked(rawMetadata))
-        // Marked DNG still decodes (Exif IFD did not break offsets).
-        let decoded = try decodeLinearDNG(out)
-        XCTAssertEqual(decoded.width, fixture.plan.canvas.width)
-        XCTAssertEqual(decoded.height, fixture.plan.canvas.height)
-        let center = sampleRGB(decoded.rgba, width: decoded.width, height: decoded.height,
-                               x: Double(decoded.width) / 2.0, y: Double(decoded.height) / 2.0)
-        XCTAssertGreaterThan(center.0 + center.1 + center.2, 0.02, "marked DNG 中心不应全黑")
-
-        // 781 writer without markPanorama: no label anywhere.
-        let plain = fixture.dir.appendingPathComponent("plain.dng")
-        var pixels = [Float](repeating: 0, count: 48 * 32 * 4)
-        for i in stride(from: 0, to: pixels.count, by: 4) {
-            pixels[i] = 0.3; pixels[i + 1] = 0.4; pixels[i + 2] = 0.5; pixels[i + 3] = 1
-        }
-        try LinearDNGWriter.write(image: imageFromPixels(pixels, 48, 32),
-                                  context: linearContext(), to: plain, manifest: nil)
-        let plainSource = try XCTUnwrap(CGImageSourceCreateWithURL(plain as CFURL, nil))
-        XCTAssertNil(imageTypeLabel(plainSource))
-        XCTAssertFalse(trimmedComment(userComment(plainSource)).contains("Photons Panorama"))
-
-        // Single-frame RotationPanoramaDNG.write: manifest stays, label does not.
-        let single = try makeFixture(frames: 1, outputScale: 0.25)
-        let singleOut = single.dir.appendingPathComponent("single.dng")
-        try RotationPanoramaDNG.write(plan: single.plan, to: singleOut)
-        let singleSource = try XCTUnwrap(CGImageSourceCreateWithURL(singleOut as CFURL, nil))
-        XCTAssertNil(imageTypeLabel(singleSource))
-        XCTAssertFalse(trimmedComment(userComment(singleSource)).contains("Photons Panorama"))
-        let singleManifest = try RotationPanoramaDNG.manifest(from: singleOut)
-        XCTAssertEqual(singleManifest.frames.count, 1)
-        XCTAssertEqual(singleManifest.projection, single.plan.canvas.projection.rawValue)
     }
 }
