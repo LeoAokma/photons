@@ -1094,3 +1094,30 @@ final class ThumbnailServiceTests: XCTestCase {
         XCTAssertLessThanOrEqual(s.activePeak, 3)
     }
 }
+
+extension ThumbnailServiceTests {
+    func testOfflineLookupDoesNotJoinAPausedSourceJob() throws {
+        let cache = try makeCache()
+        let producer = StubProducer()
+        let service = ThumbnailService(cache: cache, config: .init(), producer: producer)
+        let request = spec(81)
+        service.isPaused = true
+        let queued = service.request(.init(key: request.key, source: request.source, isBackgroundWarm: true),
+                                     priority: .prefetch)
+        let done = expectation(description: "Cache-only miss without waiting for an absent drive")
+        service.request(.init(key: request.key, source: nil), priority: .onScreen) { result in
+            XCTAssertNil(result.data)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(producer.callCount, 0)
+        queued.cancel()
+        service.isPaused = false
+        waitIdle(service)
+        XCTAssertEqual(producer.callCount, 0)
+        service.request(request, priority: .onScreen)
+        waitIdle(service)
+        XCTAssertEqual(producer.callCount, 1)
+        XCTAssertTrue(cache.exists(request.key))
+    }
+}

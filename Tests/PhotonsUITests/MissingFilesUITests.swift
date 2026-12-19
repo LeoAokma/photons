@@ -350,3 +350,41 @@ final class MissingFilesUITests: XCTestCase {
         return found
     }
 }
+
+extension MissingFilesUITests {
+    @MainActor
+    func testOfflineSessionPreservesSelectionEditsAndStopsQueuedPreviewGeneration() throws {
+        let (session, _, photo, _) = try makeSession()
+        session.selectOnly(photo.id)
+        session.applyEdit { $0.light.exposure = 0.75 }
+        session.commitEdit()
+        let before = session.sourceConnectionRevision
+        let saved = session.persistCount
+        let catalog = try session.catalogForTransfer()
+        let root = try catalog.folderURL(rootID: photo.sourceRootId)
+        let provider = ThumbnailProvider(cache: try XCTUnwrap(session.thumbnailCache))
+        let task = BackgroundTask("Offline preview")
+        let queued = PreviewPreparation(task: task, provider: provider, assets: [photo],
+                                        source: { try? catalog.fileURL(for: $0) }, finish: {})
+        try catalog.volumeDidUnmount(at: root)
+        session.reload()
+        queued.start()
+        XCTAssertFalse(task.active)
+        XCTAssertEqual(provider.service.stats().requests, 0)
+        XCTAssertTrue(session.anchorSourceOffline)
+        XCTAssertEqual(session.sourceConnectionRevision, before + 1)
+        XCTAssertNil(session.currentPhotoURL)
+        XCTAssertEqual(session.anchorID, photo.id)
+        XCTAssertFalse(try XCTUnwrap(session.anchorAsset).isMissing)
+        session.reload()
+        XCTAssertTrue(session.anchorSourceOffline)
+        XCTAssertEqual(session.sourceConnectionRevision, before + 1)
+        try catalog.reconnectSourceRoot(id: photo.sourceRootId)
+        session.reload()
+        XCTAssertNotNil(session.currentPhotoURL)
+        XCTAssertFalse(session.anchorSourceOffline)
+        XCTAssertEqual(session.sourceConnectionRevision, before + 2)
+        XCTAssertEqual(session.edit.light.exposure, 0.75)
+        XCTAssertEqual(session.persistCount, saved)
+    }
+}

@@ -19,3 +19,9 @@
 依赖基线 `cd5e64b5`。PhotonsCatalog 中的 SourceConnection、SourceAccess、CatalogAPI、Database、Availability 和 ImportService 共同处理状态与访问授权，附中英错误提示。按旧挂载点的路径边界标记离线，托管副本继续读图库。离线后禁止提供原片路径，释放目录和单文件授权，保留书签、照片和缓存。避免导入同名副本时移动离线记录。重连时重解书签并比对卷 UUID，支持只授权单文件的根。没有 UUID 的旧库沿用书签或路径。未改变数据库结构。
 
 - 本次执行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'SourceAccessTests|MissingFilesTests|LightroomMigrationTests|CatalogTests/test(Offline|FilenameChange|MovedFile)|IndependentImportTests|ImportUITests'`。界面 20、图库 30 项通过。未提供可选的本机 Lightroom 样本，跳过 1 项。新增测试首次依赖同秒建根时的排序，改按照片数量定位后复测通过。覆盖同名错误卷、书签跟随目录改名、无目录书签、重复导入、相邻目录、托管副本与断开后重试。未操作真实外置盘。回退需先撤 DRV-03、DRV-02。
+
+## DRV-02　离线浏览缓存
+
+依赖 DRV-01（`f5842c24`）。ThumbnailCache、ThumbnailService 和 ThumbnailProvider 将离线请求限制为只读缓存。先尝试当前编辑，再尝试具有相同内容标记的上次高清预览以及较小缓存。回退结果不写入当前编辑键，旧纵览可能早于最后一次调整。没有所有者标记的其他版本高清图不可用于回退。CatalogSession、网格、列表、胶片条和直方图跟踪连接状态，LoupeController 支持离线缩放、无缓存提示与同一锚点重连。InspectorView 暂停调整并提示，BackgroundTasks 和 PreviewPreparation 按每项实际派发时的可用性处理。保留图库编辑和评分记录。
+
+- 本次执行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'MissingFilesUITests|PreviewCacheManagementTests|PreviewCacheStorageTests|ThumbnailPQJPEGTests|BrowserListThumbnailTests|PlaceholderZoomTests|ThumbnailServiceTests|GridHistogramTests|PreviewFlicker363Tests|ThumbnailRefreshTests|OfflineLoupeTests'`。界面 37、图库 34 项通过，另有 6 项实拍或性能专项跳过。首次隔离在线与离线请求后，暂停的高清任务重复读同一缓存。已修复并复跑原共享解码测试，新增同键无缓存时不受暂停任务阻塞、旧版高清所有权与不污染新键、单图无缓存防串图、离线队列和保持选择等测试。未实际拔盘或跑全量测试。回退先撤 DRV-03。

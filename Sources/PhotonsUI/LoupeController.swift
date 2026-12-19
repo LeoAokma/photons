@@ -515,7 +515,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     public func toggleShowOriginal() -> Bool {
         // 547 — 变换模式 owns the canvas' geometry; showing the decode there would put a picture the
         // frame cannot be drawn on under the crop overlay. The guard is the behaviour, not a hint.
-        guard !isTransformModeActive else { return false }
+        guard !isTransformModeActive, !cacheOnly else { return false }
         return compare.toggleShowOriginal()
     }
 
@@ -524,19 +524,21 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// toggle). Turning it *off* is always allowed.
     @discardableResult
     public func setShowOriginal(_ on: Bool) -> Bool {
-        guard !(on && isTransformModeActive) else { return false }
+        guard !on || (!isTransformModeActive && !cacheOnly) else { return false }
         return compare.setShowOriginal(on)
     }
 
     /// Y — before/after. Off → on splits the canvas at the current fraction (50 % the first time).
     @discardableResult
     public func toggleCompare() -> Bool {
-        compare.toggleCompare()
+        guard !cacheOnly else { return false }
+        return compare.toggleCompare()
     }
 
     @discardableResult
     public func setCompare(_ on: Bool) -> Bool {
-        compare.setCompare(on)
+        guard !on || !cacheOnly else { return false }
+        return compare.setCompare(on)
     }
 
     /// ⇧Y — 左右 ↔ 上下. Keeps the fraction, because the user is asking about the *layout* of the
@@ -1028,7 +1030,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     }
 
     public func beginWhiteBalancePreview() {
-        guard whiteBalancePreview == nil else { return }
+        guard !cacheOnly, whiteBalancePreview == nil else { return }
         let current = previewDocumentWhiteBalance
         whiteBalancePreview = WhiteBalancePreviewState(
             target: current, targetGain: previewGain(for: current), awaitingRevision: nil)
@@ -1683,6 +1685,14 @@ public final class LoupeController: NSViewController, HeadroomSource {
                 self.scheduleRender()
             }
         })
+        // Unplugging a volume leaves the photo ID and its edit unchanged.
+        // Only the current photo needs a new frame when its own source changes.
+        bridge.observe({ [weak self] in
+            _ = self?.session?.sourceConnectionRevision
+        }, { [weak self] in
+            guard let self, self.cacheOnly != self.renderedCacheOnly else { return }
+            self.scheduleRender()
+        })
         // 165: a command outside the edit path (⌘V, ⌘Z, ⇧⌘Z, a history-row jump) wrote a document.
         // The frame path's own invalidation only marks a backdrop stale (039), so the command signal
         // is what asks for the replacement immediately — for the photo on screen only.
@@ -1899,7 +1909,11 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// 333 ④ — the same string for a projection the caller already has (`setViewState` runs this chain
     /// once per camera change; it used to build the projection again at every hop).
     private func statusText(projection: LoupeFraming?) -> String {
-        "\(displayHeadroom.displayText) · \(zoomLabel(projection: projection))"
+        if cacheOnly {
+            guard firstFramePlaceholderVisible else { return L10n.tr("source.noPreview") }
+            return "\(L10n.tr("source.cachedPreview")) · \(zoomLabel(projection: projection))"
+        }
+        return "\(displayHeadroom.displayText) · \(zoomLabel(projection: projection))"
     }
 
     // MARK: camera state changes
@@ -2170,6 +2184,8 @@ public final class LoupeController: NSViewController, HeadroomSource {
             frameSource = source
         }
         updateStatusChip(projection: projection)
+        // There is no next RAW frame to move the cached picture during a pan or zoom.
+        if cacheOnly { refreshFirstFramePlaceholderGeometry() }
         // ① — the **one** place a camera change reaches the crop overlay.
         //
         // `viewState` is written here and nowhere else (that is the invariant `updateStatusChip`
@@ -3130,6 +3146,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// overload below.
     public func armEyedropper(staysArmed: Bool = false,
                               _ handler: @escaping (DropperOutcome, Bool) -> Void) {
+        guard !cacheOnly else { return }
         isEyedropperArmed = true
         eyedropperStaysArmed = staysArmed
         eyedropperRoute = .whiteBalance(handler)
@@ -3149,6 +3166,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// 256 — arm the **point-colour** dropper. It samples S3.6b's input, not the decode buffer, so
     /// it has its own route and its own outcome type; arming it disarms any other eyedropper.
     public func armPointColorEyedropper(_ handler: @escaping (PointColorDropperOutcome) -> Void) {
+        guard !cacheOnly else { return }
         isEyedropperArmed = true
         eyedropperStaysArmed = false
         eyedropperRoute = .pointColor(handler)
@@ -3897,7 +3915,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// `refreshMaskHandles` (a document or drag change). No timer of its own — the picture already has
     /// one, and a second timeline would drift against it.
     private func syncMaskOverlays(progress: Double? = nil) {
-        guard masksWorkspaceActive else {
+        guard masksWorkspaceActive, !cacheOnly else {
             maskOverlayHiddenSkips += 1
             hideMaskOverlays()
             return
@@ -4099,6 +4117,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// exactly this value, so a test can ask "who owns this click?" without synthesising an `NSEvent`
     /// — and the answer cannot drift from the shipped path.
     public func gestureOwner(atViewPoint point: CGPoint, clickCount: Int = 1) -> LoupeCanvasGesture {
+        if cacheOnly { return clickCount >= 2 && clickCount.isMultiple(of: 2) ? .doubleClick : .pan }
         if isCropToolActive {
             // 354 — a double-click **on a guide line** is 「删除这一条」, not 「双击框内 = 应用」. The
             // line is drawn over the picture, so it is the innermost thing under the hand; every
@@ -4162,6 +4181,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
 
     @discardableResult
     public func beginCropTool() -> Bool {
+        guard !cacheOnly else { return false }
         guard let session, session.mode == .loupe, session.anchorAsset != nil else {
             // A silent `false` here is indistinguishable from a broken shortcut: the menu item is greyed
             // by the same two conditions (`EditorWindowController.validateMenuItem`), so ⌘R in a window
@@ -4430,6 +4450,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
 
     @discardableResult
     private func flip(horizontal: Bool) -> Bool {
+        guard !cacheOnly else { return false }
         guard let session, session.mode == .loupe, session.anchorID != nil else {
             NSSound.beep()          // nothing to flip: say so instead of a silent no-op
             return false
@@ -4471,6 +4492,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
 
     @discardableResult
     public func rotateQuarter(clockwise: Bool) -> Bool {
+        guard !cacheOnly else { return false }
         guard let session, session.mode == .loupe, session.anchorID != nil else {
             NSSound.beep()      // nothing to turn: say so instead of a silent no-op
             return false
@@ -4576,6 +4598,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// 切换估计量的分支。干净解码之后最负的那颗就是电平该补的量，哪怕只有一颗。
     @discardableResult
     public func autoBlackOffset() -> Double? {
+        guard !cacheOnly else { return nil }
         let frame = frameState
         guard let session, session.mode == .loupe, let display = frame.image else { return nil }
 
@@ -4649,6 +4672,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// settled picture is a no-op, exactly like 自动黑电平).
     @discardableResult
     public func autoLight() -> AutoLight.Plan? {
+        guard !cacheOnly else { return nil }
         let frame = frameState
         guard let session, session.mode == .loupe, let graph = frame.graph else { return nil }
         let gates = Self.autoLightGates
@@ -4680,6 +4704,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     }
 
     func autoColor() {
+        guard !cacheOnly else { return }
         let frame = frameState
         guard let session, session.mode == .loupe, let asset = session.anchorAsset,
               frame.graphPhoto == ladderIdentity(asset), let graph = frame.graph else { return }
@@ -4687,7 +4712,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
         queue.async { [weak self, weak session] in
             let measured = Result { try graph.automaticallyColored(document) }
             DispatchQueue.main.async {
-                guard let self, let session, session.mode == .loupe, session.anchorID == id,
+                guard let self, !self.cacheOnly, let session, session.mode == .loupe, session.anchorID == id,
                       session.editRevision == revision else { return }
                 switch measured {
                 case .success(let edit) where edit.color != document.color:
@@ -6006,7 +6031,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
             guard let self else { return }
             // A frame whose generation moved on is not presented: the camera (or the photo) is not
             // the one this frame was rendered for. The single-flight flag is released either way.
-            if self.generation == job.generation, let frame {
+            if self.generation == job.generation, !self.cacheOnly, let frame {
                 self.lastPresentedScale = frame.decodeScale
                 self.present(frame: frame, renderMilliseconds: ms, state: job.state)
                 switch job.kind {
@@ -6134,6 +6159,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     ///     settling stayed black until the user touched the camera, and a full rung could land behind
     ///     a preview that stayed on screen).
     private func rungArrived(_ result: Result<DecodeRung, Error>, identity: String, generation gen: Int) {
+        guard !cacheOnly else { return }
         let isCurrentFrame = gen == generation
         switch result {
         case .failure(let error):
@@ -6282,6 +6308,8 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// The photo every piece of the loupe's in-flight work belongs to, as `backdropPhotoKey` spells it
     /// (`contentHash|assetID`, or a frame source's identity in the harness).
     private var renderedPhoto: String?
+    private var renderedCacheOnly = false
+    private var cacheOnly: Bool { frameSource == nil && session?.anchorSourceOffline == true }
 
     /// 065: **the** photo-switch path, whichever way the photo is named — `frameSource` in the tests
     /// and the bench, the session's anchored asset in the app.
@@ -6303,8 +6331,11 @@ public final class LoupeController: NSViewController, HeadroomSource {
     ///     previous picture's pixels the moment the photo changes;
     ///   · a frame or development in flight lands because nothing moved the generation.
     private func notePhotoIdentity(_ identity: String?) {
-        guard identity != renderedPhoto else { return }
+        let offline = cacheOnly
+        let connectionChanged = offline != renderedCacheOnly
+        guard identity != renderedPhoto || connectionChanged else { return }
         renderedPhoto = identity
+        renderedCacheOnly = offline
         // 258 — **the previous photo's pixels leave the layer at this instant.** The canvas is a
         // `CAMetalLayer`, so its last drawable keeps showing A until something replaces it, and the
         // new photo's first real frame is at least one development away. Clearing the controller's
@@ -6337,6 +6368,36 @@ public final class LoupeController: NSViewController, HeadroomSource {
         // A picker is aimed at one picture; a different one is a cancellation, like the crop frame.
         if isEyedropperArmed { cancelEyedropper() }
         cancelPendingFrames()
+        if connectionChanged {
+            // A running online request can have the very same photo ID as this
+            // cached picture. Retire its token even when the anchor did not move.
+            firstFramePlaceholderToken?.cancel()
+            firstFramePlaceholderToken = nil
+            firstFramePlaceholderPhoto = nil
+            canvasView.hideFirstFramePlaceholder()
+        }
+        if offline {
+            if let pendingIdentity { decodeQueue.cancel(identity: pendingIdentity) }
+            pendingIdentity = nil
+            lastPresentError = nil
+            lastHistogramError = nil
+            lastHistogram = nil
+            session?.recordHistogram(nil)
+            highlightOverlay.grid = nil
+            lastClipped = nil
+            disarmAllTools()
+            if cropTool.isActive {
+                cropTool.detach()
+                cropEntryState = nil
+                removeCropReturnMonitor()
+                refreshCropTool()
+            }
+            compare.setCompare(false)
+            compare.setShowOriginal(false)
+            armFirstFramePlaceholder()
+            return
+        }
+        if connectionChanged { updateStatusChip() }
         // 065b: 「低清照片渲染在切换/打开照片的一瞬间就要完成并且换进来」. The ask is armed here, at the
         // instant the photo changes, and **served by the first frame of that photo** — the render queue
         // is serial, so nothing this asks for can be queued in front of the frame the user is waiting
@@ -6374,10 +6435,11 @@ public final class LoupeController: NSViewController, HeadroomSource {
         // catalog path (grid/filmstrip thumbnails keyed by an `Asset`).
         guard frameSource == nil, let session, let asset = session.anchorAsset else { return }
         let identity = ladderIdentity(asset)
+        let offline = session.isSourceOffline(for: asset)
         // A frame for this photo is already on the layer, or the stand-in is already up/on its way.
         guard presentedPhoto != identity else { return }
         if firstFramePlaceholderPhoto == identity,
-           canvasView.isShowingFirstFramePlaceholder || firstFramePlaceholderToken != nil {
+           offline || canvasView.isShowingFirstFramePlaceholder || firstFramePlaceholderToken != nil {
             return
         }
         // A new photo invalidates the previous stand-in immediately; the old completion is guarded by
@@ -6389,6 +6451,18 @@ public final class LoupeController: NSViewController, HeadroomSource {
         firstFramePlaceholderOrientation = nil
         canvasView.hideFirstFramePlaceholder()
         let started = CACurrentMediaTime()
+        if offline {
+            // Keep the last Metal drawable covered even after returning from
+            // the grid with the same anchor, including a completely cold cache.
+            canvasView.beginPhotoSwitchCover()
+            if let cache = session.thumbnailCache,
+               let image = ThumbnailProvider.shared(for: cache)
+                .cachedCanvasPlaceholder(for: asset, document: session.edit, offline: true) {
+                installFirstFramePlaceholder(image, photo: identity, startedAt: started)
+            }
+            updateStatusChip()
+            return
+        }
         guard let cache = session.thumbnailCache else { return }
         let provider = ThumbnailProvider.shared(for: cache)
         // 344 — ask for **this document's** 1920 file now, before the cache read: a photo the user has
@@ -6417,7 +6491,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
                                                       document: session.edit, tier: tier,
                                                       spec: .legacy, priority: .onScreen) {
             [weak self] _, _, image in
-            guard let self else { return }
+            guard let self, !self.cacheOnly else { return }
             if self.firstFramePlaceholderPhoto == identity { self.firstFramePlaceholderToken = nil }
             guard let image else { return }
             self.installFirstFramePlaceholder(image, photo: identity, startedAt: started)
@@ -6448,7 +6522,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
         let document = session.edit
         provider.warmHDPreview(for: asset, fileURL: session.fileURL(for: asset),
                                document: document) { [weak self] in
-            guard let self, self.firstFramePlaceholderPhoto == photo,
+            guard let self, !self.cacheOnly, self.firstFramePlaceholderPhoto == photo,
                   self.presentedPhoto != photo else { return }
             guard let upgraded = provider.cachedCanvasPlaceholder(for: asset, document: document)
             else { return }
@@ -6467,7 +6541,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
     /// (no decode, no memory entry), deduped and cancellable inside the provider. Nothing here
     /// touches `firstFramePlaceholder`'s synchronous path.
     private func warmAnchorHDPreview() {
-        guard let session, let asset = session.anchorAsset,
+        guard !cacheOnly, let session, let asset = session.anchorAsset,
               let cache = session.thumbnailCache else { return }
         ThumbnailProvider.shared(for: cache)
             .warmHDPreview(for: asset,
@@ -8916,6 +8990,7 @@ public final class LoupeController: NSViewController, HeadroomSource {
         histogramLock.lock()
         histogramInFlight = max(0, histogramInFlight - 1)
         histogramLock.unlock()
+        guard !cacheOnly else { return }
         if step.measured {
             histogramRefreshCount += 1
             lastHistogramMilliseconds = step.milliseconds

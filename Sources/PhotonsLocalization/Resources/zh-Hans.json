@@ -1,4 +1,7 @@
 {
+  "source.cachedPreview": "离线 · 缓存预览",
+  "source.noPreview": "离线 · 暂无缓存预览",
+  "source.cacheOnly": "原片已断开，仅显示已有缓存",
   "source.unavailable": "暂时无法访问原片文件夹。请在访达中确认原硬盘已连接，必要时重新授权原片文件夹。",
   "source.differentVolume": "此位置的硬盘和导入时不同。请接回原硬盘，再点重连。",
   "comparison.label": "对比原片与编辑结果",

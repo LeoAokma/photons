@@ -41,7 +41,9 @@ public enum ThumbPriority: Int, Sendable, Comparable, CaseIterable {
 /// request still knows which file to decode.
 public struct ThumbRequestSpec: Sendable, Hashable {
     public let key: ThumbKey
-    public let source: URL
+    /// A nil source is a cache-only lookup. Even if a file disappears while queued
+    /// it can never become the input of its own thumbnail producer.
+    public let source: URL?
     /// 326 — a request whose pixels nobody is waiting for *right now*: the loupe's HD warm (311).
     ///
     /// The distinction is what the pause is for (§4 `isInteracting`). A cell's request is refused
@@ -54,7 +56,7 @@ public struct ThumbRequestSpec: Sendable, Hashable {
     public let isBackgroundWarm: Bool
     let deadlineMultiplier: Double
 
-    public init(key: ThumbKey, source: URL, asset: Asset? = nil, isBackgroundWarm: Bool = false) {
+    public init(key: ThumbKey, source: URL?, asset: Asset? = nil, isBackgroundWarm: Bool = false) {
         self.key = key
         self.source = source
         self.isBackgroundWarm = isBackgroundWarm
@@ -145,6 +147,14 @@ public enum ThumbServiceError: LocalizedError {
 
 // MARK: - tickets
 
+/// A cache-only read must not wait on an offline decoder or be adopted by a
+/// reconnected request. The persisted thumbnail key stays the same.
+private struct ThumbnailJobKey: Hashable {
+    let key: ThumbKey
+    let cacheOnly: Bool
+
+}
+
 /// The cancellable handle `request` returns. Cancelling it unsubscribes this caller; when the last
 /// subscriber of a key goes away the job itself is cancelled (dequeued, or suppressed if the
 /// producer already started — the decode is uninterruptible, §5, but its bytes are discarded).
@@ -160,8 +170,11 @@ public final class ThumbTicket: @unchecked Sendable {
     /// cancelled: the caller still gets its pixels, one interaction later.
     private var held = false
 
-    init(key: ThumbKey, priority: ThumbPriority, id: Int64, service: ThumbnailService) {
-        self.key = key
+    fileprivate let jobKey: ThumbnailJobKey
+
+    fileprivate init(jobKey: ThumbnailJobKey, priority: ThumbPriority, id: Int64, service: ThumbnailService) {
+        self.jobKey = jobKey
+        self.key = jobKey.key
         self.priority = priority
         self.id = id
         self.service = service
@@ -349,8 +362,9 @@ public final class ThumbnailService: @unchecked Sendable {
     }
 
     private final class Job {
+        let jobKey: ThumbnailJobKey
         let key: ThumbKey
-        let source: URL
+        let source: URL?
         let sequence: Int64
         let producerDeadline: TimeInterval
         var cacheGeneration: UInt64 = 0
@@ -370,9 +384,11 @@ public final class ThumbnailService: @unchecked Sendable {
         /// producer: the pause means no render while the interaction is on. See `requestBatch`.
         var servesFromDiskOnly = false
 
-        init(spec: ThumbRequestSpec, producerDeadline: TimeInterval, sequence: Int64, generation: Int, priority: ThumbPriority) {
+        init(spec: ThumbRequestSpec, jobKey: ThumbnailJobKey, producerDeadline: TimeInterval, sequence: Int64, generation: Int, priority: ThumbPriority) {
             self.key = spec.key
+            self.jobKey = jobKey
             self.source = spec.source
+            self.servesFromDiskOnly = spec.source == nil
             self.producerDeadline = producerDeadline
             self.sequence = sequence
             self.generation = generation
@@ -382,7 +398,7 @@ public final class ThumbnailService: @unchecked Sendable {
 
     private var pending: [Job] = []
     /// Pending *and* in-flight jobs, by key: this dictionary is the single-flight map.
-    private var jobs: [ThumbKey: Job] = [:]
+    private var jobs: [ThumbnailJobKey: Job] = [:]
 
     /// 326 — a request the pause refused, kept so it can be replayed the moment the interaction ends.
     ///
@@ -497,7 +513,7 @@ public final class ThumbnailService: @unchecked Sendable {
         pending.removeAll { job in
             guard job.generation < gen, !keys.contains(job.key) else { return false }
             job.subscribers.forEach { $0.cancelled = true }
-            jobs.removeValue(forKey: job.key)
+            if jobs[job.jobKey] === job { jobs.removeValue(forKey: job.jobKey) }
             dropped += 1
             return true
         }
@@ -553,7 +569,16 @@ public final class ThumbnailService: @unchecked Sendable {
         for spec in specs {
             subscriptionID += 1
             let id = subscriptionID
-            let ticket = ThumbTicket(key: spec.key, priority: priority, id: id, service: self)
+            var jobKey = ThumbnailJobKey(key: spec.key, cacheOnly: spec.source == nil)
+            // Paused warm requests can already own a cached file. Let cells
+            // share that read, without decoding the source if it gets evicted.
+            if paused, spec.source == nil, onDiskWhilePaused.contains(spec.key.digest),
+               let warm = jobs[ThumbnailJobKey(key: spec.key, cacheOnly: false)],
+               !warm.started, warm.cacheGeneration == cache.generation {
+                warm.servesFromDiskOnly = true
+                jobKey = warm.jobKey
+            }
+            let ticket = ThumbTicket(jobKey: jobKey, priority: priority, id: id, service: self)
             tickets.append(ticket)
 
             if paused && !spec.isBackgroundWarm {
@@ -567,7 +592,7 @@ public final class ThumbnailService: @unchecked Sendable {
                 // checks the cache first and `servesFromDiskOnly` stops it from ever reaching the
                 // producer. Everything else — anything that would have to be rendered — is refused
                 // and held exactly as 326 says.
-                if onDiskWhilePaused.contains(spec.key.digest) {
+                if spec.source == nil || onDiskWhilePaused.contains(spec.key.digest) {
                     if let job = admitLocked(spec, ticket: ticket, priority: priority,
                                              generation: gen, completion: completion) {
                         job.servesFromDiskOnly = true
@@ -612,7 +637,9 @@ public final class ThumbnailService: @unchecked Sendable {
         counters.requests += 1
 
         let epoch = cache.generation
-        if let existing = jobs[spec.key], existing.cacheGeneration == epoch {
+        // A real request after reconnection must be able to render on a miss,
+        // even if a cache-only read is just finishing for these same pixels.
+        if let existing = jobs[ticket.jobKey], existing.cacheGeneration == epoch {
             // Single flight: same key, same bytes, one producer call.
             //
             // Adoption: if every earlier subscriber left while this decode was already running,
@@ -638,12 +665,12 @@ public final class ThumbnailService: @unchecked Sendable {
         }
 
         sequence += 1
-        let job = Job(spec: spec, producerDeadline: config.producerDeadline * spec.deadlineMultiplier,
+        let job = Job(spec: spec, jobKey: ticket.jobKey, producerDeadline: config.producerDeadline * spec.deadlineMultiplier,
                       sequence: sequence, generation: gen, priority: priority)
         job.cacheGeneration = epoch
         job.subscribers.append(Subscription(id: ticket.id, completion: completion))
         pending.append(job)
-        jobs[spec.key] = job
+        jobs[ticket.jobKey] = job
         counters.queued = pending.count
         counters.queuedPeak = max(counters.queuedPeak, pending.count)
         return job
@@ -741,7 +768,7 @@ public final class ThumbnailService: @unchecked Sendable {
                 heldOrder.removeAll { $0 == ticket.key }
                 continue
             }
-            guard let job = jobs[ticket.key] else { continue }
+            guard let job = jobs[ticket.jobKey] else { continue }
             for sub in job.subscribers where sub.id == ticket.id { sub.cancelled = true }
             guard job.subscribers.allSatisfy({ $0.cancelled }) else { continue }
             guard !job.suppressWrite else { continue } // already dead: count the job once
@@ -754,7 +781,7 @@ public final class ThumbnailService: @unchecked Sendable {
                 counters.missCancelled += 1
             } else {
                 pending.removeAll { $0 === job }
-                jobs.removeValue(forKey: job.key)
+                jobs.removeValue(forKey: job.jobKey)
                 counters.queued = pending.count
                 counters.missCancelled += 1
             }
@@ -845,7 +872,10 @@ public final class ThumbnailService: @unchecked Sendable {
         // 363 — a job admitted under the pause was admitted **only** because its file was on disk.
         // If it has gone (a prune, an eviction, another photo's retention) this must not become the
         // render the pause forbids: finish it empty and let the release (or a later ask) do the work.
-        if job.servesFromDiskOnly {
+        guard !job.servesFromDiskOnly, let source = job.source else {
+            lock.lock()
+            if !job.suppressWrite && !job.finished { counters.missCancelled += 1 }
+            lock.unlock()
             finish(job, origin: .cancelled, data: nil, payload: nil, error: nil)
             return
         }
@@ -868,7 +898,7 @@ public final class ThumbnailService: @unchecked Sendable {
             }
         }
         do {
-            payload = try producer.produce(job.key, source: job.source, cacheGeneration: cacheGeneration)
+            payload = try producer.produce(job.key, source: source, cacheGeneration: cacheGeneration)
             guard !payload.data.isEmpty else { throw ThumbServiceError.producerReturnedEmpty(job.key) }
         } catch {
             finish(job, origin: .failed, data: nil, payload: nil, error: error.localizedDescription)
@@ -960,7 +990,7 @@ public final class ThumbnailService: @unchecked Sendable {
         job.finished = true
         activeCount = max(0, activeCount - 1)
         counters.active = activeCount
-        if jobs[job.key] === job { jobs.removeValue(forKey: job.key) }
+        if jobs[job.jobKey] === job { jobs.removeValue(forKey: job.jobKey) }
         counters.queued = pending.count
 
         switch origin {
