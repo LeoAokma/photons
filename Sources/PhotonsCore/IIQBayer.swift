@@ -92,7 +92,26 @@ public enum IIQBayer {
               inline(33421, type: 3, count: 2, bytes: [2, 0, 2, 0]),
               entries.contains(where: { $0.tag == 33422 && $0.type == 1 && $0.count == 4 && $0.raw.sorted() == [0,1,1,2] })
         else { throw failure("iiq.bayer", source) }
+        // IQ4 stores the camera rotation outside the standard TIFF tag. ImageIO reads
+        // it from the IIQ, but dnglab 0.8.0 can write Orientation=1 for the same CFA.
+        if let value = RAWDecoder.imageIOOrientation(of: input), let orientation = ImageOrientation(exif: value) {
+            try writeOrientation(orientation, to: output, tiff: tiff)
+        }
         try fm.moveItem(at: output, to: destination)
+    }
+
+    /// Only touch the inline SHORT in the unpublished helper output. The Bayer planes
+    /// stay in sensor order for both Core Image and the camera-space LCC reader.
+    static func writeOrientation(_ orientation: ImageOrientation, to output: URL, tiff: TIFFFile) throws {
+        guard tiff.littleEndian, let index = tiff.allEntries().firstIndex(where: {
+            $0.tag == 274 && $0.type == 3 && $0.count == 1
+        }) else { throw failure("iiq.bayer", output) }
+        let offset = Int(tiff.ifd0) + 2 + index * 12 + 8
+        guard tiff.u16(offset) != UInt16(orientation.rawValue) else { return }
+        let file = try FileHandle(forWritingTo: output)
+        defer { try? file.close() }
+        try file.seek(toOffset: UInt64(offset))
+        try file.write(contentsOf: Data([UInt8(orientation.rawValue), 0]))
     }
 }
 #endif
