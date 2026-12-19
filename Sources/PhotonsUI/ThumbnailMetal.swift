@@ -35,7 +35,7 @@ final class ThumbnailMetalRenderer {
         self.device = device
         self.queue = queue
         self.pipeline = Self.makePipeline(device: device)
-        self.ciContext = CIContext(options: [
+        self.ciContext = CIContext(mtlCommandQueue: queue, options: [
             .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
                 ?? CGColorSpace(name: CGColorSpace.sRGB)!,
             .outputColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
@@ -264,12 +264,27 @@ final class ThumbnailMetalSurface {
         let width = image.width, height = image.height
         guard width > 0, height > 0 else { return nil }
 
-        // The HD thumbnail is already half-float RGBA in extended linear P3: upload it directly.
-        let directBytes: UnsafePointer<UInt8>? = {
+        // 788 — only a genuine 16-bit **little-endian half-float**, RGBA (`noneSkipLast` /
+        // `premultipliedLast`), in the layer's own extended linear P3 space and without a decode
+        // table can be copied byte-for-byte into the `.rgba16Float` texture. Everything else —
+        // 16-bit unsigned integer RGBA TIFFs, big-endian half-floats, other colour spaces — would
+        // be silently reinterpreted as little-endian half-float samples (0.625 read back as
+        // -0.0078 / 0.0000034, i.e. black or corrupted cells) and must go through Core Image.
+        // Keep the `CFData` itself alive, not just its `CFDataGetBytePtr` (which does not retain it).
+        guard let space = layer.colorspace else { return nil }
+        let directData: CFData? = {
             guard image.bitsPerComponent == 16, image.bitsPerPixel == 64,
+                  image.bitmapInfo.contains(.floatComponents),
+                  image.byteOrderInfo == .order16Little,
+                  [.noneSkipLast, .premultipliedLast].contains(image.alphaInfo),
+                  image.colorSpace == space, image.decode == nil,
                   image.bytesPerRow >= width * 8,
                   let data = image.dataProvider?.data else { return nil }
-            return CFDataGetBytePtr(data)
+            // Cropped providers can end at the last pixel without the last row's padding.
+            let length = CFDataGetLength(data)
+            guard length >= width * 8,
+                  (length - width * 8) / image.bytesPerRow >= height - 1 else { return nil }
+            return data
         }()
 
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -280,14 +295,17 @@ final class ThumbnailMetalSurface {
         // every payload was the half-float bitmap below (a `replace` upload needs `.shaderRead`
         // alone); 308 moved the grid to an 8-bit PQ JPEG, every cell took the Core Image branch, and
         // the whole grid and filmstrip went black.
-        descriptor.usage = directBytes == nil ? [.shaderRead, .shaderWrite, .renderTarget]
-                                              : .shaderRead
+        descriptor.usage = directData == nil ? [.shaderRead, .shaderWrite, .renderTarget]
+                                             : .shaderRead
         descriptor.storageMode = device.hasUnifiedMemory ? .shared : .managed
         guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
 
-        if let bytes = directBytes {
-            texture.replace(region: MTLRegionMake2D(0, 0, width, height),
-                            mipmapLevel: 0, withBytes: bytes, bytesPerRow: image.bytesPerRow)
+        if let directData {
+            withExtendedLifetime(directData) {
+                texture.replace(region: MTLRegionMake2D(0, 0, width, height),
+                                mipmapLevel: 0, withBytes: CFDataGetBytePtr(directData)!,
+                                bytesPerRow: image.bytesPerRow)
+            }
             return texture
         }
 
