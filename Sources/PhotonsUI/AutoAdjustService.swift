@@ -57,6 +57,8 @@ public final class AutoAdjustService {
         case black
         case whiteBalance
         case color
+        case lateralCA
+        case vignette
         case all
         case allAuto
     }
@@ -69,6 +71,16 @@ public final class AutoAdjustService {
     /// 453 — the `blackOffset` the last `AutoLight.plan` measurement was handed. The composite action
     /// stages the new black level before measuring 明暗, and this is the seam that proves it.
     private(set) var lastAutoLightBlackOffsetInputForTesting: Double?
+
+    /// 785 — a synthetic buffer the two optics estimators measure in tests instead of the frame on
+    /// screen. Production leaves this `nil`; it is not part of any document or key.
+    var opticsEstimateImageForTesting: LinearImage?
+
+    /// 785 — the raw estimate the last `autoLateralCA()` measured (even when nothing was written).
+    private(set) var lastLateralCAEstimateForTesting: LateralCAEstimate?
+
+    /// 785 — the raw estimate the last `autoVignette()` measured (even when nothing was written).
+    private(set) var lastVignetteEstimateForTesting: VignetteEstimate?
 
     /// 453 — the 自动颜色 metrics the last run measured. `AutoColor` only raises, so a picture already
     /// above the calibrated target legitimately yields 0; this lets a test see that the step ran.
@@ -171,11 +183,92 @@ public final class AutoAdjustService {
             _ = autoWhiteBalance()
         case .color:
             _ = autoColor()
+        case .lateralCA:
+            _ = autoLateralCA()
+        case .vignette:
+            _ = autoVignette()
         case .all:
             _ = autoDevelop()
         case .allAuto:
             _ = autoAll()
         }
+    }
+
+    // MARK: 自动色差 / 自动暗角 (785)
+
+    /// 785 — 校正卡「自动色差」: measure lateral CA with `LateralCAEstimator` and write the measurable
+    /// channels into `optics.caRed` / `optics.caBlue` in one document write and one history row.
+    ///
+    /// Only a channel with an estimate is written: a `nil` channel keeps the document's current value
+    /// (never a fake 0). When both values already match the document the press is a no-op.
+    @discardableResult
+    public func autoLateralCA() -> LateralCAEstimate? {
+        guard let host, let session = host.session, session.mode == .loupe else { return nil }
+        if autoAdjustMustWait() {
+            queuePendingAuto(.lateralCA)
+            return nil
+        }
+        guard let image = opticsEstimateImageForTesting ?? host.frameState.image else { return nil }
+        let estimate = LateralCAEstimator.estimate(from: image)
+        lastLateralCAEstimateForTesting = estimate
+        guard let estimate else {
+            let msg = "AUTO CA · no measurable CA"
+            PhotonsLog.auto.info("\(msg, privacy: .public)")
+            return nil
+        }
+        let redText = estimate.red.map { String(format: "%.5f", $0) } ?? "none"
+        let blueText = estimate.blue.map { String(format: "%.5f", $0) } ?? "none"
+        let caMsg = String(format: "AUTO CA · red %@ blue %@ scoreRed %.4f scoreBlue %.4f samples %d",
+                           redText, blueText, estimate.scoreRed, estimate.scoreBlue, estimate.samples)
+        PhotonsLog.auto.info("\(caMsg, privacy: .public)")
+        var next = session.edit.optics
+        if let red = estimate.red { next.caRed = red }
+        if let blue = estimate.blue { next.caBlue = blue }
+        let current = session.edit.optics
+        guard abs(next.caRed - current.caRed) > 1e-9
+                || abs(next.caBlue - current.caBlue) > 1e-9 else { return nil }
+        session.applyEdit { $0.optics = next }
+        host.requestEditRender()
+        session.commitEdit(label: Loc.t("色差 · 自动"), coalesce: false)
+        return estimate
+    }
+
+    /// 785 — 校正卡「自动暗角」: measure lens vignetting with `VignetteEstimator` and write all three
+    /// vignette sliders absolutely in one document write and one history row.
+    ///
+    /// All three values are written together whenever any one differs from the document by more than
+    /// 1e-9; when all three already match, the press is a no-op.
+    @discardableResult
+    public func autoVignette() -> VignetteEstimate? {
+        guard let host, let session = host.session, session.mode == .loupe else { return nil }
+        if autoAdjustMustWait() {
+            queuePendingAuto(.vignette)
+            return nil
+        }
+        guard let image = opticsEstimateImageForTesting ?? host.frameState.image else { return nil }
+        let estimate = VignetteEstimator.estimate(from: image)
+        lastVignetteEstimateForTesting = estimate
+        guard let estimate else {
+            let msg = "AUTO VIGNETTE · no measurable vignette"
+            PhotonsLog.auto.info("\(msg, privacy: .public)")
+            return nil
+        }
+        let vignetteMsg = String(format: "AUTO VIGNETTE · amount %.2f midpoint %.1f feather %.1f cornerGain %.4f residual %.4f samples %d",
+                                 estimate.amount, estimate.midpoint, estimate.feather,
+                                 estimate.cornerGain, estimate.residual, estimate.samples)
+        PhotonsLog.auto.info("\(vignetteMsg, privacy: .public)")
+        let current = session.edit.effects
+        guard abs(estimate.amount - current.vignetteAmount) > 1e-9
+                || abs(estimate.midpoint - current.vignetteMidpoint) > 1e-9
+                || abs(estimate.feather - current.vignetteFeather) > 1e-9 else { return nil }
+        session.applyEdit {
+            $0.effects.vignetteAmount = estimate.amount
+            $0.effects.vignetteMidpoint = estimate.midpoint
+            $0.effects.vignetteFeather = estimate.feather
+        }
+        host.requestEditRender()
+        session.commitEdit(label: Loc.t("暗角 · 自动"), coalesce: false)
+        return estimate
     }
     // MARK: 自动黑电平 (2026-10-28)
 
@@ -527,9 +620,9 @@ public final class AutoAdjustService {
         runAutoComposite(label: Loc.t("自动调整"), pending: .all, converge: false)
     }
 
-    /// **490 — 「全部自动」.** The same one-write pipeline as `autoDevelop()`, under its own label and
-    /// its own pending intent. It is deliberately additive: `autoDevelop()` keeps its existing
-    /// behaviour (黑电平 → 明暗 → 颜色), so the 编辑 menu and the new top-bar button can never drift.
+    /// **490 — 自动调整 (converged).** The same one-write pipeline as `autoDevelop()`, under its own
+    /// pending intent. It is deliberately additive: `autoDevelop()` keeps its existing behaviour
+    /// (黑电平 → 明暗 → 颜色), so the 编辑 menu and the new top-bar button can never drift.
     ///
     /// Unlike `autoDevelop()`, it re-measures 明暗/颜色 on the document the previous pass produced
     /// until that pair is a fixed point (at most four passes). Colour is written last and its vibrance
@@ -537,7 +630,7 @@ public final class AutoAdjustService {
     /// second press would leave; converging here is what makes 「连点两次」 the same one row.
     @discardableResult
     public func autoAll() -> Bool {
-        runAutoComposite(label: Loc.t("全部自动"), pending: .allAuto, converge: true)
+        runAutoComposite(label: Loc.t("自动调整"), pending: .allAuto, converge: true)
     }
 
     /// The one pipeline behind both composite verbs. 黑电平 → 明暗 → 自动颜色, measured on staged

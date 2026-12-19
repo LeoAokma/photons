@@ -329,6 +329,9 @@ public struct InspectorView: View {
     @State private var autoLightHovered = false
     /// 496 — and for the Color card's 自动颜色 icon (the same control family).
     @State private var autoColorHovered = false
+    /// 785 — the 校正 card's 自动色差 and 自动暗角 icons (the same control family).
+    @State private var autoCAHovered = false
+    @State private var autoVignetteHovered = false
 
     /// **Which cards are on screen** (派单 073).
     ///
@@ -1615,12 +1618,18 @@ public struct InspectorView: View {
         } else if spec.section == .color {
             // 496 — the 色彩 card's 自动颜色, the third member of the same wand-button family.
             autoColorButton
-        } else if spec.section == .correction, let note = autoProfileNote {
-            Text(note)
-                .font(.system(size: 9))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .accessibilityIdentifier("inspector.correction.autoProfile")
+        } else if spec.section == .correction {
+            HStack(spacing: 4) {
+                if let note = autoProfileNote {
+                    Text(note)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("inspector.correction.autoProfile")
+                }
+                autoCorrectionCAButton
+                autoCorrectionVignetteButton
+            }
         }
     }
 
@@ -1687,6 +1696,57 @@ public struct InspectorView: View {
         .help(autoColorHelp)
         .accessibilityLabel(Loc.t("自动颜色"))
         .accessibilityIdentifier("inspector.color.auto")
+    }
+
+    /// 785 — 「校正」标题行右侧的 自动色差: the same bare-icon family as 自动调节 / 自动颜色.
+    ///
+    /// Geometry, hover, hit area, disabled state and probe shape are copied item for item from
+    /// `autoColorButton`; the action is `LoupeController.autoLateralCA()` — estimate lateral CA and
+    /// write the measurable channels into the two sliders, one history row.
+    private var autoCorrectionCAButton: some View {
+        Button {
+            _ = loupe?.autoLateralCA()
+        } label: {
+            Image(systemName: "wand.and.stars")
+                .font(.system(size: 14))
+                .foregroundStyle(autoCAHovered ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .frame(width: 20, height: 18)
+                .contentShape(Rectangle())
+                .background(CorrectionAutoProbeHost(kind: "ca"))
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, -2)
+        .onHover { autoCAHovered = $0 }
+        .disabled(loupe == nil || autoAdjustWaitingForDecode)
+        .help(autoAdjustWaitingForDecode ? Loc.t("等待解码…")
+                                          : Loc.t("自动色差：估计横向色散并写入两根滑杆"))
+        .accessibilityLabel(Loc.t("自动色差"))
+        .accessibilityIdentifier("inspector.correction.autoCA")
+    }
+
+    /// 785 — 「校正」标题行右侧的 自动暗角: same bare-icon family and geometry as 自动色差.
+    ///
+    /// The action is `LoupeController.autoVignette()` — estimate lens vignetting and write all three
+    /// vignette sliders absolutely, one history row.
+    private var autoCorrectionVignetteButton: some View {
+        Button {
+            _ = loupe?.autoVignette()
+        } label: {
+            Image(systemName: "wand.and.stars")
+                .font(.system(size: 14))
+                .foregroundStyle(autoVignetteHovered ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .frame(width: 20, height: 18)
+                .contentShape(Rectangle())
+                .background(CorrectionAutoProbeHost(kind: "vignette"))
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, -2)
+        .onHover { autoVignetteHovered = $0 }
+        .disabled(loupe == nil || autoAdjustWaitingForDecode)
+        .help(autoAdjustWaitingForDecode ? Loc.t("等待解码…")
+                                          : Loc.t("自动暗角：估计镜头暗角并写入三个滑杆"))
+        .accessibilityLabel(Loc.t("自动暗角"))
+        .accessibilityIdentifier("inspector.correction.autoVignette")
     }
 
     /// 496b — the help string, named once so the waiting and ready states cannot disagree.

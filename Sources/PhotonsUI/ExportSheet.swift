@@ -596,6 +596,28 @@ public final class ExportSheetModel {
     public func selectBitDepth(_ depth: Int) {
         guard bitDepths.contains(depth) else { return }
         preset.bitDepth = depth
+        // 786 — JPEG-compressed TIFF is 8-bit only; switching to 16 falls back to ZIP.
+        if preset.effectiveBitDepth == 16 && preset.tiffCompression == .jpeg {
+            preset.tiffCompression = .zip
+        }
+    }
+
+    // MARK: TIFF compression (786)
+
+    /// The compression row only exists for TIFF exports; every other container keeps its old
+    /// layout byte for byte.
+    public var showsTIFFCompression: Bool { preset.format == .tiff }
+
+    /// The compression choices for the current output depth. Long edge is not measured here (that
+    /// would need a decode path in the model), so 0 = unrestricted and only the 8-bit rule applies.
+    public var tiffCompressionChoices: [TIFFCompression] {
+        TIFFCompression.choices(bitDepth: preset.effectiveBitDepth, longEdge: 0)
+    }
+
+    /// Only a choice this output can legally write is accepted; anything else is ignored.
+    public func selectTIFFCompression(_ compression: TIFFCompression) {
+        guard tiffCompressionChoices.contains(compression) else { return }
+        preset.tiffCompression = compression
     }
 
     /// The 文件设置 picker's door. 216: HDR stays on across a format switch — the new container
@@ -1683,6 +1705,26 @@ public struct ExportSheetView: View {
                 value: { EmptyView() },
                 unit: { EmptyView() },
                 accessory: { EmptyView() })
+            if model.showsTIFFCompression {
+                ExportRowGridRow(
+                    rowID: "export.tiffCompression",
+                    label: { rowLabel(Loc.t("压缩")) },
+                    control: {
+                        Picker("", selection: tiffCompressionBinding) {
+                            ForEach(model.tiffCompressionChoices, id: \.self) { compression in
+                                Text(compression.displayName).tag(compression)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .exportControlFont("export.tiffCompression", kind: .picker)
+                        .frame(maxWidth: .infinity)
+                        .disabled(model.phase == .running)
+                    },
+                    value: { EmptyView() },
+                    unit: { EmptyView() },
+                    accessory: { EmptyView() })
+            }
             ExportRowGridRow(
                 rowID: "export.metadata.level",
                 label: { rowLabel(Loc.t("元数据")) },
@@ -2321,6 +2363,11 @@ public struct ExportSheetView: View {
     private var bitDepthBinding: Binding<Int> {
         Binding(get: { model.preset.bitDepth },
                 set: { model.selectBitDepth($0) })
+    }
+
+    private var tiffCompressionBinding: Binding<TIFFCompression> {
+        Binding(get: { model.preset.tiffCompression },
+                set: { model.selectTIFFCompression($0) })
     }
 
     private var ppiEnabledBinding: Binding<Bool> {
