@@ -369,6 +369,47 @@ final class OpticsEstimateCardTests: XCTestCase {
         XCTAssertEqual(session.history.currentSnapshot?.label, "自动调整")
     }
 
+    // MARK: - ⑥ 色差估计应用文件 profile 后测残差（786）
+
+    func testCAEstimateAccountsForTheProfileAfterItsWarp() throws {
+        let url = try rawFixture()
+        let session = CatalogSession()
+        let loupe = try makeController(url: url, identity: "786-ca-profile", session: session)
+        loupe.opticsEstimateImageForTesting = syntheticCAImage(redAlpha: 0.002, blueAlpha: -0.0015)
+        loupe.opticsEstimateProfileForTesting = LensProfile(planes: [
+            LensWarpPlane(kr0: 1.004, kr1: 0, kr2: 0, kr3: 0),
+            .identity,
+            .identity,
+        ])
+
+        session.applyEdit {
+            $0.optics.caRed = -0.0003
+            $0.optics.caBlue = 0.0002
+            $0.effects.grain = 11
+            $0.light.exposure = 0.35
+        }
+        XCTAssertTrue(session.commitEdit(label: "原照"))
+        let before = session.edit
+        let historyBefore = session.history.count
+
+        let est = try XCTUnwrap(loupe.autoLateralCA(), "带 profile 的合成 CA 图必须给出残差估计")
+        let expectedRed = (1.0 + 0.002) / 1.004 - 1.0
+        print(String(format: "786 autoLateralCA profile: red %@ blue %@ expectedRed %.6f",
+                     est.red.map { String(format: "%.6f", $0) } ?? "none",
+                     est.blue.map { String(format: "%.6f", $0) } ?? "none",
+                     expectedRed))
+        let after = session.edit
+        XCTAssertEqual(after.optics.caRed, expectedRed, accuracy: 3e-4)
+        XCTAssertEqual(after.optics.caBlue, -0.0015, accuracy: 3e-4)
+        XCTAssertEqual(session.history.count, historyBefore + 1, "一次点击 = 一条历史")
+        XCTAssertEqual(session.history.currentSnapshot?.label, "色差 · 自动")
+
+        XCTAssertNil(loupe.autoLateralCA(), "第二次点击与文档相同 ⇒ no-op")
+        XCTAssertEqual(session.history.count, historyBefore + 1, "no-op 不加历史")
+        XCTAssertTrue(session.undo())
+        XCTAssertEqual(session.edit, before, "一次撤销回到点击前")
+    }
+
     // MARK: - helpers
 
     private static var repoRoot: URL {

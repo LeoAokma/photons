@@ -67,7 +67,8 @@ public enum LateralCAEstimator {
     /// integer stride so the long edge is ≈2000 px without copying the full image; 60 MP
     /// (9504×6336) uses stride 5 → 1901×1268 and stays a sub-second sweep (roughly
     /// samples × 5 profile points × 42 α candidates per channel).
-    public static func estimate(from image: LinearImage) -> LateralCAEstimate? {
+    public static func estimate(from image: LinearImage,
+                                lensProfile: LensProfile? = nil) -> LateralCAEstimate? {
         // Contract: the input is already upright. A non-upright buffer is refused rather than
         // measured in the wrong geometry.
         guard image.isUpright, image.width >= 16, image.height >= 16 else { return nil }
@@ -82,14 +83,34 @@ public enum LateralCAEstimator {
         let halfDiagonal = (cx * cx + cy * cy).squareRoot()
         guard halfDiagonal > 0 else { return nil }
 
+        // 786 — a per-plane profile (requiresOwnWarp) is applied per channel in S0, so the buffer
+        // here is pre-warp. Measure residual CA in the *warped* coordinate system, exactly as S0
+        // samples it. Profiles without per-plane data leave the 637 path bit-identical.
+        let warpProfile: LensProfile? = lensProfile.flatMap {
+            $0.requiresOwnWarp && $0.planes.count >= 3 ? $0 : nil
+        }
+
         // Decimated green grid only (≤ ~2.6 M floats, never a copy of the full image).
         var green = [Float](repeating: 0, count: gridW * gridH)
         image.rgba.withUnsafeBufferPointer { buf in
-            for j in 0..<gridH {
-                let y = j * stride
-                for i in 0..<gridW {
-                    let x = i * stride
-                    green[j * gridW + i] = Float(buf[(y * w + x) * 4 + 1])
+            if let profile = warpProfile {
+                for j in 0..<gridH {
+                    let y = Double(j * stride)
+                    for i in 0..<gridW {
+                        let x = Double(i * stride)
+                        let (wx, wy) = warpedCoordinate(x: x, y: y, channel: 1,
+                                                        width: w, height: h, profile: profile)
+                        green[j * gridW + i] = Float(bilinear(buf, width: w, height: h,
+                                                              x: wx, y: wy, channel: 1))
+                    }
+                }
+            } else {
+                for j in 0..<gridH {
+                    let y = j * stride
+                    for i in 0..<gridW {
+                        let x = i * stride
+                        green[j * gridW + i] = Float(buf[(y * w + x) * 4 + 1])
+                    }
                 }
             }
         }
@@ -194,6 +215,17 @@ public enum LateralCAEstimator {
         var samples: [SamplePoint] = []
         samples.reserveCapacity(heap.count)
         let result: LateralCAEstimate? = rgba.withUnsafeBufferPointer { buf in
+            // 786 — with a per-plane profile, map the sample coordinate through the channel's
+            // S0 lens plane first (then bilinear sample); otherwise keep the 637 direct sampler.
+            func channelSample(_ qx: Double, _ qy: Double, _ channel: Int) -> Double {
+                if let profile = warpProfile {
+                    let (wx, wy) = warpedCoordinate(x: qx, y: qy, channel: channel,
+                                                    width: w, height: h, profile: profile)
+                    return bilinear(buf, width: w, height: h, x: wx, y: wy, channel: channel)
+                }
+                return sampleBilinear(buf, qx, qy, channel)
+            }
+
             for c in heap {
                 let x = cx + c.ox, y = cy + c.oy
                 var p = [Double](repeating: 0, count: 5)
@@ -201,7 +233,7 @@ public enum LateralCAEstimator {
                 for k in -profileHalf...profileHalf {
                     let t = Double(k)
                     let qx = x + t * c.sx, qy = y + t * c.sy
-                    let v = sampleBilinear(buf, qx, qy, 1)
+                    let v = channelSample(qx, qy, 1)
                     p[k + profileHalf] = v
                     sum += v
                 }
@@ -225,11 +257,11 @@ public enum LateralCAEstimator {
                     let bx = sp.ox * scale, by = sp.oy * scale
                     let ux = sp.sx * scale, uy = sp.sy * scale
                     var c0 = 0.0, c1 = 0.0, c2 = 0.0, c3 = 0.0, c4 = 0.0
-                    c0 = sampleBilinear(buf, cx + bx - 2 * ux, cy + by - 2 * uy, channel)
-                    c1 = sampleBilinear(buf, cx + bx - ux, cy + by - uy, channel)
-                    c2 = sampleBilinear(buf, cx + bx, cy + by, channel)
-                    c3 = sampleBilinear(buf, cx + bx + ux, cy + by + uy, channel)
-                    c4 = sampleBilinear(buf, cx + bx + 2 * ux, cy + by + 2 * uy, channel)
+                    c0 = channelSample(cx + bx - 2 * ux, cy + by - 2 * uy, channel)
+                    c1 = channelSample(cx + bx - ux, cy + by - uy, channel)
+                    c2 = channelSample(cx + bx, cy + by, channel)
+                    c3 = channelSample(cx + bx + ux, cy + by + uy, channel)
+                    c4 = channelSample(cx + bx + 2 * ux, cy + by + 2 * uy, channel)
                     let mean = (c0 + c1 + c2 + c3 + c4) * 0.2
                     let d0 = c0 - mean, d1 = c1 - mean, d2 = c2 - mean, d3 = c3 - mean, d4 = c4 - mean
                     let norm = (d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3 + d4 * d4).squareRoot()
@@ -295,5 +327,46 @@ public enum LateralCAEstimator {
                 scoreRed: redScore, scoreBlue: blueScore, samples: n)
         }
         return result
+    }
+
+    // MARK: - 786 per-plane lens warp sampling (mirror of `s0_geometry_lens`)
+
+    /// Bilinear sample at clamping pixel coordinates, same clamp logic as the 637 local
+    /// `sampleBilinear`. Kept static so the profile path can share it from the green grid loop.
+    private static func bilinear(_ buf: UnsafeBufferPointer<Float16>,
+                                 width w: Int, height h: Int,
+                                 x px: Double, y py: Double, channel: Int) -> Double {
+        let x = min(max(px, 0), Double(w - 1))
+        let y = min(max(py, 0), Double(h - 1))
+        let x0 = Int(x), y0 = Int(y)
+        let x1 = min(x0 + 1, w - 1), y1 = min(y0 + 1, h - 1)
+        let fx = x - Double(x0), fy = y - Double(y0)
+        let o00 = (y0 * w + x0) * 4 + channel
+        let o10 = (y0 * w + x1) * 4 + channel
+        let o01 = (y1 * w + x0) * 4 + channel
+        let o11 = (y1 * w + x1) * 4 + channel
+        let top = Double(buf[o00]) * (1 - fx) + Double(buf[o10]) * fx
+        let bottom = Double(buf[o01]) * (1 - fx) + Double(buf[o11]) * fx
+        return top * (1 - fy) + bottom * fy
+    }
+
+    /// Map estimator index coordinate `q` through the file's per-channel lens plane, matching
+    /// `s0_geometry_lens` (`gid + 0.5`, centre in pixels, half-diagonal normalised radius, even
+    /// powers via `LensWarpPlane.radialScale(at:)`, sample at `center + d * s_c`). The estimator's
+    /// index coordinate corresponds to pixel centre `q + 0.5`, so the result is converted back to
+    /// index coordinates. Only called when `warpProfile != nil`.
+    private static func warpedCoordinate(x qx: Double, y qy: Double, channel: Int,
+                                         width w: Int, height h: Int,
+                                         profile: LensProfile) -> (Double, Double) {
+        let px = qx + 0.5
+        let py = qy + 0.5
+        let lcX = profile.centerX * Double(w)
+        let lcY = profile.centerY * Double(h)
+        let dx = px - lcX
+        let dy = py - lcY
+        let r = hypot(dx, dy) / (0.5 * hypot(Double(w), Double(h)))
+        let plane = profile.planes[channel == 0 ? 0 : (channel == 1 ? 1 : 2)]
+        let s = plane.radialScale(at: r)
+        return (lcX + dx * s - 0.5, lcY + dy * s - 0.5)
     }
 }

@@ -2611,6 +2611,11 @@ extension LoupeController {
         set { autoAdjustService.opticsEstimateImageForTesting = newValue }
     }
 
+    var opticsEstimateProfileForTesting: LensProfile? {
+        get { autoAdjustService.opticsEstimateProfileForTesting }
+        set { autoAdjustService.opticsEstimateProfileForTesting = newValue }
+    }
+
     var lastLateralCAEstimateForTesting: LateralCAEstimate? {
         autoAdjustService.lastLateralCAEstimateForTesting
     }

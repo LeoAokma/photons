@@ -76,6 +76,10 @@ public final class AutoAdjustService {
     /// screen. Production leaves this `nil`; it is not part of any document or key.
     var opticsEstimateImageForTesting: LinearImage?
 
+    /// 786 — the lens profile paired with an injected synthetic optics buffer. Production leaves
+    /// this `nil`; it is only consulted when `opticsEstimateImageForTesting` is set.
+    var opticsEstimateProfileForTesting: LensProfile?
+
     /// 785 — the raw estimate the last `autoLateralCA()` measured (even when nothing was written).
     private(set) var lastLateralCAEstimateForTesting: LateralCAEstimate?
 
@@ -208,8 +212,11 @@ public final class AutoAdjustService {
             queuePendingAuto(.lateralCA)
             return nil
         }
-        guard let image = opticsEstimateImageForTesting ?? host.frameState.image else { return nil }
-        let estimate = LateralCAEstimator.estimate(from: image)
+        let injected = opticsEstimateImageForTesting
+        guard let image = injected ?? host.frameState.image else { return nil }
+        let profile = injected != nil ? opticsEstimateProfileForTesting
+                                      : host.frameState.url.flatMap { LensProfile.read(from: $0) }
+        let estimate = LateralCAEstimator.estimate(from: image, lensProfile: profile)
         lastLateralCAEstimateForTesting = estimate
         guard let estimate else {
             let msg = "AUTO CA · no measurable CA"
