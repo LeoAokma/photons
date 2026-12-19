@@ -1687,6 +1687,7 @@ private final class SourceRowCell: NSTableCellView {
     private let detail = NSTextField(labelWithString: "")
     let reconnectButton = NSButton(title: L10n.tr("source.disconnected"), target: nil, action: nil)
     private var reconnectWidth: CGFloat = 0
+    private var statusWidth: CGFloat = 0
 
     /// One cell for all three node kinds: 全部照片, a root, a subfolder. The glyph is what separates
     /// them at a glance; the outline supplies the indent and the disclosure triangle.
@@ -1717,9 +1718,11 @@ private final class SourceRowCell: NSTableCellView {
         let symbol = NSImage(systemSymbolName: "externaldrive.badge.xmark", accessibilityDescription: nil)
             ?? NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
         reconnectButton.image = symbol?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
-        reconnectButton.imagePosition = .imageLeft
         reconnectButton.toolTip = L10n.tr("source.reconnectHelp")
         reconnectButton.identifier = NSUserInterfaceItemIdentifier("source.reconnect")
+        reconnectButton.imagePosition = .noImage
+        statusWidth = ceil(reconnectButton.intrinsicContentSize.width) + 2
+        reconnectButton.imagePosition = .imageLeft
         reconnectWidth = ceil(reconnectButton.intrinsicContentSize.width) + 2
         addSubview(icon)
         addSubview(title)
@@ -1776,9 +1779,20 @@ private final class SourceRowCell: NSTableCellView {
             // Keep 44 pt for short names such as M10P. Reclaim the redundant
             // folder glyph before dropping the status text on narrow sidebars.
             if icon.isHidden { textX = 2 }
-            let showText = endX - textX >= needed
-            let buttonWidth = showText ? reconnectWidth : 22
-            let position: NSControl.ImagePosition = showText ? .imageLeft : .imageOnly
+            // The longer English status can still fit without its drive icon.
+            let available = endX - textX - 44 - 3
+            let buttonWidth: CGFloat
+            let position: NSControl.ImagePosition
+            if available >= reconnectWidth {
+                buttonWidth = reconnectWidth
+                position = .imageLeft
+            } else if available >= statusWidth {
+                buttonWidth = statusWidth
+                position = .noImage
+            } else {
+                buttonWidth = 22
+                position = .imageOnly
+            }
             if reconnectButton.imagePosition != position { reconnectButton.imagePosition = position }
             reconnectButton.frame = NSRect(x: endX - buttonWidth, y: (rowHeight - 22) / 2,
                                            width: buttonWidth, height: 22)

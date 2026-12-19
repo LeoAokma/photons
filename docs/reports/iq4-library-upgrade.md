@@ -58,7 +58,7 @@
 
 | 编号 | 内容 | 依赖 |
 | --- | --- | --- |
-| TEXT-01 | 中文胶片曝光基准名称 | 可独立验收 |
+| TEXT-01 `9fd11833` | 中文胶片曝光基准名称 | 可独立验收 |
 | TEXT-02 | 文件夹断开状态中英文 | 可独立验收 |
 | DIST-01a | Mac 0.4.5（2）免订阅构建设置 | IQ4-LIB-03、TEXT-01、TEXT-02 |
 | DIST-01b | Mac 归档、验证和上传 | DIST-01a |
@@ -67,3 +67,7 @@
 ## TEXT-01 中文胶片面板
 
 独立文案调整。PhotonsLocalization 的 zh-Hans.json 将“胶片曝光”统一为“胶片曝光基准”，同一键也用于重置、编辑历史。相应提示同步更新。“明暗”的曝光、英文胶片名称和处理算法保持原状。执行 `PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmInspectorTests|FilmSettingsTests'` 共 16 项通过。核对 276 pt 面板快照，标签和 EV 数值完整。未检查其他字号，回退只影响名称。
+
+## TEXT-02 离线文件夹状态
+
+独立文案调整。PhotonsLocalization 的 source.disconnected 现为“已断开”和小写“disconnected”。保留点击重连的操作及无障碍说明。初次检查最窄英文侧栏只显示图标，BrowserPaneController 现优先保留状态文字，紧凑时收起硬盘图标。FolderTreeTests 增加标题、提示和最窄布局断言。用 PHOTONS_LANGUAGE=en 和 zh-Hans 分别运行 `swift test --disable-automatic-resolution --filter 'FolderTreeTests.testOfflineRootButtonReconnectsOnlyThatFolderWithoutSelectingIt|SourceVolumeMonitorTests'`，每种语言各 3 项通过。核对两张截图，名称、状态和计数分离。实际可用宽度更小时仍会退回图标。未拔盘。回退不影响卷连接逻辑。

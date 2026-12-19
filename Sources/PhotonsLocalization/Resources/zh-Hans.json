@@ -1,5 +1,5 @@
 {
-  "source.disconnected": "断开连接",
+  "source.disconnected": "已断开",
   "source.reconnect": "重新连接",
   "source.reconnectHelp": "接回原硬盘后，点此重新连接文件夹。",
   "source.reconnectFailed": "无法重新连接文件夹",
