@@ -263,7 +263,7 @@ public struct RenderOptions: Sendable {
     /// **Tests only (607c).** Run S1.9 with the exact `607c` heal arithmetic: the outside-only
     /// blurred boundary ring, the `n ≤ 2` harmonic and the 3 px-capped feather ramp (the Legacy
     /// branch preserved behind `HealParamsU.d.z`). The default `false` runs the 616 exact membrane
-    /// (bilinear ring, 16 harmonics, hard edge). `HealBrush607RealPhotoTests` renders both arms on
+    /// (bilinear ring, 127 harmonics, hard edge). `HealBrush607RealPhotoTests` renders both arms on
     /// the same document, and `HealHarmonic615.disabled` forces this flag on as the reverse gate.
     /// Never set by the app, never part of a key.
     public var healLegacy607c: Bool
@@ -1288,8 +1288,8 @@ private struct HealParamsU {
 }
 
 /// The fitted boundary correction, one record per spot (`HealStatU` in the kernel), unchanged for
-/// the 1792 / 607c / redeye paths. The 616 membrane reads its 16 harmonics from the separate 100-
-/// float-per-spot `coef` buffer (`c·33 + 0` = a0, `+ 2n−1` = a_n, `+ 2n` = b_n); `d0.w` still
+/// the 1792 / 607c / redeye paths. The 616 membrane reads its 127 harmonics from the separate 765-
+/// float-per-spot `coef` buffer (`c·255 + 0` = a0, `+ 2n−1` = a_n, `+ 2n` = b_n); `d0.w` still
 /// carries the 607c detail gain to both heals.
 private struct HealStatU {
     var c0: SIMD4<Float>   // R: a0, a1, b1, 0
@@ -4437,7 +4437,7 @@ public final class RenderGraph {
     ///
     /// 607c — this ships **on**, and 616 keeps the frequency split while replacing its `n ≤ 2`
     /// truncated fit with the **exact harmonic membrane**: the boundary ring `d_k = bilinear(dst) −
-    /// bilinear(src)` is expanded in 16 DFT harmonics (`a0`, `a_n`, `b_n`) in the `coef` buffer and
+    /// bilinear(src)` is expanded in 127 DFT harmonics (`a0`, `a_n`, `b_n`) in the `coef` buffer and
     /// evaluated as the Poisson integral's truncated Taylor series inside the disk; the heal blend is
     /// a hard edge (no 3 px feather ramp). The preserved 607c arithmetic (outside-only blurred ring,
     /// `n ≤ 2`, 3 px cap) is the `HealParamsU.d.z` / `RenderOptions.healLegacy607c` legacy arm.
@@ -4566,10 +4566,10 @@ public final class RenderGraph {
                                                 options: .storageModeShared) else {
             throw RenderError.commandBufferFailed
         }
-        // 616 — the exact membrane's 16-harmonic coefficients: 100 floats per spot (3 channels ×
-        // [a0 + 16 × (a_n, b_n)] + one pad), written by `s1_9_heal_stats` and read by the 616
+        // 616 — the exact membrane's 127-harmonic coefficients: 765 floats per spot (3 channels ×
+        // [a0 + 127 × (a_n, b_n)]), written by `s1_9_heal_stats` and read by the 616
         // branch of `s1_9_heal_apply`. The legacy paths never read it.
-        let coefStride = 100
+        let coefStride = 765
         let coefBytes = MemoryLayout<Float>.stride
         guard let coefBuffer = device.makeBuffer(length: coefStride * coefBytes * spots.count,
                                                 options: .storageModeShared) else {
