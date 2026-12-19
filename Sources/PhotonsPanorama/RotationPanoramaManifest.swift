@@ -11,6 +11,21 @@ public struct RotationPanoramaManifest: Codable, Equatable, Sendable {
     public var maskHeight: Int
     public var weights: [Data]
     public var exposureGains: [Double]
+    public var crop: Crop? = nil
+
+    public struct Crop: Codable, Equatable, Sendable {
+        public var x: Double
+        public var y: Double
+        public var width: Double
+        public var height: Double
+
+        public init(x: Double, y: Double, width: Double, height: Double) {
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+        }
+    }
 
     public struct Canvas: Codable, Equatable, Sendable {
         public var width: Int
@@ -108,6 +123,7 @@ public struct RotationPanoramaManifest: Codable, Equatable, Sendable {
         self.maskHeight = plan.maskHeight
         self.weights = manifestWeights
         self.exposureGains = plan.exposureGains
+        self.crop = nil
     }
 
     public func encoded() throws -> Data {
@@ -176,6 +192,16 @@ public struct RotationPanoramaManifest: Codable, Equatable, Sendable {
             guard frame.rotation.count == 9,
                   RotationPanoramaGeometry.isOrthonormal(frame.rotation, tolerance: 1e-5) else {
                 throw PanoramaFailure("帧旋转矩阵非正交：\(frame.filename)")
+            }
+        }
+        if let crop = crop {
+            let numbers = [crop.x, crop.y, crop.width, crop.height]
+            guard numbers.allSatisfy({ $0.isFinite }),
+                  crop.width > 0, crop.height > 0,
+                  crop.x >= -1e-9, crop.y >= -1e-9,
+                  crop.x + crop.width <= 1.0 + 1e-6,
+                  crop.y + crop.height <= 1.0 + 1e-6 else {
+                throw PanoramaFailure("裁切区域无效")
             }
         }
     }
