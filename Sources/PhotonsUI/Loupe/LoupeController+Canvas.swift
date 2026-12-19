@@ -2601,6 +2601,25 @@ extension LoupeController {
     public func autoColor() -> Double? { autoAdjustService.autoColor() }
 
     @discardableResult
+    public func autoLateralCA() -> LateralCAEstimate? { autoAdjustService.autoLateralCA() }
+
+    @discardableResult
+    public func autoVignette() -> VignetteEstimate? { autoAdjustService.autoVignette() }
+
+    var opticsEstimateImageForTesting: LinearImage? {
+        get { autoAdjustService.opticsEstimateImageForTesting }
+        set { autoAdjustService.opticsEstimateImageForTesting = newValue }
+    }
+
+    var lastLateralCAEstimateForTesting: LateralCAEstimate? {
+        autoAdjustService.lastLateralCAEstimateForTesting
+    }
+
+    var lastVignetteEstimateForTesting: VignetteEstimate? {
+        autoAdjustService.lastVignetteEstimateForTesting
+    }
+
+    @discardableResult
     public func autoDevelop() -> Bool { autoAdjustService.autoDevelop() }
 
     @discardableResult

@@ -172,7 +172,7 @@ final class AutoColorAll490Tests: XCTestCase {
         XCTAssertTrue(loupe.autoAll(), "a settled full frame must produce a composite plan")
         XCTAssertEqual(session.history.count, historyBefore + 1,
                        "全部自动 must be one history row, not three")
-        XCTAssertEqual(session.history.currentSnapshot?.label, "全部自动")
+        XCTAssertEqual(session.history.currentSnapshot?.label, "自动调整")
 
         XCTAssertEqual(session.edit.light.exposure, expected.light.exposure)
         XCTAssertEqual(session.edit.light.highlights, expected.light.highlights)

@@ -496,6 +496,7 @@
 "暗角" = "Vignette";
 "暗角中点" = "Vignette midpoint";
 "暗角羽化" = "Vignette feather";
+"暗角 · 自动" = "Vignette · Auto";
 "曝光" = "Exposure";
 "曲线" = "Curves";
 "曲线 {0} 点数" = "Curve {0} point count";
@@ -743,8 +744,11 @@
 "自动黑电平" = "Automatic black level";
 "自动黑电平：把解码后的线性数据拉到非负" = "Automatic black level: shift decoded linear data to nonnegative values";
 "自动调整" = "Auto Adjust";
-"全部自动" = "Auto Everything";
 "自动调整：黑电平、明暗与颜色一次完成" = "Auto Adjust: black level, light and color in one pass";
+"自动色差" = "Auto chromatic aberration";
+"自动色差：估计横向色散并写入两根滑杆" = "Auto chromatic aberration: estimate lateral CA and fill both sliders";
+"自动暗角" = "Auto vignette";
+"自动暗角：估计镜头暗角并写入三个滑杆" = "Auto vignette: estimate lens vignetting and fill all three sliders";
 "自动（灰世界）· %@ · 画面均值 RGB %@%@" = "Auto (gray world) · %@ · Mean image RGB %@%@";
 "自定义" = "Custom";
 "自定义比例" = "Custom ratio";
@@ -754,6 +758,7 @@
 "至少需要选中两张 DNG" = "Select at least two DNG files";
 "色差 B" = "Chromatic aberration B";
 "色差 R" = "Chromatic aberration R";
+"色差 · 自动" = "Chromatic aberration · Auto";
 "色彩" = "Color";
 "色彩分级" = "Color Grading";
 "色彩分级[中间调] 亮度" = "Color Grading [Midtones] Luminance";
