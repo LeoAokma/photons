@@ -35,6 +35,7 @@ let valueFlags: Set<String> = [
     "--search", "--keyword", "--flag", "--color", "--saved-filter",
     "--kind", "--sort", "--offset",
     "--budget-mb", "--max-files", "--parent",
+    "--projection", "--focal35", "--library",
 ]
 
 func parseArgs(_ argv: [String]) -> Args {
@@ -829,6 +830,7 @@ func printUsage() -> Never {
       photonsctl export presets [--dir <dir>] [--json]
       photonsctl thumbs <pkg> --out <dir> [--tier \(ThumbsTierArg.allCases.map(\.rawValue).joined(separator: "|"))] [--limit N] [--strategy \(ThumbsStrategyArg.allCases.map(\.rawValue).joined(separator: "|"))] [--reset] [--json]
       photonsctl fixtures <dir> [--count 100] [--dupes 10] [--size 320x240]
+      photonsctl panorama stitch <out.dng> <input> <input>... --projection perspective|spherical|cylindrical [--focal35 mm] [--scale s] [--library pkg] [--mode copy|reference]
 
     render options:
       --scale F        output scale relative to crop pixels (default 1)
@@ -887,6 +889,7 @@ do {
     case "probe-hdr": try cmdProbeHDR(rest)
     case "thumbs":   try cmdThumbs(rest)
     case "fixtures": try cmdFixtures(rest)
+    case "panorama": try cmdPanorama(rest)
     default:       die("unknown command '\(cmd)' (try: photonsctl)")
     }
 } catch let e as DecodeError {
