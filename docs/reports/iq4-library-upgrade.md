@@ -59,7 +59,7 @@
 | 编号 | 内容 | 依赖 |
 | --- | --- | --- |
 | TEXT-01 `9fd11833` | 中文胶片曝光基准名称 | 可独立验收 |
-| TEXT-02 | 文件夹断开状态中英文 | 可独立验收 |
+| TEXT-02 `9e49f508` | 文件夹断开状态中英文 | 可独立验收 |
 | DIST-01a | Mac 0.4.5（2）免订阅构建设置 | IQ4-LIB-03、TEXT-01、TEXT-02 |
 | DIST-01b | Mac 归档、验证和上传 | DIST-01a |
 | DIST-01c | 内置浏览器配置并检查两个测试组 | DIST-01b |
@@ -71,3 +71,11 @@
 ## TEXT-02 离线文件夹状态
 
 独立文案调整。PhotonsLocalization 的 source.disconnected 现为“已断开”和小写“disconnected”。保留点击重连的操作及无障碍说明。初次检查最窄英文侧栏只显示图标，BrowserPaneController 现优先保留状态文字，紧凑时收起硬盘图标。FolderTreeTests 增加标题、提示和最窄布局断言。用 PHOTONS_LANGUAGE=en 和 zh-Hans 分别运行 `swift test --disable-automatic-resolution --filter 'FolderTreeTests.testOfflineRootButtonReconnectsOnlyThatFolderWithoutSelectingIt|SourceVolumeMonitorTests'`，每种语言各 3 项通过。核对两张截图，名称、状态和计数分离。实际可用宽度更小时仍会退回图标。未拔盘。回退不影响卷连接逻辑。
+
+## IQ4-LIB-03 旧图库与接片联合验证
+
+依赖 IQ4-PANO `0cf87952`、IQ4-LIB-02b `e6eec572`。补做旧 Bayer 缓存的精确命中检查。最初隔离测试的目录大小写不统一，不能证明每个旧文件都被复用。用系统返回的 Photos 路径重新匹配，逐一断言每张实际打开的 DNG 文件名来自 build 1 的五份缓存，读取方向均为 8。0.4.4（2）及 0.4.5（1）均生成 1800 × 1221 合成预览和 20996 × 14239 画布。见 `confirmed-2.log`、`confirmed-3.log`。
+
+用 e6eec572 的 Sources、隔离的 `swift test --package-path … --filter UpgradeProbe`，向测试会话注入版本 0.4.5-2。打开 0.4.4（1）的原测试图库，后台逐张生成五张 384 × 512 预览并记录完成。同版本重开无重建任务，再注入上述五份旧 Bayer 缓存，核对实际打开路径及方向，经 PanoramaEngine 重新计算，预览 1800 × 1221、画布 20996 × 14239。见 `final.log`、`final-probe.swift`。用 cmp 对照 `portrait/final.jpg`、`original.preview.jpg`、`swap-preview-after.preview.jpg`，三者逐字节一致。已清理隔离测试用的重复源代码、模拟原片副本及临时 DNG，保留脚本、日志和预览。
+
+合入两项文案后，按 IQ4-LIB-01 的真实样片和小型 DNG 夹具运行 `swift test --disable-automatic-resolution --filter 'ThumbnailCacheTests|CacheVersionTests|PreviewCacheStorageTests|HistogramCacheTests|ThumbnailRetentionTests|PreviewCacheManagementTests|ThumbnailServiceTests|LibraryPreviewUpgradeTests|MissingFilesUITests|IQ4LibraryTests|IIQBayerTests|FolderTreeTests|SourceVolumeMonitorTests|FilmInspectorTests|FilmSettingsTests'` 共 146 项通过，零跳过。另执行 `git diff --check f25f3ad2 HEAD` 通过。未获取内测用户原库、出问题那组原片及机器环境，不能认定该用户的触发条件，也不能认定用户操作有误。未跑全量测试。此次仅记录验证，回退无运行时影响。
