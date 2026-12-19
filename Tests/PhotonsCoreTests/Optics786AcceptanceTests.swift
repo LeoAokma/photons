@@ -10,7 +10,7 @@ final class Optics786AcceptanceTests: XCTestCase {
     /// CPU copy of `s3_vignette.metal`'s gain at normalised radius `d` (corner = 1).
     private func gainModel(d: Double, amount: Double, midpoint: Double, feather: Double) -> Double {
         let inner = min(1.0, max(0.0, midpoint / 100.0))
-        let f = min(1.0, max(0.02, feather / 100.0))
+        let f = min(3.5, max(0.02, feather / 100.0))
         let hw = max(f * 0.5 * (1.0 - inner), 0.002)
         let lo = inner - hw
         let hi = inner + hw
@@ -57,7 +57,7 @@ final class Optics786AcceptanceTests: XCTestCase {
                            colorSpace: "extendedLinearSRGB", decoderVersion: "synthetic-786")
     }
 
-    // MARK: - ① 水平场景带：primary 失败后走逐行去趋势回退
+    // MARK: - ① 缩放带场景：primary 失败后走逐行去趋势回退（794 扩范围后换 5 带 fixture）
 
     func testHorizonSceneFallsBackToRowDetrendedVignette() throws {
         let width = 384, height = 256
@@ -67,7 +67,7 @@ final class Optics786AcceptanceTests: XCTestCase {
         var rgba = [Float16](repeating: 0, count: width * height * 4)
         for y in 0..<height {
             let yy = (Double(y) + 0.5) / Double(height)
-            let sy = yy < 0.30 ? 0.35 : (yy < 0.38 ? 1.2 : (yy < 0.62 ? 0.25 : 0.03))
+            let sy = yy < 0.20 ? 0.18 : (yy < 0.38 ? 0.60 : (yy < 0.55 ? 0.04 : (yy < 0.75 ? 0.35 : 0.02)))
             let dy = Double(y) + 0.5 - cy
             for x in 0..<width {
                 let dx = Double(x) + 0.5 - cx
@@ -85,11 +85,11 @@ final class Optics786AcceptanceTests: XCTestCase {
         let img = LinearImage(width: width, height: height, rgba: rgba,
                               colorSpace: "extendedLinearSRGB", decoderVersion: "synthetic-786")
         let est = try XCTUnwrap(VignetteEstimator.estimate(from: img))
-        print(String(format: "786 horizon 384x256: amount %.1f midpoint %.1f feather %.1f cornerGain %.4f residual %.5f samples %d",
+        print(String(format: "786 5-band 384x256: amount %.1f midpoint %.1f feather %.1f cornerGain %.4f residual %.5f samples %d",
                      est.amount, est.midpoint, est.feather, est.cornerGain, est.residual, est.samples))
         XCTAssertTrue((15.0...45.0).contains(est.amount), "amount \(est.amount)")
         XCTAssertTrue((40.0...70.0).contains(est.midpoint), "midpoint \(est.midpoint)")
-        XCTAssertTrue((70.0...100.0).contains(est.feather), "feather \(est.feather)")
+        XCTAssertTrue((60.0...100.0).contains(est.feather), "feather \(est.feather)")
         XCTAssertLessThan(est.residual, 0.08)
     }
 
@@ -161,10 +161,10 @@ final class Optics786AcceptanceTests: XCTestCase {
                                 "1905994697 应检测出暗角")
         print(String(format: "786 1905994697 vignette: amount %.1f midpoint %.1f feather %.1f cornerGain %.4f residual %.5f samples %d",
                      vig.amount, vig.midpoint, vig.feather, vig.cornerGain, vig.residual, vig.samples))
-        XCTAssertTrue((60.0...100.0).contains(vig.amount), "amount \(vig.amount)")
-        XCTAssertTrue((40.0...80.0).contains(vig.midpoint), "midpoint \(vig.midpoint)")
-        XCTAssertGreaterThanOrEqual(vig.feather, 80.0)
-        XCTAssertGreaterThanOrEqual(vig.cornerGain, 1.5)
+        XCTAssertTrue((100.0...170.0).contains(vig.amount), "amount \(vig.amount)")
+        XCTAssertTrue((60.0...85.0).contains(vig.midpoint), "midpoint \(vig.midpoint)")
+        XCTAssertGreaterThanOrEqual(vig.feather, 280.0)
+        XCTAssertGreaterThanOrEqual(vig.cornerGain, 1.8)
         XCTAssertLessThanOrEqual(vig.residual, 0.12)
     }
 }

@@ -71,9 +71,10 @@ final class EffectsCardTests: XCTestCase {
         XCTAssertEqual(InspectorView.effectsRows.count, 5)
         XCTAssertEqual(InspectorView.grainRows.count, 4)
 
-        // Every row's travel is the kernel's own (a slider the shader cannot honour lies):
+        // Every row's travel is the kernel's own (a slider the shader cannot honour lies); 794
+        // widened vignette amount to 300 and feather to 350.
         XCTAssertEqual(InspectorView.vignetteRows.map(\.range),
-                       [-100 ... 100, 0 ... 100, 0 ... 100])
+                       [-100 ... 300, 0 ... 100, 0 ... 350])
         XCTAssertEqual(InspectorView.detailFXRows.map(\.range),
                        [-100 ... 100, -100 ... 100, 0 ... 100, 0 ... 100])
         XCTAssertEqual(InspectorView.effectsRows.map(\.range),
