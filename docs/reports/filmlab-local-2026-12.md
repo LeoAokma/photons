@@ -109,3 +109,17 @@ FL-06 提交为 `b8b5fff5`。
 - `StageAlgorithmVersion.film` 从 1 升至 2。在两种高清缩略图缓存上验证启用胶片会更新指纹，未启用的保持原指纹。既有非零胶片曝光直接按新算法显示。负档反向补偿可产生大于 1 的线性输出，继续使用 Photons 的高光和显示上限。回退本提交并重建即可恢复旧算法。
 - 本轮运行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmSettingsTests|FilmMTFTests|FilmComparisonTests|FilmInspectorTests|BeforeAfterUITests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline|FilmExposure)|CacheVersionTests'`。界面 13 项、核心 24 项、图库 11 项，共 48 项通过。覆盖 Portra 400 七档正负 EV、暗部抬升与高光压缩、手动曝光独立、空间频率两种路径、高光余量、颗粒、原片对比、缓存失效及撤销。
 - 参考色经原项目的 Python 采样函数读取已烘焙网格计算，未启动 Windows GUI 或重新拟合光谱。另用 Debug 工具渲染 B0001168_pano.dng 的 1/8 画幅，固定明暗 +0.5 EV，打开空间频率和颗粒，核查胶片 −1、0、+1 EV 的明暗与反差变化。未跑全套或 iPad。
+
+FL-07 提交为 `0bfb1e50`。
+
+## FL-08　反向曝光试用版
+
+依赖 FL-07，沿用 FL-06 的本机配置。此节仅为本轮验证与安装记录，提交可用 `git log -1 --oneline --grep='^FL-08 '` 定位。无新移植、PR 或 issue，未推送或上传 Apple。
+
+- `swift build -c release --disable-automatic-resolution` 在干净的 0bfb1e50 上通过。用 `scripts/bundle-app.sh release` 暂存并按原有 0.4.4 (2) 配置进行本地签名。签名、版本、主程序 UUID、辅助程序、校正文件、Metal 源、色表、频率数据及中英文资源检查通过。本次主程序 UUID 为 `52FD127B-AC54-3551-82CE-A63CBCBB3553`。
+- 同一版已编译的测试用例运行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --skip-build --filter 'FilmInspectorTests|BlackLevelCardTests/testTheCardSits|InspectorWorkspaceTests|CurvePanelTests/test.*(Order|Workspace|Group|Card)|CopySheetCardTests|BeforeAfterTests|BeforeAfterUITests|LoupeCompareSessionTests|CompareOriginalKeepsGeometry546Tests|FilmComparisonTests|TopBarChrome423Tests|TopBarStatusClusterTests|WhiteBalancePreviewTests|WhiteBalancePreviewTests|DecoderPolicy555Tests|DecoderModelCardTests|FilmMTFTests|FilmRenderTests|FilmSettingsTests|StageChainShapeTests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline)|CopySettingsSectionsTests|FieldCoverageTests|HistoryTests/test.*[Ss]tage|CopySheetLightroomTests|PresetSnapshotTests|PresetTests|CopyPasteSettingsTests|CacheVersionTests|ThumbFingerprintScope405Tests/testFilmExposure'`。界面 119、导出 19、核心 83、图库 11，共 232 项通过，包含 FL-07 的针对性测试。未跑全部用例、iPad 或实拍胶片标定。
+- Release 的 `photonsctl render` 对 IQ4 转换 DNG `P0007775.dng` 使用明暗 +0.5 EV、Portra 400 胶片 −1 EV，打开空间频率与颗粒，以 `--scale 1 --trace-stages` 成功输出 14204×10652 JPEG。单次耗时 4.99 秒，包含解码和写盘。
+- 同一城市全景 `B0001168_pano.dng` 在 1/8 尺寸下固定明暗 +0.5 EV 和同一片种、开关，胶片曝光分别 −1、0、+1 EV。三份样片放在本机 `local/filmlab-1219/samples/`，均能与对应的 Debug 导出逐字节匹配。对输出 JPEG 做 sRGB 逆转换，再计算线性亮度第 90 与第 10 百分位之比的 log₂，分别为 5.08、4.69 和 3.84 档。这是本次样图统计，其他场景和片种的变化可不同。
+- **另发现的导出问题**　该全景 DNG 的 0 EV 首次 Release 输出和 Debug 输出不同，右下局部出现暗带。重复导出时两种构建均得到过正常与异常结果。关闭胶片、只保留明暗 +0.5 EV 后，五次独立导出有一次出现同样暗带。参考样片选用无暗带的输出。原因未定，本轮没有改动通用 DNG 解码路径。日志和复现文件在 `local/filmlab-1219/`，未加入版本库。
+- 通过正常退出替换 `/Users/leohe/Applications/Photons Studio 0.4.4 (2) Local.app`，确认启动角标为 `0bfb1e5`。恢复至重启前的 291 MP 全景 `B0000613-Pano.dng` 单图，Portra 400、胶片曝光与明暗曝光各 0.00 EV、两个模拟开关均关。未修改照片参数。
+- 前版 `dc1f4a0` 的签名与主程序摘要在移动后验证通过，备份为 `local/filmlab-1219/backup/Photons Studio 0.4.4 (2) Local-dc1f4a0.app.backup`。需要恢复时先退出本地应用，保留新版，将该完整备份恢复为原路径和文件名。回退此记录不会改变已安装应用。
