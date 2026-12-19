@@ -49,10 +49,23 @@ public enum VignetteEstimator {
     private static let fineStep = 0.002
     /// The kernel's floor on the transition half-width.
     private static let minimumHalfWidth = 0.002
+    /// 786 — fallback gates: reject degenerate flat fits (`m ≈ 0` / `feather ≈ 2`) that a
+    /// row-detrended residual field can otherwise produce.
+    private static let fallbackMinimumMidpoint = 20.0
+    private static let fallbackMinimumFeather = 20.0
 
     /// Estimate the radial vignette correction that would flatten the picture, from a decoded
     /// scene-linear, upright buffer. Pure and deterministic: the same `LinearImage` returns the
     /// bit-identical result (no clock, randomness, or thread count involved).
+    ///
+    /// 786 — the primary path medians `logY` per radial bin. On real pictures whose scene is
+    /// dominated by horizontal bands (sky / water / foreground) those bands dominate the radial
+    /// medians and the fit is rejected (`residual` too high). Only when the primary fit fails do we
+    /// fall back to a per-row detrended field: subtract each row's least-squares line `a + b·u`
+    /// (`u` = normalised horizontal coordinate) from every valid pixel, preserving even x-terms and
+    /// the radial falloff signal, then bin those residuals radially and fit the same model with the
+    /// broad-shape gates (`midpoint >= 20`, `feather >= 20`). The primary result is unchanged bit
+    /// for bit because it is returned whenever it succeeds.
     public static func estimate(from image: LinearImage) -> VignetteEstimate? {
         // Same contract as 637: the buffer must already be upright, and tiny frames do not carry
         // enough radial structure to fit; refuse rather than guess geometry from a rotated buffer.
@@ -63,6 +76,8 @@ public enum VignetteEstimator {
         // Decimate so the long edge is ~512 samples: the radial median is robust to the finer
         // grid, and this keeps the full-image walk cheap even on a 60 MP buffer.
         let stride = max(1, Int(ceil(Double(max(w, h)) / 512.0)))
+        let gridW = (w - 1) / stride + 1
+        let minimumRowSamples = max(8, gridW / 10)
 
         // Bin geometry is the kernel's: pixel centres, half-diagonal normalised so the corner is 1.
         let cx = Double(w) / 2.0
@@ -71,10 +86,13 @@ public enum VignetteEstimator {
         guard norm > 0 else { return nil }
 
         var bins = [[Double]](repeating: [], count: binCount)
+        var rowBins = [[Double]](repeating: [], count: binCount)
         let rgba = image.rgba
         rgba.withUnsafeBufferPointer { buf in
             var y = 0
             while y < h {
+                var rowValues: [(u: Double, d: Double, logY: Double)] = []
+                rowValues.reserveCapacity(gridW)
                 var x = 0
                 while x < w {
                     let o = (y * w + x) * 4
@@ -94,17 +112,52 @@ public enum VignetteEstimator {
                             let dy = Double(y) + 0.5 - cy
                             let d = hypot(dx, dy) / norm
                             if d <= 1.0 {
+                                let logY = log(luminance)
                                 let index = min(binCount - 1, Int(d * Double(binCount)))
-                                bins[index].append(log(luminance))
+                                bins[index].append(logY)
+                                let u = (Double(x) + 0.5 - Double(w) / 2.0) / (Double(w) / 2.0)
+                                rowValues.append((u, d, logY))
                             }
                         }
                     }
                     x += stride
                 }
+                // Per-row linear detrend: remove the row mean and horizontal gradient so broad
+                // horizontal scene bands stop dominating the radial profile.
+                if rowValues.count >= minimumRowSamples {
+                    let n = Double(rowValues.count)
+                    var sumU = 0.0, sumY = 0.0
+                    for v in rowValues {
+                        sumU += v.u
+                        sumY += v.logY
+                    }
+                    let meanU = sumU / n
+                    let meanY = sumY / n
+                    var sxx = 0.0, sxy = 0.0
+                    for v in rowValues {
+                        let du = v.u - meanU
+                        sxx += du * du
+                        sxy += du * (v.logY - meanY)
+                    }
+                    let b = sxx <= 1e-12 ? 0.0 : sxy / sxx
+                    let a = meanY - b * meanU
+                    for v in rowValues {
+                        let residual = v.logY - (a + b * v.u)
+                        let index = min(binCount - 1, Int(v.d * Double(binCount)))
+                        rowBins[index].append(residual)
+                    }
+                }
                 y += stride
             }
         }
 
+        if let estimate = fit(bins: bins, requireBroadShape: false) { return estimate }
+        return fit(bins: rowBins, requireBroadShape: true)
+    }
+
+    /// 784 fit pipeline extracted verbatim (786): per-bin median → grid fit → gates → output.
+    /// `requireBroadShape` adds the 786 fallback gates on top of the primary thresholds.
+    private static func fit(bins: [[Double]], requireBroadShape: Bool) -> VignetteEstimate? {
         // Per-bin median log-luminance: a median resists scene content and outlier pixels, and
         // the bin rejects thin rings with too little support to be evidence.
         var logY: [Double] = []
@@ -212,9 +265,12 @@ public enum VignetteEstimator {
 
         // Reject rather than write a guess: less than 2 slider units of correction, a fit that
         // leaves more than ~12 % gain residual, or a fit no flatter than the uncorrected profile.
+        // The 786 row-detrended fallback additionally refuses degenerate broad shapes.
         guard amount >= minimumAmount,
               residual <= maximumResidual,
-              residual < flatResidual else { return nil }
+              residual < flatResidual,
+              !requireBroadShape || (midpoint >= fallbackMinimumMidpoint
+                                     && feather >= fallbackMinimumFeather) else { return nil }
 
         return VignetteEstimate(amount: amount, midpoint: midpoint, feather: feather,
                                 cornerGain: cornerGain, residual: residual,
