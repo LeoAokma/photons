@@ -111,8 +111,8 @@ def sign_bundle(identity, entitlements, *, app_store_resigning=False):
 
 def open_testflight_build(version, build):
     marker = setting('OPEN_TESTFLIGHT')
-    if marker and (marker not in {'0.4.4-1', '0.4.4-2'} or marker != f'{version}-{build}'):
-        raise ValueError('Open exports are limited to the matching 0.4.4 (1) or (2) Mac beta')
+    if marker and (marker not in {'0.4.4-1', '0.4.4-2', '0.4.5-1'} or marker != f'{version}-{build}'):
+        raise ValueError('Open exports require a matching, explicitly approved Mac beta build')
     return marker
 
 

@@ -31,3 +31,9 @@
 依赖 DRV-01（`f5842c24`）和 DRV-02（`0a2f0958`）。SourceVolumeMonitor 在后台按序处理卸载、挂载、唤醒和前台激活。CatalogSession 只发布当前图库的状态。BrowserPaneController 在离线引用根的名称旁显示橙色图标和“断开连接”，点击只重连该根，失败说明原因，保留选择。Finder 决定弹出，挂回时仍由用户点击。重新打开或手动重新扫描图库也会检查可用性。
 
 - 本次执行 `PHOTONS_DRIVE_SNAPSHOT="$PWD/local/drive-offline-1219" PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'SourceVolumeMonitorTests|FolderTreeTests|BrowserPaneChrome423Tests|FolderRemovalTests|BrowserPaneDoubleClickTests|MissingFilesUITests|SourceAccessTests|PlaceholderZoomTests/testOffline'`。首次补全测试中的异步写入等待，检查截图发现最窄侧栏将 M10P 显示成省略号，改为先收起重复的文件夹图标。最终 58 个界面测试和 6 个图库测试通过，截图 `local/drive-offline-1219/offline-root.png` 保留名称、文字、符号和 36 张的计数。测试包含通知顺序、唤醒补查、失败保留记录、同一锚点、仅点击目标文件夹、重连后不抢选择。未实际弹出硬盘或跑全量、iPad 测试。回退移除提示和监控，不恢复已分发的软件。
+
+## DRV-03b　指定构建免订阅导出
+
+依赖 DRV-03（`955458df`）。按用户确认同时更新 Mac 版本与构建号、打包端和 PhotonsSubscriptions 的版本白名单、两端测试及 docs/testflight.md。条件为显式 `PhotonsOpenTestFlight=0.4.5-1` 且包版本与构建号一致。未携带标记的常规构建、未来构建和 iPad 策略不变。
+
+- 本次 `plutil -lint scripts/App-Info.plist` 通过，`python3 -B -m unittest discover -s scripts/tests -p test_testflight.py` 12 项通过，`PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|SocialMediaSliceWindowTests|PanoramaBackgroundExportTests|ExportSheetLayoutTests'` 16 项通过。未测试真实支付和 iPad。回退只作用于重新构建的版本。

@@ -13,7 +13,7 @@ public enum PhotonsBilling {
               let build = info["CFBundleVersion"] as? String,
               marker == "\(version)-\(build)" else { return true }
         #if os(macOS)
-        if marker == "0.4.4-2" { return false }
+        if marker == "0.4.4-2" || marker == "0.4.5-1" { return false }
         #endif
         return marker != "0.4.4-1"
     }
