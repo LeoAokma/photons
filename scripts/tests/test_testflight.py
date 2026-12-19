@@ -29,15 +29,21 @@ class DistributionSigningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             distribution.open_testflight_build('0.4.4', '3')
 
-    def test_mac_045_open_exports_require_build_one(self):
+    def test_mac_045_open_exports_require_an_approved_matching_build(self):
         self.assertFalse(distribution.open_testflight_build('0.4.5', '1'))
         self.values['OPEN_TESTFLIGHT'] = '0.4.5-1'
         self.assertEqual(distribution.open_testflight_build('0.4.5', '1'), '0.4.5-1')
         with self.assertRaises(ValueError):
             distribution.open_testflight_build('0.4.4', '1')
-        self.values['OPEN_TESTFLIGHT'] = '0.4.5-2'
         with self.assertRaises(ValueError):
             distribution.open_testflight_build('0.4.5', '2')
+        self.values['OPEN_TESTFLIGHT'] = '0.4.5-2'
+        self.assertEqual(distribution.open_testflight_build('0.4.5', '2'), '0.4.5-2')
+        with self.assertRaises(ValueError):
+            distribution.open_testflight_build('0.4.5', '1')
+        self.values['OPEN_TESTFLIGHT'] = '0.4.5-3'
+        with self.assertRaises(ValueError):
+            distribution.open_testflight_build('0.4.5', '3')
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

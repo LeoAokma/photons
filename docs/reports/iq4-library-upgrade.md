@@ -8,7 +8,7 @@
 | IQ4-PANO `0cf87952` | 接片按原始像素和拍摄方向确定画幅，防止拉伸 | IQ4-LIB-01 |
 | IQ4-LIB-02a `5099dd0e` | 按 Mac 版本与构建号区分预览和直方图，保留离线占位 | IQ4-PANO |
 | IQ4-LIB-02b `e6eec572` | 每个 Mac 版本和构建首次开库时后台更新全库预览 | IQ4-LIB-02a |
-| IQ4-LIB-03 | 回归切库、重开、原片重连与接片预览 | IQ4-PANO、IQ4-LIB-02b |
+| IQ4-LIB-03 `291299ae` | 回归切库、重开、原片重连与接片预览 | IQ4-PANO、IQ4-LIB-02b |
 
 ## IQ4-LIB-01 旧库升级与故障边界
 
@@ -79,3 +79,9 @@
 用 e6eec572 的 Sources、隔离的 `swift test --package-path … --filter UpgradeProbe`，向测试会话注入版本 0.4.5-2。打开 0.4.4（1）的原测试图库，后台逐张生成五张 384 × 512 预览并记录完成。同版本重开无重建任务，再注入上述五份旧 Bayer 缓存，核对实际打开路径及方向，经 PanoramaEngine 重新计算，预览 1800 × 1221、画布 20996 × 14239。见 `final.log`、`final-probe.swift`。用 cmp 对照 `portrait/final.jpg`、`original.preview.jpg`、`swap-preview-after.preview.jpg`，三者逐字节一致。已清理隔离测试用的重复源代码、模拟原片副本及临时 DNG，保留脚本、日志和预览。
 
 合入两项文案后，按 IQ4-LIB-01 的真实样片和小型 DNG 夹具运行 `swift test --disable-automatic-resolution --filter 'ThumbnailCacheTests|CacheVersionTests|PreviewCacheStorageTests|HistogramCacheTests|ThumbnailRetentionTests|PreviewCacheManagementTests|ThumbnailServiceTests|LibraryPreviewUpgradeTests|MissingFilesUITests|IQ4LibraryTests|IIQBayerTests|FolderTreeTests|SourceVolumeMonitorTests|FilmInspectorTests|FilmSettingsTests'` 共 146 项通过，零跳过。另执行 `git diff --check f25f3ad2 HEAD` 通过。未获取内测用户原库、出问题那组原片及机器环境，不能认定该用户的触发条件，也不能认定用户操作有误。未跑全量测试。此次仅记录验证，回退无运行时影响。
+
+## DIST-01a Mac 测试构建号和导出权限
+
+依赖 IQ4-LIB-03 `291299ae`、TEXT-01 `9fd11833` 和 TEXT-02 `9e49f508`。scripts/App-Info.plist 的 Mac 版本为 0.4.5（2）。scripts/testflight.py 和 PhotonsSubscriptions.swift 同时允许显式匹配的 0.4.5-2 测试标记。普通构建和错配版本继续使用订阅。不改变 iPad 配置。更新 docs/testflight.md 及两套测试。
+
+本次 `plutil -lint scripts/App-Info.plist` 成功，`python3 -B -m unittest discover -s scripts/tests -p test_testflight.py` 12 项通过，`PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|SocialMediaSliceWindowTests|PanoramaBackgroundExportTests|ExportSheetLayoutTests'` 16 项通过，无跳过。未测试真实购买。回退将使新打包不再承认该版本的开放标记，已签包不受影响。
