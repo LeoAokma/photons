@@ -39,6 +39,7 @@
 "IFD0 没有 SubIFDs，无法定位 RAW 图像" = "IFD0 has no SubIFDs, so the RAW image cannot be located";
 "JPEG 流里没有 SOF3" = "No SOF3 in the JPEG stream";
 "JPEG 流里没有 SOS" = "No SOS in the JPEG stream";
+"JPEG 压缩仅支持 8 位、长边不超过 30000 像素" = "JPEG compression only supports 8-bit images with a long edge of at most 30,000 pixels.";
 "Matrix3 是 3×3" = "Matrix3 is 3×3";
 "Matrix3 是 3×3，行主序展开应为 9 个数" = "Matrix3 is 3×3; row-major storage requires 9 numbers";
 "NR {0} · 色彩 {1} · 细节 {2} · 锐化 {3}" = "NR {0} · Color {1} · Detail {2} · Sharpening {3}";
@@ -110,6 +111,7 @@
 "不是一个文件：{0}" = "Not a file: {0}";
 "不是可读的 XMP 数据包：{0}" = "Not a readable XMP packet: {0}";
 "不透明度" = "Opacity";
+"不压缩" = "None";
 "两条线几乎平行，没有信息" = "The two lines are nearly parallel and provide no perspective information";
 "两条线挨太近，判断不出透视" = "The lines are too close to determine perspective";
 "中心" = "Center";
@@ -230,6 +232,7 @@
 "原照" = "As Shot";
 "原照设置" = "As Shot";
 "原照设置 · as shot（S1 白平衡增益为恒等，不写温度/色调）" = "As Shot (identity S1 white balance gain; no temperature/tint override)";
+"压缩" = "Compression";
 "去噪" = "Denoise";
 "去彩噪" = "Color noise reduction";
 "去摩尔纹" = "Moiré Reduction";
@@ -493,6 +496,7 @@
 "暗角" = "Vignette";
 "暗角中点" = "Vignette midpoint";
 "暗角羽化" = "Vignette feather";
+"暗角 · 自动" = "Vignette · Auto";
 "曝光" = "Exposure";
 "曲线" = "Curves";
 "曲线 {0} 点数" = "Curve {0} point count";
@@ -740,8 +744,11 @@
 "自动黑电平" = "Automatic black level";
 "自动黑电平：把解码后的线性数据拉到非负" = "Automatic black level: shift decoded linear data to nonnegative values";
 "自动调整" = "Auto Adjust";
-"全部自动" = "Auto Everything";
 "自动调整：黑电平、明暗与颜色一次完成" = "Auto Adjust: black level, light and color in one pass";
+"自动色差" = "Auto chromatic aberration";
+"自动色差：估计横向色散并写入两根滑杆" = "Auto chromatic aberration: estimate lateral CA and fill both sliders";
+"自动暗角" = "Auto vignette";
+"自动暗角：估计镜头暗角并写入三个滑杆" = "Auto vignette: estimate lens vignetting and fill all three sliders";
 "自动（灰世界）· %@ · 画面均值 RGB %@%@" = "Auto (gray world) · %@ · Mean image RGB %@%@";
 "自定义" = "Custom";
 "自定义比例" = "Custom ratio";
@@ -751,6 +758,7 @@
 "至少需要选中两张 DNG" = "Select at least two DNG files";
 "色差 B" = "Chromatic aberration B";
 "色差 R" = "Chromatic aberration R";
+"色差 · 自动" = "Chromatic aberration · Auto";
 "色彩" = "Color";
 "色彩分级" = "Color Grading";
 "色彩分级[中间调] 亮度" = "Color Grading [Midtones] Luminance";
