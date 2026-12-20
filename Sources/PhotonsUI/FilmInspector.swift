@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotonsCore
+import PhotonsWorkspaceUI
 import PhotonsLocalization
 
 extension InspectorView {
@@ -25,6 +26,11 @@ extension InspectorView {
                 if !$0 { commitFilmExposure() }
             }
             .help(L10n.tr("film.exposure.help"))
+
+            if let stock {
+                FilmExposurePlot(stock: stock, exposure: session.edit.film.exposure,
+                                 input: session.lastHistogram?.filmInput)
+            }
 
             filmPicker("film.format", selection: filmFormat) {
                 ForEach(FilmFormat.allCases, id: \.self) { format in

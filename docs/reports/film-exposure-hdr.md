@@ -7,9 +7,10 @@
 | FS-01 | 增大胶片曝光基准时保留亮部层次，中灰不随等档补偿明显变暗 | 基线 | `441c42bf` |
 | FS-02 | 恢复原图高光和“明暗”曝光带来的 HDR 余量 | FS-01 的线性补偿路径 | `51249aba` |
 | FS-03 | 从片种响应核对 Provia、给出各片种参考范围 | 基线色表 | `97b99eed` |
-| FS-04 | 采集胶片前的相对 EV 分布 | FS-02 | 按标题 `FS-04` 查找 |
-| FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 |
-| FS-06 | iPad 胶片面板复用同一窗口 | FS-05 |
+| FS-04 | 采集胶片前的相对 EV 分布 | FS-02 | `1fe68d4b` |
+| FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 | 按标题 `FS-05` 查找 |
+| FS-06 | iPad 胶片面板复用同一窗口 | FS-05 | 待实现 |
+| FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | 待实现 |
 
 ## FS-01　按亮度补偿胶片曝光
 
@@ -42,7 +43,7 @@ PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans s
 
 - `RenderGraph.swift` 在胶片前后矩阵分别除去和还原 S1 的全局曝光增益。`film.metal` 取线性 sRGB 峰值与 1 的较大者，三通道等比除以该系数后再叠加胶片基准显色。颗粒和空间频率之后，连同 FS-01 的补偿一次还原。原图高光无需手动加曝光即可保留级差。“明暗”曝光对普通中性处理做整幅平移。前序高光恢复、局部调整或非线性曲线仍按原顺序参与，组合后不承诺严格逐像素倍乘。
 - `AlgorithmVersion.swift` 将胶片版本升至 5。`FilmRenderTests` 覆盖 14 款片种 × 3 种基准、输入 1/2/4/8、彩色高光、MTF、颗粒、默认锐化、曝光平移、直方图、显示余量及 SDR 校样。`ThumbFingerprintScope405Tests` 对照第 4 版。`HDRGainMapTests` 对 Portra 400 基准 +1、手动 +2 的 SDR 灰阶用例真正写出 HEIC 并回读 ISO 增益图。`IPadEngineTests` 检查 Provia 明暗 +3 的双模式预览。
-- 亮度扩展是 Photons 的 HDR 映射。图像仍受用户最高亮度设置（默认 +2.3 EV）、显示屏余量和校样模式约束。胶片前已裁掉的细节无法找回。未测硬件屏幕、实拍配对或全量套件。撤销本项先撤回依赖它的 EV 测量和面板。
+- 亮度扩展是 Photons 的 HDR 映射。Mac 编辑预览仍受最高亮度设置（默认 +2.3 EV）、显示屏余量和校样模式约束。缩略图、iPad 和 Mac HDR 导出沿用各自的默认 +2.3 EV，未同步 Mac 编辑预览的自定义设置。胶片前已裁掉的细节无法找回。未测硬件屏幕、实拍配对或全量套件。撤销本项先撤回依赖它的 EV 测量和面板。
 
 本轮同 FS-01 的环境变量，首次用 `swift test --disable-automatic-resolution --filter` 在 FS-01 选择集上追加 `|HighlightCeilingTests|HistogramTests|HDRGainMapTests|HDRColorSpaceTests`。新增 SDR 白点精确相等断言读到半精度 0.9995，改用 0.001 容差且保留不得超过 1 的断言。非胶片的 `testAppleGainMapCarriesHeadroomAndTMap` 未过，39.198 dB 低于 40 dB。用本轮修改前已存在的 Release 产物运行 `xcrun xctest -XCTest PhotonsExportTests.HDRGainMapTests/testAppleGainMapCarriesHeadroomAndTMap .build/release/PhotonsExportTests.xctest` 得到同一结果，未改该阈值。复测命令如下，Mac 84 项通过，1 项因缺固定路径 L1030433.dng 跳过。iPad Pro 11 英寸 M5 模拟器 3 项通过。`git diff --check` 通过。
 
@@ -98,3 +99,9 @@ Provia 采用用户实测 −3 至 +2.5 EV。亮端已经接近最低密度，�
 `Histogram.swift`、`HistogramSnapshot.swift` 随现有测量保存可选计数。iPad 的 MobileEngine 及 Mac 的 ThumbnailProvider、GridHistogramController、PreviewHistogramService 透传并按需补测。新渲染只读一轮原片，旧成片预览已有 JPEG 但没有胶片输入计数时，选中后需要从可读原片重新取样。离线预览仍可使用，不能从已有成片推算的计数留空。旧缓存可解码。只保存分箱，不另存图像。
 
 本次 Mac 以 FS-01 环境运行 `swift test --disable-automatic-resolution --filter 'FilmRenderTests|HistogramSnapshotTests|HistogramLetterboxTests|HistogramSampleTests|HistogramTests|HistogramCacheTests|GridHistogramCacheTests|HistogramMatte372Tests|HistogramHeadroomRefreshTests|ThumbnailHDRCacheTests/testFilmMeter|FilmSettingsTests'`，界面 21、核心 70、图库 2 共 93 项通过，零跳过。含 FilmRenderTests 的六档灰阶、缓存命中和无缓存、黑色与透明像素、SDR/HDR、介入曲线前的黑电平，以及 ThumbnailHDRCacheTests 的 small-rggb.dng 实际预览与旧缓存补测。FS-02 的 iPad 模拟器命令再次运行，IPadEngineTests 3 项通过，含重开库后读数一致。`git diff --cached --check` 通过。未测全量或真机。等距取样可能遗漏极小的亮点，密集纹理可能有采样误差。回退本项前先撤销 FS-06、FS-05。
+
+## FS-05　Mac 胶片输入直方图
+
+依赖 FS-03、FS-04。`FilmInspector.swift` 在选中片种时将当前直方图的 filmInput 和胶片基准传入 `PhotonsWorkspaceUI/FilmExposurePlot.swift`。由 `Package.swift` 声明共用面板对 PhotonsCore 的依赖。灰色表示当前照片在胶片变换前的像素分布。白虚线固定在 0 EV，金色窗口按片种变化，负片亮端开放。拖动基准直接重排计数，不必等待新渲染。没有输入数据时显示中英文提示，不填示例数据。中英文帮助分别解释读图、扫描和显示条件。主直方图仍表示成片。
+
+本轮在 276 点宽的 Mac 面板中以 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/hdr-bracket-a.dng"`、`PHOTONS_FILM_SNAPSHOTS="$PWD/.build/fs05zh"`、`PHOTONS_LANGUAGE=zh-Hans` 运行 `swift test --disable-automatic-resolution --filter 'FilmInspectorTests|FilmSettingsTests|FilmRenderTests/testFilmMeter|InspectorWorkspaceTests|GridHistogramCacheTests'`。32 项通过。英文环境下 InspectorWorkspaceTests 有 11 个断言写死中文标题，改以英文重跑其余 20 项全部通过，零跳过。已检查中英文实图、无读数、关闭状态及片种长名的截图。早期布局预览的三角分布仅来自测试，已改用 RAW 预览。测试未指定 RAW 时使用三个灰阶。`git diff --cached --check` 通过。未测全量、真屏 HDR 和 iPad。回退前先撤销 FS-06。

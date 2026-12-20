@@ -86,15 +86,34 @@ final class FilmInspectorTests: XCTestCase {
         let i = try XCTUnwrap(sections.firstIndex(of: .film))
         XCTAssertEqual(sections[i-1], .blackLevel)
         XCTAssertEqual(sections[i+1], .light)
-        for stock: FilmStock? in [nil, .vision5207, .ultraMax400] {
+        let histogram: Histogram
+        if let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_RAW"] {
+            let image = try RAWDecoder().decode(URL(fileURLWithPath: path), options: .init(scale: 0.25))
+            let graph = try RenderGraph(input: RenderInput(image: image, identity: "film-inspector"))
+            histogram = try graph.measureHistogram(EditModel(film: .init(stock: .rdpIII)))
+            XCTAssertGreaterThan(try XCTUnwrap(histogram.filmInput).sampleCount, 0)
+        } else {
+            let sample = LinearSample(width: 3, height: 1, rgba: [0.01,0.01,0.01,1, 0.18,0.18,0.18,1, 2,2,2,1])
+            let input = FilmExposureHistogram(sample: sample, lightGain: 1)
+            histogram = HistogramSnapshot(sample: sample, canvas: sample.size, filmInput: input).hdr
+        }
+        var closedHeight = CGFloat.zero
+        for stock: FilmStock? in [nil, .rdpIII, .vision5207, .ultraMax400, .e100] {
             panel.selectFilm(stock)
+            session.recordHistogram(stock == .e100 ? nil : histogram)
             if stock == .vision5207 { panel.filmFormat.wrappedValue = .fourByFive }
             let root = panel.filmCard.frame(width: 276).fixedSize(horizontal: false, vertical: true)
             let view = NSHostingView(rootView: root)
             let size = view.fittingSize
             XCTAssertEqual(size.width, 276, accuracy: 1)
             XCTAssertGreaterThan(size.height, 78)
-            XCTAssertLessThan(size.height, 200)
+            if stock == nil {
+                closedHeight = size.height
+                XCTAssertLessThan(size.height, 200)
+            } else {
+                XCTAssertGreaterThan(size.height, closedHeight + 72)
+                XCTAssertLessThan(size.height, 310)
+            }
             view.frame.size = size
             view.appearance = NSAppearance(named: .darkAqua)
             view.layoutSubtreeIfNeeded()
