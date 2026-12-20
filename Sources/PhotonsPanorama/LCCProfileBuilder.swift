@@ -34,11 +34,9 @@ public struct LCCCreationFrame: Identifiable, @unchecked Sendable {
         exposureSeconds=(e[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue
         capturedAt=e[kCGImagePropertyExifDateTimeOriginal as String] as? String
         thumbnail = imageSource.flatMap { imageSource in
-            #if os(macOS)
-            if IIQBayer.accepts(url) {
+            if IIQGeometry.accepts(url) {
                 return RAWDecoder.imageIOPreview(url, maxPixelSize: 320, source: imageSource)?.image
             }
-            #endif
             let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 320]
             return CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary)
@@ -154,7 +152,9 @@ public enum LCCProfileBuilder {
     static func linearImage(source:PanoramaSource,scale:Double,whiteBalance:(Float,Float)?=nil) throws -> CIImage {
         try source.checkUnchanged()
         let output:CIImage
-        if source.isRAW,let initial=try RAWDecoder.developmentFilter(for:source.url) {
+        // Old snapshots may identify a RAW container by its embedded preview.
+        let iiq = IIQGeometry.accepts(source.url)
+        if source.isRAW || iiq, let initial = try RAWDecoder.developmentFilter(for: source.url) {
             let raw=try LinearDNGCompatibility.filter(for:source.url,initial:initial)
             raw.isLensCorrectionEnabled=false;raw.isGamutMappingEnabled=false
             raw.boostAmount=0;raw.boostShadowAmount=0;raw.localToneMapAmount=0
@@ -162,28 +162,19 @@ public enum LCCProfileBuilder {
             raw.luminanceNoiseReductionAmount=0;raw.colorNoiseReductionAmount=0
             if !source.camera.hasPrefix("Photons Linear") {raw.neutralTemperature=whiteBalance?.0 ?? 6500;raw.neutralTint=whiteBalance?.1 ?? 0};raw.scaleFactor=Float(scale)
             guard let image=raw.outputImage else {throw PanoramaFailure(L10n.tr("12edd19f4454" , String(describing: (source.url.lastPathComponent))))};output=image
-        } else if let image=CIImage(contentsOf:source.url,options:[.applyOrientationProperty:true,.expandToHDR:true]) {output=image}
+        } else if !iiq, let image=CIImage(contentsOf:source.url,options:[.applyOrientationProperty:true,.expandToHDR:true]) {output=image}
         else {throw PanoramaFailure(L10n.tr("12edd19f4454" , String(describing: (source.url.lastPathComponent))))}
-        #if os(macOS)
-        if IIQBayer.accepts(source.url) {
+        if iiq {
             try validateIIQAspect(output.extent.size, expected: source.size, name: source.url.lastPathComponent)
         }
-        #endif
         let normal=output.transformed(by:CGAffineTransform(translationX:-output.extent.minX,y:-output.extent.minY))
         return normal.transformed(by:CGAffineTransform(scaleX:source.size.width*scale/normal.extent.width,y:source.size.height*scale/normal.extent.height))
     }
-    #if os(macOS)
-    // The RAW decoder rounds fractional preview dimensions. Larger aspect errors
-    // must never become a stretched registration input or a distorted export.
     static func validateIIQAspect(_ decoded: CGSize, expected: CGSize, name: String) throws {
-        let scale = min(decoded.width / expected.width, decoded.height / expected.height)
-        guard scale.isFinite, scale > 0,
-              abs(decoded.width - expected.width * scale) <= 2,
-              abs(decoded.height - expected.height * scale) <= 2 else {
+        guard IIQGeometry.matchesAspect(decoded, expected: expected) else {
             throw PanoramaFailure(L10n.tr("iiq.aspectMismatch", name))
         }
     }
-    #endif
     static func jpeg(_ cg:CGImage)->Data? {
         let output=NSMutableData()
         guard let dest=CGImageDestinationCreateWithData(output,UTType.jpeg.identifier as CFString,1,nil) else { return nil }

@@ -6,12 +6,18 @@ import PhotonsFileAccess
 
 /// Keep the provider's file bytes (including RAW and EXIF) instead of asking for a UIImage.
 struct MobilePhotoDrop {
+    // Some file providers advertise only a filename-based IIQ type.
+    private static let iiq = UTType(filenameExtension: "iiq")
+    static let photoTypes: [UTType] = [.image, .rawImage] + [iiq].compactMap { $0 }
+
     private let provider: NSItemProvider
     private let representation: UTType
 
     init?(_ provider: NSItemProvider) {
-        let images = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { $0.conforms(to: .image) }
-        guard let type = images.first(where: { $0.conforms(to: .rawImage) })
+        let offered = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+        let images = offered.filter { $0.conforms(to: .image) }
+        guard let type = offered.first(where: { $0 == Self.iiq })
+            ?? images.first(where: { $0.conforms(to: .rawImage) })
             ?? images.first(where: { AssetKind.detect($0.preferredFilenameExtension ?? "") != nil })
             ?? images.first
             ?? (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ? .fileURL : nil)

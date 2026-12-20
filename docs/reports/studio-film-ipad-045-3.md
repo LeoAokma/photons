@@ -39,3 +39,13 @@ MobileInspector 原先缺少胶片入口。新增胶片卡和其前置黑电平�
 本次 iPad Pro 11 英寸 M5 模拟器 xcodebuild test 的 testFilmSimulationRendersAndRoundTripsThroughTheIPadLibrary、testFilmStockCapabilitiesAndCopyingKeepLightIndependent、testFilmInspectorEnablesStockControlsAndResetsInOneUndoStep 共 3 项通过。首次界面测试点在行中间未触发开关，改点开关后复跑通过。
 
 模拟器验证，未测试物理设备。回退后已有胶片文档仍可通过共享内核渲染。
+
+## PAD-02 在 iPad 核对 IIQ 传感器尺寸与方向并拒绝替代 RAW 的内嵌预览
+
+iPad 曾可能以嵌入图作为原片。IIQGeometry、MetadataReader、ImageSourceDecoder、RAWDecoder、PreviewImage、PanoramaModel 和 LCCProfileBuilder 统一方向和比例保护，导入选择器识别 IIQ，MobileEngine 隔离旧 IIQ 缓存。若系统无法提供完整 RAW，明确提示转为 DNG。
+
+依赖 已有 IQ4-PANO 0cf87952、IQ4-ORI-02 657ac209、PAD-01 32cd8760。沿用本仓库 0cf87952 与 657ac209，无外部 PR 或 issue。
+
+本次 M5 模拟器 xcodebuild test 的方向、JPEG 拒绝及旧缓存、DNG 元数据共 3 项通过。实拍 IQ4 读取方向 8 和 10652 × 14204，通过不支持时的错误检查，原生接片部分因系统不能解出完整 RAW 跳过。使用 Mac IIQBayer.convert 转出的同组五张 Bayer DNG，testOptionalFiveIQ4BayerDNGsRegisterAsPortraits 通过，画布 20996 × 14239，预览 1800 × 1221。Mac xcrun xctest 的竖幅 LCC 和比例保护两项通过。
+
+iPad 依赖系统 RAW 解码器。模拟器无法直接显影这批 IQ4 IIQ，未测试物理设备。Mac 原有转换器保持独立。已清除临时模拟器副本。回退前处理 PAD-03 缓存键依赖。

@@ -1,9 +1,12 @@
-#if os(macOS)
 import Foundation
 
 /// Phase One stores the active Bayer dimensions in sensor order. EXIF pixel
 /// dimensions may already be upright. Treating both as sensor order swaps twice.
 public struct IIQGeometry {
+    package static func accepts(_ url: URL) -> Bool {
+        url.pathExtension.caseInsensitiveCompare("iiq") == .orderedSame
+    }
+
     public let width: Int
     public let height: Int
     public let cameraOrientation: ImageOrientation
@@ -18,7 +21,7 @@ public struct IIQGeometry {
     /// Read only the header and bounded maker directory, never the image payload.
     /// Unknown IIQ layouts continue through the existing ImageIO path.
     public static func read(_ url: URL) -> Self? {
-        guard IIQBayer.accepts(url), let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard accepts(url), let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
         guard let header = try? file.read(upToCount: 20), header.count == 20,
               header.starts(with: [0x49, 0x49, 42, 0]) || header.starts(with: [0x4d, 0x4d, 0, 42]) else { return nil }
@@ -48,5 +51,12 @@ public struct IIQGeometry {
         let orientations: [ImageOrientation] = [.up, .right, .left, .down]
         return Self(width: w, height: h, cameraOrientation: orientations[turn & 3])
     }
+
+    /// A fractional RAW scale can round either side to an adjacent pixel.
+    package static func matchesAspect(_ decoded: CGSize, expected: CGSize) -> Bool {
+        let scale = min(decoded.width / expected.width, decoded.height / expected.height)
+        return scale.isFinite && scale > 0
+            && abs(decoded.width - expected.width * scale) <= 2
+            && abs(decoded.height - expected.height * scale) <= 2
+    }
 }
-#endif

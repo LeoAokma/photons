@@ -1,5 +1,10 @@
 import CoreImage
 import Foundation
+#if os(iOS)
+import ImageIO
+import PhotonsLocalization
+import UniformTypeIdentifiers
+#endif
 
 extension RAWDecoder {
     /// Only the macOS IIQ fallback changes the input to Apple's development pipeline.
@@ -23,6 +28,35 @@ extension RAWDecoder {
             guard let filter = CIRAWFilter(imageData: data, identifierHint: "com.adobe.raw-image"),
                   filter.nativeSize.width > 0, filter.nativeSize.height > 0 else { throw IIQBayer.failure("iiq.bayer", url) }
             return filter
+        }
+        #elseif os(iOS)
+        if IIQGeometry.accepts(url) {
+            // Some unsupported IIQs expose only a TIFF/JPEG preview. iPad has
+            // no macOS Bayer helper. Only a full native RAW can enter the graph.
+            let unsupported = NSError(domain: "Photons.IIQ", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("iiq.nativeUnavailable", url.lastPathComponent)])
+            guard let native, !native.supportedDecoderVersions.isEmpty,
+                  native.nativeSize.width.isFinite, native.nativeSize.height.isFinite,
+                  native.nativeSize.width > 0, native.nativeSize.height > 0 else { throw unsupported }
+            if let geometry = IIQGeometry.read(url) {
+                guard native.nativeSize == CGSize(width: geometry.width, height: geometry.height),
+                      let rotation = CGImagePropertyOrientation(rawValue: UInt32(sourceOrientation(of: url).rawValue))
+                else { throw unsupported }
+                // Tell Core Image the sensor orientation before requesting pixels.
+                // Applying another transform to outputImage would rotate it twice.
+                native.orientation = rotation
+                guard native.orientation == rotation else { throw unsupported }
+            } else {
+                // Older Phase One layouts may be known only to the system decoder.
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let identifier = CGImageSourceGetType(source),
+                      UTType(identifier as String)?.conforms(to: .rawImage) == true else { throw unsupported }
+            }
+            let orientation = ImageOrientation(exifOrDefault: Int(native.orientation.rawValue))
+            let size = native.nativeSize
+            let expected = orientation.exchangesDimensions ? CGSize(width: size.height, height: size.width) : size
+            guard native.outputImage?.extent.size == expected else { throw unsupported }
+            return native
         }
         #endif
         return native

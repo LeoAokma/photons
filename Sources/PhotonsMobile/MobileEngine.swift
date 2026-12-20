@@ -203,7 +203,9 @@ actor MobileEngine {
         let data = try encoder.encode(edit), source = try sourceSignature(photo.url)
         // Persisted display pixels must follow shared decoder and render algorithm upgrades,
         // even when the source file and the user's edit values are unchanged.
-        let generation = "\(DecodeRecipe.current):\(StageAlgorithmVersion.graphVersion)" + edit.effects.postDenoiseKeyString
+        // Discard only IIQ pairs that may contain a sideways or preview-only frame.
+        let sourceRevision = IIQGeometry.accepts(photo.url) ? ":iiq-native-1" : ""
+        let generation = "\(DecodeRecipe.current):\(StageAlgorithmVersion.graphVersion)" + edit.effects.postDenoiseKeyString + sourceRevision
         let decoderPolicy = edit.decoderCachePreference
         return KeyBuilder.digest(ofBytes: Data("ipad-v6-pair:\(DecodeRecipe.current):\(decoderPolicy):\(generation):\(photo.id):\(source):\(edge):".utf8) + data)
     }

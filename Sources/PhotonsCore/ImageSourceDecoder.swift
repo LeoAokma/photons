@@ -7,9 +7,8 @@ import UniformTypeIdentifiers
 /// Decode to extended linear sRGB before editing; an SDR thumbnail would discard the gain map.
 public enum ImageSourceDecoder {
     public static func isRAW(_ url: URL) -> Bool {
-        #if os(macOS)
-        if IIQGeometry.read(url) != nil { return true }
-        #endif
+        // A TIFF or JPEG ImageIO representation can be just the embedded preview.
+        if IIQGeometry.accepts(url) { return true }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source) else { return true }
         return UTType(type as String)?.conforms(to: .rawImage) == true
     }
@@ -28,6 +27,7 @@ public enum ImageSourceDecoder {
     }
 
     private static func raster(at url: URL) throws -> CIImage {
+        guard !IIQGeometry.accepts(url) else { throw DecodeError.unsupportedFile(url) }
         guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true, .expandToHDR: true]),
               !image.extent.isInfinite, !image.extent.isEmpty else { throw DecodeError.unsupportedFile(url) }
         return image

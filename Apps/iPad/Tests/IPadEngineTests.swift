@@ -601,6 +601,133 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(count, 4)
     }
 
+    func testIIQSensorOrderAndCameraRotationWithoutRAWDevelopment() throws {
+        let url = folder.appendingPathComponent("Portrait.iIq")
+        XCTAssertEqual(AssetKind.detect(url.pathExtension), .raw)
+        for (turn, orientation) in [ImageOrientation.up, .right, .left, .down].enumerated() {
+            // Deliberately only the bounded Phase One directory. No RAW pixels.
+            var bytes = Data([73, 73, 42, 0])
+            let words: [UInt32] = [0, 0x49494949, 0x52617743, 12, 3, 0,
+                0x10d, 4, 4, 10652, 0x100, 4, 4, UInt32(turn), 0x10c, 4, 4, 14204]
+            for word in words {
+                var little = word.littleEndian
+                withUnsafeBytes(of: &little) { bytes.append(contentsOf: $0) }
+            }
+            try bytes.write(to: url)
+            let geometry = try XCTUnwrap(IIQGeometry.read(url))
+            XCTAssertEqual(geometry.width, 14204)
+            XCTAssertEqual(geometry.height, 10652)
+            XCTAssertEqual(geometry.orientation(imageIO: 1), orientation)
+            XCTAssertEqual(geometry.orientation(imageIO: 6), .right)
+            XCTAssertEqual(RAWDecoder.sourceOrientation(of: url), orientation)
+            XCTAssertTrue(ImageSourceDecoder.isRAW(url))
+        }
+    }
+
+    @MainActor
+    func testIIQRejectsJPEGAsRAWAndIgnoresOldPreviewPair() async throws {
+        let url = folder.appendingPathComponent("Preview.IIQ")
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 24)).jpegData(withCompressionQuality: 1) { ctx in
+            UIColor.red.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 24))
+        }
+        try jpeg.write(to: url)
+        XCTAssertTrue(ImageSourceDecoder.isRAW(url))
+        XCTAssertThrowsError(try ImageSourceDecoder.decodeRaster(url, scale: 1))
+        XCTAssertThrowsError(try RAWDecoder.developmentFilter(for: url)) { error in
+            XCTAssertEqual((error as NSError).domain, "Photons.IIQ")
+        }
+        XCTAssertThrowsError(try PanoramaSource(url: url))
+
+        let photo = MobilePhoto(id: "legacy", name: url.lastPathComponent, url: url, rating: 0, width: 32, height: 24)
+        let original = folder.appendingPathComponent("Preview.jpg")
+        try jpeg.write(to: original)
+        var raster = photo
+        raster.url = original
+        let worker = engine()
+        _ = try await worker.frame(raster, edit: .neutral, hdr: false, edge: 320)
+        let directory = folder.appendingPathComponent("Test.photonslibrary/MobilePreviews")
+        let record = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        let source = "\(url.path):\((attrs[.size] as? NSNumber)?.int64Value ?? 0):\((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+        let edit = EditModel.neutral
+        let generation = "\(DecodeRecipe.current):\(StageAlgorithmVersion.graphVersion)" + edit.effects.postDenoiseKeyString
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let prefix = "ipad-v6-pair:\(DecodeRecipe.current):\(edit.decoderCachePreference):\(generation):\(photo.id):\(source):320:"
+        let legacy = KeyBuilder.digest(ofBytes: Data(prefix.utf8) + (try encoder.encode(edit)))
+        try FileManager.default.moveItem(at: record, to: directory.appendingPathComponent(legacy + ".pair"))
+        do {
+            _ = try await engine().frame(photo, edit: edit, hdr: false, edge: 320)
+            XCTFail("A cached JPEG must not satisfy an IIQ development request")
+        } catch {
+            XCTAssertEqual((error as NSError).domain, "Photons.IIQ")
+        }
+    }
+
+    func testOptionalFiveIQ4BayerDNGsRegisterAsPortraits() throws {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ValidationInputs/IIQ")
+        let urls = (1633...1637).map { directory.appendingPathComponent("P000\($0).dng") }
+        guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
+            throw XCTSkip("Optional five IQ4 Bayer DNGs with capture orientation")
+        }
+        let engine = PanoramaEngine()
+        let plan = try engine.analyze(urls: urls)
+        XCTAssertTrue(plan.isRegistered)
+        XCTAssertEqual(plan.sources.count, 5)
+        for source in plan.sources {
+            XCTAssertEqual(source.orientation, 8)
+            XCTAssertEqual(source.size, CGSize(width: 10652, height: 14204))
+        }
+        let preview = try XCTUnwrap(plan.preview)
+        XCTAssertEqual(Double(preview.width) / Double(preview.height), 20996.0 / 14239.0, accuracy: 0.02)
+        XCTAssertGreaterThan(plan.size.width, 19000)
+        XCTAssertEqual(plan.size.height, 14204, accuracy: 300)
+        print("Five portrait DNGs", plan.size, preview.width, preview.height)
+    }
+
+    func testOptionalIQ4PortraitRequiresNativeRAWBeforeStitching() throws {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ValidationInputs/IIQ")
+        let urls = (1633...1637).map { directory.appendingPathComponent("P000\($0).IIQ") }
+        guard let first = urls.first, FileManager.default.fileExists(atPath: first.path) else {
+            throw XCTSkip("Optional portrait IQ4 fixture P0001633.IIQ")
+        }
+        let meta = try MetadataReader.read(first)
+        XCTAssertEqual(meta.width, 14204)
+        XCTAssertEqual(meta.height, 10652)
+        XCTAssertEqual(meta.orientation, 8)
+        let source = try PanoramaSource(url: first)
+        XCTAssertTrue(source.isRAW)
+        XCTAssertEqual(source.orientation, 8)
+        XCTAssertEqual(source.size, CGSize(width: 10652, height: 14204))
+        XCTAssertEqual(source.sensor?.width, 40)
+        XCTAssertEqual(source.sensor?.height, 53.4)
+        let panorama = PanoramaEngine()
+        do {
+            let native = try RAWDecoder.developmentFilter(for: first)
+            XCTAssertEqual(native?.orientation.rawValue, 8)
+            XCTAssertEqual(native?.outputImage?.extent.size, source.size)
+        } catch let error as NSError where error.domain == "Photons.IIQ" {
+            XCTAssertThrowsError(try panorama.singlePhoto(source)) { error in
+                XCTAssertEqual((error as NSError).domain, "Photons.IIQ")
+            }
+            throw XCTSkip("No full-resolution native IIQ decoder on this iPad. Metadata and rejection checked.")
+        }
+        let decoded = try RAWDecoder().decode(first, options: .init(scale: 0.125))
+        XCTAssertGreaterThan(decoded.height, decoded.width)
+        XCTAssertEqual(Double(decoded.width) / Double(decoded.height), 10652.0 / 14204, accuracy: 0.002)
+        guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
+            throw XCTSkip("Five portrait IQ4 files required for registration")
+        }
+        let plan = try panorama.analyze(urls: urls)
+        XCTAssertTrue(plan.isRegistered)
+        XCTAssertTrue(plan.sources.allSatisfy { $0.size == source.size && $0.orientation == 8 })
+        XCTAssertGreaterThan(plan.size.width, 19000)
+        XCTAssertEqual(plan.size.height, 14204, accuracy: 300)
+    }
+
     func testPortraitRAWFitUsesUprightEditedDimensionsIncludingCachedPreviews() async throws {
         let worker = engine()
         for orientation in [1, 5, 6, 7, 8] {

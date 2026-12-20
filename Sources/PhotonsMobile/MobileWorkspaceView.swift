@@ -95,7 +95,7 @@ public struct MobileWorkspaceView: View {
         }
         .onChange(of: model.folderScope) { _,_ in selectMode = false; gridTapSequence = .init() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in model.memoryWarning() }
-        .onDrop(of: [.image, .rawImage, .fileURL], isTargeted: $dropTargeted) { providers in
+        .onDrop(of: MobilePhotoDrop.photoTypes + [.fileURL], isTargeted: $dropTargeted) { providers in
             model.importDroppedPhotos(providers)
         }
         .overlay {
@@ -104,7 +104,7 @@ public struct MobileWorkspaceView: View {
                     .padding(6).allowsHitTesting(false)
             }
         }
-        .fileImporter(isPresented: $importer, allowedContentTypes: [.image, .rawImage, .folder], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $importer, allowedContentTypes: MobilePhotoDrop.photoTypes + [.folder], allowsMultipleSelection: true) { result in
             do { model.importPhotos(try result.get()) } catch { model.error = error.localizedDescription }
         }
         .fullScreenCover(isPresented: $panoramaWorkspace, onDismiss: { model.endPanorama() }) { MobilePanoramaFlow(model: model) }

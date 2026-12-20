@@ -1101,6 +1101,16 @@ public final class RAWDecoder {
         ph.prepare = (CACurrentMediaTime() - cursor) * 1000
         cursor = CACurrentMediaTime()
         let extent = output.extent.integral
+        #if os(iOS)
+        if IIQGeometry.accepts(url) {
+            let full = filter.nativeSize
+            let rotation = ImageOrientation(exifOrDefault: Int(filter.orientation.rawValue))
+            let expected = rotation.exchangesDimensions ? CGSize(width: full.height, height: full.width) : full
+            guard IIQGeometry.matchesAspect(extent.size, expected: expected) else {
+                throw DecodeError.badDimensions(extent.size)
+            }
+        }
+        #endif
         let w = Int(extent.width), h = Int(extent.height)
         guard w > 0, h > 0 else { throw DecodeError.badDimensions(extent.size) }
         try MetalTextureLimits.validate(width: w, height: h, device: device)
@@ -1273,9 +1283,7 @@ public final class RAWDecoder {
             CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any]
         }
         let value = (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue
-        #if os(macOS)
         if let geometry = IIQGeometry.read(url) { return geometry.orientation(imageIO: value).rawValue }
-        #endif
         return value
     }
 

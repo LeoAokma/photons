@@ -101,14 +101,9 @@ public struct PanoramaSource: Codable {
         self.url = url
         let type = CGImageSourceGetType(src).flatMap { UTType($0 as String) }
         let imageIOOrientation = (props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue
-        #if os(macOS)
         let geometry = IIQGeometry.read(url)
-        isRAW = geometry != nil || type?.conforms(to: .rawImage) == true
+        isRAW = IIQGeometry.accepts(url) || type?.conforms(to: .rawImage) == true
         orientation = geometry?.orientation(imageIO: imageIOOrientation).rawValue ?? imageIOOrientation ?? 1
-        #else
-        isRAW = type?.conforms(to: .rawImage) == true
-        orientation = imageIOOrientation ?? 1
-        #endif
         isRenderedRGBTIFF = !isRAW && type == .tiff && props[kCGImagePropertyColorModel as String] as? String == kCGImagePropertyColorModelRGB as String
         let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
         camera = SensorSize.cameraModel(properties: props) ?? L10n.tr("1e3818fd0c54")
@@ -126,11 +121,12 @@ public struct PanoramaSource: Codable {
         var identified = SensorSize.identify(properties: props)
         // Reading a plate's identity or adding it to the list must not start a full unpack.
         var iiqSize: CGSize?
-        #if os(macOS)
         if let geometry {
             let upright = geometry.orientation(imageIO: imageIOOrientation).uprightSize(width: geometry.width, height: geometry.height)
             iiqSize = CGSize(width: upright.width, height: upright.height)
-        } else if IIQBayer.accepts(url) {
+        }
+        #if os(macOS)
+        if geometry == nil, IIQBayer.accepts(url) {
             if let w = exif?[kCGImagePropertyExifPixelXDimension as String] as? NSNumber,
                let h = exif?[kCGImagePropertyExifPixelYDimension as String] as? NSNumber,
                w.doubleValue > 0, h.doubleValue > 0 {
@@ -141,7 +137,7 @@ public struct PanoramaSource: Codable {
         #endif
         if let iiqSize {
             size = iiqSize; temperature = nil; tint = nil
-        } else if isRAW, let initial = CIRAWFilter(imageURL: url) {
+        } else if isRAW, let initial = try RAWDecoder.developmentFilter(for: url) {
             let f = try LinearDNGCompatibility.filter(for: url, initial: initial)
             f.isLensCorrectionEnabled = false
             guard let image = f.outputImage else { throw PanoramaFailure(L10n.tr("ae0e8fc37498" , String(describing: (url.lastPathComponent)))) }
@@ -158,11 +154,9 @@ public struct PanoramaSource: Codable {
     /// Resolve the as-shot balance only when developing a scene. Plate lists stay metadata-only.
     func developmentWhiteBalance() throws -> (Float, Float)? {
         if let temperature, let tint { return (temperature, tint) }
-        #if os(macOS)
-        if IIQBayer.accepts(url), let filter = try RAWDecoder.developmentFilter(for: url) {
+        if IIQGeometry.accepts(url), let filter = try RAWDecoder.developmentFilter(for: url) {
             return (filter.neutralTemperature, filter.neutralTint)
         }
-        #endif
         return nil
     }
 

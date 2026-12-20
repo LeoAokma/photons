@@ -145,13 +145,11 @@ extension RAWDecoder {
     // MARK: - geometry
 
     static func uprightPreview(_ image: CIImage, url: URL, orientation: ImageOrientation) -> CIImage {
-        #if os(macOS)
         // IQ4 embeds a 480 × 640 upright preview for a 14204 × 10652 portrait RAW.
         // An IIQ preview still in landscape sensor order needs the usual quarter turn.
-        if orientation.exchangesDimensions, image.extent.height > image.extent.width, IIQBayer.accepts(url) {
+        if orientation.exchangesDimensions, image.extent.height > image.extent.width, IIQGeometry.accepts(url) {
             return image
         }
-        #endif
         return image.oriented(forExifOrientation: Int32(orientation.rawValue))
     }
 
