@@ -34,7 +34,7 @@ xcodebuild -project Apps/iPad/PhotonsIPad.xcodeproj -scheme 'Photons iPad Previe
 
 本次 `xcodebuild test` 的 testOpenBetaExportsWithoutStoreOrSubscriptionControls 通过，模拟器无订阅入口、无交易并成功生成测试图。构建及上传核验分别记录在 FS-14、FS-15。
 
-## FS-14 Mac TestFlight
+## FS-14 Mac TestFlight（`bea07de6`）
 
 FS-13 `d79fa0cf1824492070f68c6b114433887f540158` 为两端唯一构建源码。归档开始前工作区干净，归档期间 `git push origin HEAD:refs/heads/codex/storekit-basic-omni` 从 `e4191516` 前进到该提交，`git ls-remote` 回读相同。仅推源码与文档。签名包、回执与打包脚本留在本机的 `.build/testflight-045-4/` 及 `local/testflight-045-4/`，不纳入 Git。
 
@@ -43,3 +43,20 @@ Mac 前版为 0.4.5（2）。对主包、Vendor/hdrmerge-swift 及 Vendor/ansel-
 2026-12-19 美东 23:17:47，`xcodebuild -exportArchive -archivePath …/Photons-Studio-Mac-0.4.5-4.xcarchive -exportPath …/macos-export -exportOptionsPlist local/testflight-035-26/macos-upload.plist` 返回 Upload succeeded 与 EXPORT SUCCEEDED。内置浏览器的 App Store Connect 显示 Mac 0.4.5（4）Processing。旧（2）已在 Testing，无需撤审。
 
 处理完成后，在内置浏览器保存[Mac 0.4.5（4）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/9113dba8-5d55-476c-9612-53b03e92ccd8)的双语 What to Test，加入已有 Developer Beta 和 Private Beta，勾选审核通过自动通知，提交 Beta App Review。回读说明与本机 what-to-test.txt 文本一致，两个组的 Builds 页按 macOS 链接分别显示 Testing 和 Waiting for Review。旧（2）仍在测试。未增加测试者，未发布 App Store，未验证 Mac 通过外审、实际安装或真屏 HDR。还原报告不影响 Apple 端状态，已用构建号不可复用。此次未覆盖本机 Local 安装。
+
+## FS-15 iPad TestFlight 和替换旧审核
+
+依赖 FS-13 `d79fa0cf`，与 FS-14 一同构建。提交为新增本节的 `FS-15`，可用 `git log -1 --format='%h %s' --grep='^FS-15 '` 定位。上轮 iPad 0.4.5（3）等待外测审核，Apple 限制同版本只可同时送审一个构建。
+
+本轮在 PhotonsIPad.xcodeproj 用 Photons iPad Preview 方案、Release、Studio.xcconfig、generic/platform=iOS、手动发行签名、PHOTONS_INCLUDE_BOSTON_SAMPLES=NO 和 FS-13 的匹配标记执行 `xcodebuild archive`。归档 Photons-Studio-iPad-0.4.5-4.xcarchive 成功，verify.py ios、发行签名及描述文件、iPad 设备族 [2]、最低 iPadOS 18.0、dSYM UUID、加密声明、11 份 LCC 摘要和 25 份胶片表校验通过。排除原图、测试插件及 StoreKit 配置。美东时间 2026-12-19 23:16:32，使用 local/testflight-035-26/ios-upload.plist 的 `xcodebuild -exportArchive` 返回 Upload succeeded 和 EXPORT SUCCEEDED。
+
+[新版 iPad（4）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/c04d04fd-d0b1-4286-a90d-53d6f981225c)处理完成后，用内置浏览器保存与 Mac 相同的中英文 What to Test，先加入 Developer Beta。在[旧 iPad（3）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/9c222c7d-27d5-4465-8de8-7d49afc7d145)选择 Remove from Review，回读为 Ready to Submit。新版 Private Beta 随后可选，勾选通过后自动通知，提交 Beta App Review。回读两端的说明和关联组，并在两组 Builds 页面按平台和构建链接确认以下状态。
+
+| 平台及版本 | Developer Beta（6 人） | Private Beta（1 人） |
+| --- | --- | --- |
+| macOS 0.4.5（4） | Testing | Waiting for Review |
+| iPad 0.4.5（4） | Testing | Waiting for Review |
+| iPad 0.4.5（3） | Testing | Ready to Submit，已撤审 |
+| macOS 0.4.5（2） | Testing | Testing |
+
+没有使旧构建过期，没有添加新测试者或提交正式上架。外测仍需 Apple 批准，未验收真机安装及屏幕 HDR，未等候审核决定。回退报告不能更改 Apple 端状态，上传后不可复用同一构建号。
