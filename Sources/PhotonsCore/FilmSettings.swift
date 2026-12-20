@@ -96,7 +96,7 @@ public struct FilmSettings: Equatable, Codable, Sendable {
         }
     }
 
-    /// Stock-dependent grain. The global Effects card retains its own grain settings.
+    /// The only active grain control. Requires a selected stock.
     public var grain: Bool {
         didSet {
             if stock == nil { grain = false }

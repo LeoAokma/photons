@@ -5,22 +5,7 @@ import PhotonsCatalog
 import PhotonsCore
 @testable import PhotonsUI
 
-/// 2026-10-28 — the 效果 card on a hosted panel: where it sits, that its eight rows fit at
-/// 300 / 330 / 364 pt, and that one parameter is one history entry that ⌘Z can take back.
-///
-/// The card itself is `InspectorView.effectsCard`; every row is the panel's **one** `SliderRow` (040/046),
-/// and every number is the `effects` field it names — so what is pinned here is the *card*, not a second
-/// implementation of a row:
-///
-///   1. **一张卡，两块**：暗角's three rows and 颗粒's four live in 效果, which sits after 曲线 and
-///      before 预设 in 调整; the row table (`effectsRows`) is what the card iterates, so a row that is
-///      not in the table cannot be drawn and a row in the table cannot be skipped.
-///   2. **300 / 330 / 364 不截断**: measured off the AppKit tree (`EffectsRowProbe`), not arithmetic —
-///      every row is inside the card, in order, not overlapping, and wide enough that the widest label
-///      plus the number field still fit on one line.
-///   3. **一根滑杆 = 一条历史**: the drag path (`applyEdit` on every tick, `commitEdit` on release) is
-///      one entry, and ⌘Z puts the number back; the whole card is one entry too (title double-click).
-///   4. **重置回模型里的默认，不是 0**: 颗粒大小 goes back to 25 and 粗糙度 to 50.
+/// Effects now owns only Dehaze. Grain belongs to Film Simulation.
 @MainActor
 final class EffectsCardTests: XCTestCase {
 
@@ -51,10 +36,7 @@ final class EffectsCardTests: XCTestCase {
         XCTAssertEqual(effects, sections.count - 1, "效果是调整工作区的最后一张卡（预设卡已删）")
         XCTAssertFalse(titles.contains("预设"), "预设 不再是卡片：它搬到了顶部菜单与复制对话框")
 
-        // 164: 效果 is only 去雾 + 颗粒; 纹理/清晰度 moved to 细节 and 暗角 stayed on 校正.
-        XCTAssertEqual(InspectorView.effectsRows.map(\.title),
-                       ["去雾",
-                        "颗粒数量", "颗粒大小", "颗粒粗糙度", "种子"])
+        XCTAssertEqual(InspectorView.effectsRows.map(\.title), ["去雾"])
         XCTAssertEqual(InspectorView.detailFXRows.map(\.title),
                        ["纹理", "清晰度", "去噪", "去彩噪"])
         // …and the three vignette rows are the 校正 card's second block, in linear-domain red.
@@ -68,18 +50,14 @@ final class EffectsCardTests: XCTestCase {
                        "去雾在线性域，行必须是红色（.linear）")
         XCTAssertEqual(InspectorView.vignetteRows.count, 3)
         XCTAssertEqual(InspectorView.detailFXRows.count, 4)
-        XCTAssertEqual(InspectorView.effectsRows.count, 5)
-        XCTAssertEqual(InspectorView.grainRows.count, 4)
+        XCTAssertEqual(InspectorView.effectsRows.count, 1)
 
         // Every row's travel is the kernel's own (a slider the shader cannot honour lies):
         XCTAssertEqual(InspectorView.vignetteRows.map(\.range),
                        [-100 ... 100, 0 ... 100, 0 ... 100])
         XCTAssertEqual(InspectorView.detailFXRows.map(\.range),
                        [-100 ... 100, -100 ... 100, 0 ... 100, 0 ... 100])
-        XCTAssertEqual(InspectorView.effectsRows.map(\.range),
-                       [-100 ... 100, 0 ... 100, 0 ... 100, 0 ... 100, 0 ... 999])
-        XCTAssertEqual(InspectorView.grainRows.map(\.range),
-                       [0 ... 100, 0 ... 100, 0 ... 100, 0 ... 999])
+        XCTAssertEqual(InspectorView.effectsRows.map(\.range), [-100 ... 100])
 
         let panel = try host(width: 330)
         defer { panel.window.contentView = nil }
@@ -117,8 +95,7 @@ final class EffectsCardTests: XCTestCase {
     // MARK: - 2. 三宽不截断
 
     /// Every row inside the card, in order, not overlapping, and wide enough for its own label plus a
-    /// number field. 「不截断」 on this panel is a **width** claim: all eight rows are label + number +
-    /// slider, so the thing that would truncate is the label, and the widest of the eight is 颗粒粗糙度.
+    /// number field.
     func testAllRowsFitAtThreeHundredThreeThirtyAndThreeSixtyFour() throws {
         // The widest label, measured at the panel's own label font — this is the constraint the narrow
         // width has to survive. 70 pt is what the row gives its readout (a 3-digit number at 10 pt
@@ -189,29 +166,26 @@ final class EffectsCardTests: XCTestCase {
         let session = CatalogSession()
         session.loadEditForAnchor()
         let before = session.history.count
-        let start = session.edit.effects.grain
+        let start = session.edit.effects.dehaze
         XCTAssertEqual(start, 0)
 
         // A drag from 0 to 40 in five ticks.
         for value in [8.0, 16, 24, 32, 40] {
-            session.applyEdit { $0.effects.grain = value }
+            session.applyEdit { $0.effects.dehaze = value }
         }
-        XCTAssertTrue(session.commitEdit(label: "颗粒数量"), "一次拖动提交一条")
+        XCTAssertTrue(session.commitEdit(label: "去雾"), "一次拖动提交一条")
         XCTAssertEqual(session.history.count, before + 1, "五个 tick 只能是一条历史")
-        XCTAssertEqual(session.edit.effects.grain, 40)
-        XCTAssertEqual(session.history.currentSnapshot?.label, "颗粒数量")
+        XCTAssertEqual(session.edit.effects.dehaze, 40)
+        XCTAssertEqual(session.history.currentSnapshot?.label, "去雾")
 
         XCTAssertTrue(session.undo(), "⌘Z 必须能撤回")
-        XCTAssertEqual(session.edit.effects.grain, start, "⌘Z 回到拖动前")
+        XCTAssertEqual(session.edit.effects.dehaze, start, "⌘Z 回到拖动前")
         print("HISTORY · 5 ticks → +1 条（\(session.history.count - before)）· undo → "
-              + "\(session.edit.effects.grain)")
+              + "\(session.edit.effects.dehaze)")
     }
 
     // MARK: - 4. 整卡复位
 
-    /// Double-click on 「效果」: this card's numbers back to the **model's** defaults in one entry —
-    /// including the three whose default is not 0 (颗粒大小 25, 粗糙度 50). A literal 0 here would be
-    /// a different picture (and would make 颗粒大小's row disagree with `EffectsGroup.identity`).
     func testTheCardResetPutsEveryNumberBackInOneEntry() throws {
         let session = CatalogSession()
         session.loadEditForAnchor()
@@ -234,8 +208,8 @@ final class EffectsCardTests: XCTestCase {
         let before = session.history.count
 
         XCTAssertTrue(resets.group(.effects), "整卡复位必须真的写了一次")
-        XCTAssertEqual(session.edit.effects.grainSize, 25, "颗粒大小回 25，不是 0")
-        XCTAssertEqual(session.edit.effects.grainRoughness, 50, "粗糙度回 50，不是 0")
+        XCTAssertEqual(session.edit.effects.grainSize, 80, "保留旧版字段")
+        XCTAssertEqual(session.edit.effects.grainRoughness, 20, "保留旧版字段")
         // 116/164: the three 暗角 numbers are 校正's, and 纹理/清晰度/去噪 are 细节's, so this
         // card's double-click must **not** reach them (the 122 rule: a card resets its own sliders
         // and nobody else's).
@@ -253,17 +227,10 @@ final class EffectsCardTests: XCTestCase {
         XCTAssertFalse(resets.group(.effects), "已经是默认就不许再写一条")
 
         XCTAssertTrue(session.undo())
-        XCTAssertEqual(session.edit.effects.grain, 40, "⌘Z 一步把六个数全带回来")
+        XCTAssertEqual(session.edit.effects.dehaze, 70)
         XCTAssertEqual(session.edit.effects.vignetteAmount, -50)
-        print("RESET · 6 个数 → 1 条 · undo 全部回来 · 再点一次不再写历史")
     }
 
-    /// Per-row reset: 颗粒粗糙度 back to 50 (not 0), one entry.
-    /// 2026-10-29 — 用户实测：纹理 / 清晰度 / 去雾 拖一下就弹回 0，手填 10 也没有任何变化。
-    ///
-    /// 根因不在界面：`EditParameters.areEqual(EffectsGroup)` 漏了这三个字段，`applyEdit` 于是在
-    /// `isSemanticallyIdentical` 上短路返回，文档根本没被写过 —— 和文件里 grain 那三行注释记的是
-    /// 同一个坑。这条测试逐个字段写入 + 断言文档真的变了，且历史里真的多了一行。
     func testEffectRowsWriteTheDocument() throws {
         for (name, keyPath) in [("去雾", \EditModel.effects.dehaze)] {
             let session = CatalogSession()
@@ -287,14 +254,14 @@ final class EffectsCardTests: XCTestCase {
         session.loadEditForAnchor()
         let resets = PanelResets(session: session)
 
-        session.applyEdit { $0.effects.grainRoughness = 90 }
+        session.applyEdit { $0.effects.dehaze = 90 }
         XCTAssertTrue(session.commitEdit(label: "拖动"))
         let before = session.history.count
 
-        XCTAssertTrue(resets.field(\.effects.grainRoughness, label: "颗粒粗糙度"))
-        XCTAssertEqual(session.edit.effects.grainRoughness, 50)
+        XCTAssertTrue(resets.field(\.effects.dehaze, label: "去雾"))
+        XCTAssertEqual(session.edit.effects.dehaze, 0)
         XCTAssertEqual(session.history.count, before + 1)
-        XCTAssertFalse(resets.field(\.effects.grainRoughness, label: "颗粒粗糙度"),
+        XCTAssertFalse(resets.field(\.effects.dehaze, label: "去雾"),
                        "已经在默认值上就不再写")
     }
 
@@ -302,14 +269,14 @@ final class EffectsCardTests: XCTestCase {
 
     /// The card gets its reset and its rows from the **same** `PanelCardSpec`. Moving a row to another
     /// card's spec is the only edit: this test holds that the effects card's scope is exactly the
-    /// 去雾 + 颗粒 table, and that no row is drawn outside a spec.
+    /// 去雾 table, and that no row is drawn outside a spec.
     func testTheCardIsWiredThroughThePanelOneRowSpec() {
         let spec = InspectorView.PanelCardSpec.effectsCard
         XCTAssertEqual(spec.section, .effects)
         XCTAssertEqual(spec.group, .effects)
         XCTAssertEqual(spec.rows.map(\.title), InspectorView.effectsRows.map(\.title),
                        "效果卡画的正是 `effectsRows`")
-        XCTAssertEqual(spec.blocks.map(\.group), [.dehaze, .grain])
+        XCTAssertEqual(spec.blocks.map(\.group), [.dehaze])
         XCTAssertTrue(spec.rows.allSatisfy { spec.rowStyle(for: $0) == .effects },
                       "每一行都由这张卡的 spec 决定样式（含 frame probe）")
         XCTAssertFalse(spec.rows.contains { $0.title == "暗角" },

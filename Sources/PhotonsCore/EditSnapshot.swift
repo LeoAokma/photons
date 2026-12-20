@@ -104,7 +104,7 @@ public enum EditSnapshotSection: String, CaseIterable, Sendable, Hashable, Codab
     /// two denoises (`effects.nonBayer*`). S3.9, display-referred. Its own row so 「只勾
     /// 细节」 cannot move 开发, 校正 or 效果.
     case detailFX
-    /// 效果 — 去雾 + 颗粒, and nothing else since 164 moved 纹理 / 清晰度 to 细节.
+    /// 效果 — 去雾, and nothing else since 164 moved 纹理 / 清晰度 to 细节.
     case effects
     /// 蒙版 — the mask list, re-identified and re-anchored on paste (P1-5).
     case masks
@@ -216,7 +216,7 @@ public enum EditSnapshotChild: String, CaseIterable, Sendable, Hashable, Codable
     case sharpenAmount, sharpenRadius, sharpenDetail, sharpenMasking
     /// 暗角 stays on the 校正 card (it always did — 164 only corrected a stale comment).
     case vignette
-    case grain, dehaze
+    case dehaze
     case crop, straighten, flips, aspectLock, quarterTurns
 
     /// The card this parameter belongs to. Declaration order of `allCases` is the panel order of
@@ -239,7 +239,7 @@ public enum EditSnapshotChild: String, CaseIterable, Sendable, Hashable, Codable
         case .curveWhite, .curveRed, .curveGreen, .curveBlue: return .curve
         case .texture, .clarity, .nonBayerLuminance, .nonBayerColor: return .detailFX
         case .sharpenAmount, .sharpenRadius, .sharpenDetail, .sharpenMasking: return .detailFX
-        case .grain, .dehaze: return .effects
+        case .dehaze: return .effects
         case .crop, .straighten, .flips, .aspectLock, .quarterTurns: return .geometry
         }
     }
@@ -281,7 +281,7 @@ public enum EditSnapshotChild: String, CaseIterable, Sendable, Hashable, Codable
         case .quarterTurns: return L10n.tr("68eb90fa809e")
 
         // 325: these are `PanelCardSpec` rows — 曝光/对比/高光/中间调/阴影/白色/黑色, 自然饱和/饱和,
-        // 色差 R/B, 暗角, 纹理/清晰度/去噪/去彩噪, 锐化四参, 去雾, 颗粒. Their names are the panel's,
+        // 色差 R/B, 暗角, 纹理/清晰度/去噪/去彩噪, 锐化四参, 去雾. Their names are the panel's,
         // read out of the row table (`PhotonsUI/CopyRowCoverage.swift`); spelling them here again is
         // the drift this ticket removes.
         case .exposure, .contrast, .highlights, .midtones, .shadows, .whites, .blacks,
@@ -289,7 +289,7 @@ public enum EditSnapshotChild: String, CaseIterable, Sendable, Hashable, Codable
              .caRed, .caBlue, .vignette,
              .texture, .clarity, .nonBayerLuminance, .nonBayerColor,
              .sharpenAmount, .sharpenRadius, .sharpenDetail, .sharpenMasking,
-             .grain, .dehaze:
+             .dehaze:
             return nil
         }
     }
@@ -741,7 +741,6 @@ public struct EffectsPatch: Sendable, Equatable, Codable {
     public var vignetteAmount: Double?
     public var vignetteMidpoint: Double?
     public var vignetteFeather: Double?
-    public var grain: Double?
     /// 2026-10-28 (P0-6) / 164: S3.9's numbers. Sparse like every other leaf — a copy of a
     /// vignette-only look carries no `texture`, so pasting it leaves the target's 纹理 alone.
     ///
@@ -764,7 +763,6 @@ public struct EffectsPatch: Sendable, Equatable, Codable {
 
     public var fieldCount: Int {
         [vignetteAmount != nil, vignetteMidpoint != nil, vignetteFeather != nil,
-         grain != nil,
          texture != nil, clarity != nil, nonBayerLuminanceNR != nil, nonBayerColorNR != nil,
          dehaze != nil,
          sharpenAmount != nil, sharpenRadius != nil, sharpenDetail != nil,
@@ -773,7 +771,7 @@ public struct EffectsPatch: Sendable, Equatable, Codable {
 
     public var isEmpty: Bool { fieldCount == 0 }
 
-    public static let fullFieldCount = 13
+    public static let fullFieldCount = 12
 }
 
 /// 色彩分级 — the nine wheel numbers (S3.8), one optional `GradeWheel` per region.
@@ -1045,7 +1043,6 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         if differs(edit.effects.vignetteAmount, 0) { effects.vignetteAmount = edit.effects.vignetteAmount }
         if differs(edit.effects.vignetteMidpoint, 50) { effects.vignetteMidpoint = edit.effects.vignetteMidpoint }
         if differs(edit.effects.vignetteFeather, 50) { effects.vignetteFeather = edit.effects.vignetteFeather }
-        if differs(edit.effects.grain, 0) { effects.grain = edit.effects.grain }
         if differs(edit.effects.texture, 0) { effects.texture = edit.effects.texture }
         if differs(edit.effects.clarity, 0) { effects.clarity = edit.effects.clarity }
         if differs(edit.effects.nonBayerLuminanceNR, 0) {
@@ -1101,10 +1098,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
 
 
     /// Leaves a full `EditModel` carries — the denominator `fieldCount` is compared against.
-    /// geometry 9 (4 crop edges + straighten + 2 flips + aspect lock + `quarterTurns`) + light 11
-    /// (7 tone + 2 balance + 高光恢复 + 黑电平) + curve 4 + color 26 (2 + 8 bands × 3) + 色彩分级 9
-    /// + detail 5 + 校正 5 (色差 R/B + 暗角 3) + 细节 4 (纹理/清晰度 + 去噪/去彩噪 ×2) + 效果 5
-    /// (颗粒 1 + 去雾 + …) — 164's split changed the reading, not the storage.
+    /// Effect fields span correction, detail and dehaze. Grain travels only with film.
     public static let fullDocumentFieldCount =
         GeometryPatch.fullFieldCount + LightPatch.fullFieldCount + CurvePatch.fullFieldCount
         + ColorPatch.fullFieldCount + ColorGradingPatch.fullFieldCount
@@ -1165,7 +1159,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
         if let e = effects {
             // 164: one patch, three cards. The vignette has always been drawn on 校正 (096's card
             // comment was wrong for a while and is now corrected); 纹理/清晰度 + the two denoise
-            // rows are the new 细节 card; 去雾/颗粒 stay on 效果.
+            // rows are the new 细节 card; 去雾 stay on 效果.
             if e.vignetteAmount != nil || e.vignetteMidpoint != nil || e.vignetteFeather != nil {
                 out.insert(.correction)
             }
@@ -1175,7 +1169,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
                 || e.sharpenDetail != nil || e.sharpenMasking != nil {
                 out.insert(.detailFX)
             }
-            if e.grain != nil || e.dehaze != nil { out.insert(.effects) }
+            if e.dehaze != nil { out.insert(.effects) }
         }
         if maskCount > 0 { out.insert(.masks) }
         return out
@@ -1354,7 +1348,7 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
             out.optics = p.isEmpty ? nil : p
         }
 
-        // 164: 暗角 lives on 校正 (its effect fields), 纹理/清晰度 + 去噪/去彩噪 on 细节, 去雾/颗粒 on
+        // 164: 暗角 lives on 校正 (its effect fields), 纹理/清晰度 + 去噪/去彩噪 on 细节, 去雾 on
         // 效果. One EffectsPatch can therefore be filled by two different sections; build it once.
         if let e = effects {
             var p = EffectsPatch()
@@ -1377,7 +1371,6 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
                 if on(.sharpenMasking) { p.sharpenMasking = e.sharpenMasking }
             }
             if sections.contains(.effects) {
-                if on(.grain) { p.grain = e.grain }
                 if on(.dehaze) { p.dehaze = e.dehaze }
             }
             out.effects = p.isEmpty ? nil : p
@@ -1546,7 +1539,6 @@ public struct EditSnapshot: Sendable, Equatable, Codable {
             if let v = p.vignetteAmount { out.effects.vignetteAmount = v }
             if let v = p.vignetteMidpoint { out.effects.vignetteMidpoint = v }
             if let v = p.vignetteFeather { out.effects.vignetteFeather = v }
-            if let v = p.grain { out.effects.grain = v }
             if let v = p.texture { out.effects.texture = v }
             if let v = p.clarity { out.effects.clarity = v }
             if let v = p.nonBayerLuminanceNR { out.effects.nonBayerLuminanceNR = v }

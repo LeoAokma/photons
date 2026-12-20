@@ -1090,6 +1090,18 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(cached.histogram?.binsDigest(), after.histogram?.binsDigest())
     }
 
+    func testLegacyGrainIsInactiveAndOnlyFilmCanCopyGrain() {
+        var edit = EditModel(film: .init(stock: .portra400, grain: true))
+        edit.effects.grain = 80
+        edit.effects.dehaze = 15
+        XCTAssertFalse(edit.renderStages.contains(.grain))
+        XCTAssertTrue(edit.renderStages.contains(.film))
+        let copy = EditSnapshot.capture(edit).applied(to: .neutral)
+        XCTAssertEqual(copy.effects.grain, 0)
+        XCTAssertEqual(copy.effects.dehaze, 15)
+        XCTAssertTrue(copy.film.grain)
+    }
+
     func testFilmStockCapabilitiesAndCopyingKeepLightIndependent() throws {
         let unavailable = Set(FilmStock.allCases.filter { !$0.supportsMTF })
         XCTAssertEqual(unavailable, [.proImage100, .ultraMax400])

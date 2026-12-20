@@ -157,7 +157,6 @@ struct MobileInspector: View {
             rows(L10n.tr("fc538f246da7"), DevelopControls.sharpenRows)
             rows(L10n.tr("da89443e202b"), DevelopControls.vignetteRows)
             rows(L10n.tr("0665cca26772"), DevelopControls.dehazeRows)
-            rows(L10n.tr("b82bd426d236"), DevelopControls.grainRows)
             Section(L10n.tr("9c55a439d71f")) {
                 HStack {
                     ForEach(1...5, id: \.self) { rating in

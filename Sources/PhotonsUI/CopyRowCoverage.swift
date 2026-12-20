@@ -44,13 +44,13 @@ enum CopyRowCoverage {
         let rows: [InspectorView.ToneRow]
     }
 
-    /// **The pairing.** Twenty-two items over the twenty-seven rows of the six spec cards:
+    /// **The pairing.** Twenty-one items over the twenty-three rows of the six spec cards:
     ///
     ///   · Light 7 (曝光 对比 高光 中间调 阴影 白色 黑色) — one item each;
     ///   · Color 2 (自然饱和 饱和) — one item each;
     ///   · 校正 5 (色差 R/B + 暗角 block) — 2 row items + the 3-row 暗角 block;
     ///   · 细节 8 (纹理 清晰度 去噪 去彩噪 + 锐化四参) — one item each;
-    ///   · 效果 5 (去雾 + 颗粒 block's 4) — 1 row item + the 4-row 颗粒 block.
+    ///   · 效果 1 (去雾).
     ///
     /// The order is the `allCases` order of the children it names, so the sheet's parameter rows read
     /// in the panel's order without a second sort key.
@@ -82,8 +82,6 @@ enum CopyRowCoverage {
         .sharpenMasking: .row(\.sharpen.masking),
 
         .dehaze: .row(\.effects.dehaze),
-        // Same rule as 暗角: 颗粒数量/大小/粗糙度/种子 are one look.
-        .grain: .block(.grain),
     ]
 
     /// Where `selector` lands, or `nil` when the panel draws nothing for it — the state a stale child
@@ -134,7 +132,7 @@ extension EditSnapshotChild {
     ///
     ///   · an item over one row takes that row's `ToneRow.title`, byte for byte — 白色, 黑色,
     ///     自然饱和, 饱和, 色差 R … all of them the panel's words, not the sheet's;
-    ///   · an item over a whole block takes the block's name (`BlockGroup.title` — 暗角 / 颗粒), which
+    ///   · an item over a whole block takes the block's name (`BlockGroup.title` — 暗角), which
     ///     lives beside the rows it covers;
     ///   · a child of a card with no row table keeps `standaloneTitle`, whose strings sit beside the
     ///     body that draws them.

@@ -187,16 +187,16 @@ final class PanelResetTests: XCTestCase {
         XCTAssertEqual(session.edit.effects.vignetteMidpoint, neutral.vignetteMidpoint, accuracy: 1e-12)
         XCTAssertFalse(resets.group(.correction), "nothing left to reset → no empty snapshot")
 
-        // 效果 卡不再碰暗角：只复位它自己那七行。
+        // 效果 卡不再碰暗角：只复位去雾。
         session.applyEdit { model in
             model.effects.vignetteAmount = -40
-            model.effects.grain = 35
+            model.effects.dehaze = 35
         }
         XCTAssertTrue(session.commitEdit(label: "效果"))
         XCTAssertTrue(resets.group(.effects))
         XCTAssertEqual(session.edit.effects.vignetteAmount, -40, accuracy: 1e-12,
                        "暗角 belongs to 校正 now — 效果's double-click must leave it alone")
-        XCTAssertEqual(session.edit.effects.grain, EditModel.neutral.effects.grain, accuracy: 1e-12)
+        XCTAssertEqual(session.edit.effects.dehaze, EditModel.neutral.effects.dehaze, accuracy: 1e-12)
     }
 
     /// 这里把两条路径都跑一遍：`group(.light)` 是 1，逐字段循环是 7。前者一旦被改成后者，第一条

@@ -466,14 +466,7 @@ public enum XMPWriter {
         // 134: 圆度 has no field and is **not mapped** — the vignette is always circular. An imported
         // `crs:PostCropVignetteRoundness` is ignored (there is no matching document key), and this
         // writer deliberately emits none: the shape is not a parameter any more.
-        // 2026-10-28: the two shape keys Lightroom has lived in since CS6 and this document had no
-        // field for — `crs:GrainSize` (0…100, LR default 25) is 颗粒大小 and `crs:GrainFrequency`
-        // (0…100, LR default 50) is 颗粒粗糙度: LR's "frequency" *is* the roughness control.
-        // Defaults are omitted, so a document that never touched grain writes exactly the one
-        // `crs:GrainAmount` key it wrote before.
-        try write(metadata, "crs:GrainSize", e.grainSize == 25 ? nil : number(e.grainSize), &report)
-        try write(metadata, "crs:GrainFrequency", e.grainRoughness == 50 ? nil : number(e.grainRoughness), &report)
-        try write(metadata, "crs:GrainAmount", zeroOrNil(e.grain), &report)
+        // Film grain has no Lightroom equivalent. Never export the retired Effects values.
         // 2026-10-28 (P0-6): Lightroom's Presence triple — `crs:Texture` / `crs:Clarity` /
         // `crs:Dehaze` are the same −100…100 travels this document stores, so the mapping is the
         // number itself. Absent at 0, like every other default, so a document that never used them

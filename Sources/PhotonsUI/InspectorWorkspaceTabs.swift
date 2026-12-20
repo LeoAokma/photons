@@ -80,7 +80,7 @@ public enum InspectorWorkspace: String, CaseIterable, Identifiable, Hashable, Se
         switch self {
         case .adjust:
             // Everything the panel had before this workspace existed.
-            // 2026-10-28: 效果 (暗角 + 颗粒) joined the workspace — the last editing card.
+            // 2026-10-28: 效果 joined the workspace — the last editing card.
             // 2026-10-28: 黑白 (S3.4) **left** this workspace — the user moved it into 色彩 with HSL
             // and 色彩分级 («黑白移动到色彩栏，不放在调整中»), which is also where its subject lives.
             // 081 (2026-10-28): 预设 **left the panel entirely** — 「预设卡片删掉，系统顶部菜单栏出现预设」.

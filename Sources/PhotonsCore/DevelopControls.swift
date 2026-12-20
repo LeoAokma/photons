@@ -45,16 +45,6 @@ public enum DevelopControls {
         DevelopControl(id: "effects.vignetteFeather", title: L10n.tr("a3382c24d9e9"), range: 0 ... 100, format: "%.0f",
                 keyPath: \.effects.vignetteFeather, linear: true),
     ] }
-    public static var grainRows: [DevelopControl] { [
-        DevelopControl(id: "effects.grain", title: L10n.tr("a08cd6ad31a2"), range: 0 ... 100, format: "%.0f",
-                keyPath: \.effects.grain),
-        DevelopControl(id: "effects.grainSize", title: L10n.tr("b5d27bfa565b"), range: 0 ... 100, format: "%.0f",
-                keyPath: \.effects.grainSize),
-        DevelopControl(id: "effects.grainRoughness", title: L10n.tr("4208ff3a2c8b"), range: 0 ... 100, format: "%.0f",
-                keyPath: \.effects.grainRoughness),
-        DevelopControl(id: "effects.grainSeed", title: L10n.tr("5e20fc223736"), range: 0 ... 999, format: "%.0f",
-                keyPath: \.effects.grainSeed, quantum: 1),
-    ] }
     public static var textureClarityRows: [DevelopControl] { [
         DevelopControl(id: "effects.texture", title: L10n.tr("262348fa5f3e"), range: -100 ... 100, format: "%.0f",
                 keyPath: \.effects.texture),

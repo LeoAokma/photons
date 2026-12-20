@@ -83,6 +83,17 @@ final class XMPTests: XCTestCase {
 
     // MARK: - X-01 / X-02: identity writes no keys (R1)
 
+    func testLegacyAndSimulatedGrainNeverRequestExtraLightroomGrain() throws {
+        var edit = EditModel(film: .init(stock: .portra400, grain: true))
+        edit.effects.grain = 60
+        edit.effects.grainSize = 70
+        edit.effects.grainRoughness = 40
+        let (metadata, _) = try reparse(edit)
+        for path in ["crs:GrainAmount", "crs:GrainSize", "crs:GrainFrequency"] {
+            XCTAssertNil(XMPReadback.tag(metadata, path))
+        }
+    }
+
     func testX01NeutralWritesOnlyDeclarations() throws {
         let (m, report) = try reparse(.neutral)
         let paths = XMPReadback.paths(m)

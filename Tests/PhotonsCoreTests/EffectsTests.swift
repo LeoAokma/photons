@@ -3,28 +3,7 @@ import Metal
 import CryptoKit
 import PhotonsCore
 
-/// 2026-10-28 — the 效果 card at the pixel level: 暗角 (S3c, which had a kernel and no UI) and 颗粒
-/// (S3.7, which had neither).
-///
-/// Everything is measured on the **shipped** kernels through the shipped graph, on a synthetic
-/// 1500×2731 = 4.10 Mpx frame — the size of the reference fixture's canvas and the number the frame
-/// budget is written against (16.7 ms). Synthetic rather than the user's DNG on purpose: the
-/// assertions here are ratios and variances of a *flat* field, and a flat field is the only input
-/// where "the corner lost 50 %" and "the grain's σ is this" are unambiguous. The suite therefore
-/// never skips.
-///
-/// What is pinned:
-///
-///   1. **中性 = 零像素变化.** A document with no effects renders the pre-S3.7 stage list (seven
-///      passes, no S3.7 link in the key chain), and its frame is byte-identical to the same document
-///      whose effects group was explicitly reset to `.identity` — the card stores no second state.
-///   2. **暗角 50 / 100:** four corners ≥ 25 % darker, centre < 2 %.
-///   3. **中点** moves the 50 % ring to the pixel the kernel's own arithmetic predicts.
-///   4. **颉粒 size × roughness** 3 × 3: Laplacian variance and visual amplitude, both monotone.
-///   5. **确定性:** same seed twice → same sha; another seed → another sha.
-///   6. **开销:** ms for one 4.10 Mpx frame carrying both stages.
-///   7. **文档/键:** one parameter = one history entry, `documentHash` moves, decode inputs do not,
-///      and the seed is in the render key.
+/// Vignette and legacy edit compatibility. FilmRenderTests covers active grain.
 final class EffectsTests: XCTestCase {
 
     /// 4.10 Mpx — the reference canvas (`1500 × 2731`).
@@ -127,49 +106,6 @@ final class EffectsTests: XCTestCase {
             ("左下", (0, h - ch, cw, ch)),
             ("右下", (w - cw, h - ch, cw, ch)),
         ], centre: (w / 2 - w / 20, h / 2 - h / 20, w / 10, h / 10))
-    }
-
-    /// Laplacian variance of the luma of a central patch, in sRGB code units. One number for 「高频能
-    /// 量」: a 4-neighbour Laplacian kills everything a smooth field has, so on a flat frame it is the
-    /// grain's energy and nothing else.
-    private func laplacianVariance(_ image: DisplayImage, size: Int = 512) -> Double {
-        let x0 = max(1, image.width / 2 - size / 2)
-        let y0 = max(1, image.height / 2 - size / 2)
-        func luma(_ x: Int, _ y: Int) -> Double {
-            let o = (y * image.width + x) * 4
-            return 0.2126 * Double(image.rgba[o])
-                + 0.7152 * Double(image.rgba[o + 1])
-                + 0.0722 * Double(image.rgba[o + 2])
-        }
-        var values: [Double] = []
-        values.reserveCapacity(size * size)
-        for y in y0..<(y0 + size) {
-            for x in x0..<(x0 + size) {
-                values.append(4 * luma(x, y) - luma(x - 1, y) - luma(x + 1, y)
-                              - luma(x, y - 1) - luma(x, y + 1))
-            }
-        }
-        let mean = values.reduce(0, +) / Double(values.count)
-        let variance = values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(values.count)
-        return variance
-    }
-
-    /// σ of `grained − neutral` over a central patch, in 8-bit codes — the visual amplitude.
-    private func amplitudeCodes(_ grained: DisplayImage, _ neutral: DisplayImage, size: Int = 512) -> Double {
-        let x0 = max(0, grained.width / 2 - size / 2)
-        let y0 = max(0, grained.height / 2 - size / 2)
-        var sum = 0.0, sumSq = 0.0
-        var n = 0
-        for y in y0..<min(y0 + size, grained.height) {
-            for x in x0..<min(x0 + size, grained.width) {
-                let d = (code(grained, x, y) - code(neutral, x, y)) * 255
-                sum += d
-                sumSq += d * d
-                n += 1
-            }
-        }
-        let mean = sum / Double(max(n, 1))
-        return (sumSq / Double(max(n, 1)) - mean * mean).squareRoot()
     }
 
     /// The document hash the smoke runner uses: the canonical JSON's sha. A document edit must move it.
@@ -463,127 +399,26 @@ final class EffectsTests: XCTestCase {
         XCTAssertEqual(a.sha256(), b.sha256(), "带旧圆度字段的文档必须与纯圆模型逐字节相同")
     }
 
-    // MARK: - 3. 颉粒：size × roughness
-
-    /// 3 × 3 at amount 100. Two numbers per cell: **Laplacian variance** of the luma (「高频能量」,
-    /// code² × 16) and **σ of the difference against the neutral frame** (the visual amplitude, in
-    /// 8-bit codes). Size must lower the frequency (variance down as the cell grows), roughness must
-    /// raise it (more of the finer octave) — and neither may move the amplitude much, because they are
-    /// shape controls, not amount controls.
-    func testGrainSizeAndRoughnessShapeTheNoiseWhileAmountSetsItsAmplitude() throws {
-        let graph = try makeGraph(flat())
-        let neutral = try render(graph, .neutral)
-        let baseVariance = laplacianVariance(neutral)
-
-        struct Cell { let size: Double; let roughness: Double; let variance: Double; let amplitude: Double }
-        var cells: [Cell] = []
-
-        for size in [0.0, 50.0, 100.0] {
-            for roughness in [0.0, 50.0, 100.0] {
-                var edit = EditModel.neutral
-                edit.effects.grain = 100
-                edit.effects.grainSize = size
-                edit.effects.grainRoughness = roughness
-                let frame = try render(graph, edit)
-                let variance = laplacianVariance(frame)
-                cells.append(Cell(size: size, roughness: roughness, variance: variance,
-                                  amplitude: amplitudeCodes(frame, neutral)))
-            }
+    func testLegacyGrainRoundTripsWithoutASecondPassWithOrWithoutFilm() throws {
+        let graph = try makeGraph(flat(width: 300, height: 200))
+        for film in [FilmSettings.identity, FilmSettings(stock: .portra400, grain: true)] {
+            let clean = EditModel(film: film)
+            var old = clean
+            old.effects.grain = 100
+            old.effects.grainSize = 85
+            old.effects.grainRoughness = 70
+            old.effects.grainSeed = 73
+            let restored = try JSONDecoder().decode(EditModel.self, from: JSONEncoder().encode(old))
+            XCTAssertEqual(restored.effects, old.effects)
+            XCTAssertFalse(restored.renderStages.contains(.grain))
+            XCTAssertEqual(restored.renderInputs.key, clean.renderInputs.key)
+            XCTAssertEqual(try render(graph, restored).rgba, try render(graph, clean).rgba)
+            XCTAssertEqual(EditSnapshot.capture(restored).applied(to: .neutral).effects, .identity)
         }
-
-        for c in cells {
-            print(String(format: "GRAIN size %3.0f · rough %3.0f · laplacianVar %10.4f · σ %5.2f codes",
-                         c.size, c.roughness, c.variance, c.amplitude))
-        }
-        print(String(format: "GRAIN flat frame baseline laplacianVar %.6f", baseVariance))
-
-        // Size: bigger grain = less high-frequency energy, at every roughness.
-        for roughness in [0.0, 50.0, 100.0] {
-            let column = cells.filter { $0.roughness == roughness }.sorted { $0.size < $1.size }
-            XCTAssertGreaterThan(column[0].variance, column[1].variance,
-                                 "size 0 必须比 size 50 高频能量高（rough \(Int(roughness))）")
-            XCTAssertGreaterThan(column[1].variance, column[2].variance,
-                                 "size 50 必须比 size 100 高频能量高（rough \(Int(roughness))）")
-        }
-        // Roughness: more of the finer octave = more high-frequency energy, at every size.
-        for size in [0.0, 50.0, 100.0] {
-            let row = cells.filter { $0.size == size }.sorted { $0.roughness < $1.roughness }
-            XCTAssertLessThan(row[0].variance, row[1].variance,
-                              "roughness 0→50 必须让高频能量上升（size \(Int(size))）")
-            XCTAssertLessThan(row[1].variance, row[2].variance,
-                              "roughness 50→100 必须让高频能量上升（size \(Int(size))）")
-        }
-        // Amplitude is the amount's job: one amount, so every cell's σ stays in one band.
-        let amplitudes = cells.map(\.amplitude)
-        let minA = try XCTUnwrap(amplitudes.min()), maxA = try XCTUnwrap(amplitudes.max())
-        XCTAssertGreaterThan(minA, 5, "amount 100 的 σ 必须可见（\(String(format: "%.2f", minA)) codes）")
-        XCTAssertLessThan(maxA / minA, 2.0,
-                          "size/roughness 是形状控制，不该让幅度翻倍（\(String(format: "%.2f…%.2f", minA, maxA))）")
-    }
-
-    /// 数量 0 = no grain at all; 50 = half of 100's σ. The **linear** control, so the amplitude numbers
-    /// above are attributable to `amount` rather than to a shape accident.
-    func testGrainAmountIsTheAmplitudeControl() throws {
-        let graph = try makeGraph(flat(width: 600, height: 600))
-        let neutral = try render(graph, .neutral)
-
-        var sigmas: [Double: Double] = [:]
-        for amount in [0.0, 25.0, 50.0, 100.0] {
-            var edit = EditModel.neutral
-            edit.effects.grain = amount
-            let frame = try render(graph, edit)
-            if amount == 0 {
-                XCTAssertEqual(frame.sha256(), neutral.sha256(), "数量 0 必须逐字节等于无颗粒")
-            }
-            sigmas[amount] = amplitudeCodes(frame, neutral, size: 400)
-        }
-        for (amount, sigma) in sigmas.sorted(by: { $0.key < $1.key }) {
-            print(String(format: "GRAIN AMOUNT %3.0f · σ %.2f codes", amount, sigma))
-        }
-        XCTAssertEqual(sigmas[0] ?? -1, 0, accuracy: 1e-9)
-        XCTAssertEqual((sigmas[50] ?? 0) / max(sigmas[100] ?? 1, 1e-9), 0.5, accuracy: 0.08,
-                       "数量是线性的：50 的 σ 应是 100 的一半")
-    }
-
-    // MARK: - 4. 确定性
-
-    /// The seed is the only free variable, and it is **in the key**: same seed twice → identical bytes
-    /// (two independent renders, no cache), another seed → different bytes.
-    func testSameSeedIsByteIdenticalAndAnotherSeedIsNot() throws {
-        let graph = try makeGraph(flat(width: 900, height: 700))
-
-        func frame(seed: Double) throws -> DisplayImage {
-            var edit = EditModel.neutral
-            edit.effects.grain = 40
-            edit.effects.grainSeed = seed
-            return try render(graph, edit)
-        }
-
-        let a = try frame(seed: 7)
-        let b = try frame(seed: 7)
-        let c = try frame(seed: 8)
-
-        XCTAssertEqual(a.sha256(), b.sha256(), "同一个种子两次渲染必须逐位一致")
-        XCTAssertNotEqual(a.sha256(), c.sha256(), "换种子必须换像素")
-
-        // …and the seed reaches the render key, not just the uniform.
-        var s7 = EditModel.neutral
-        s7.effects.grain = 40
-        s7.effects.grainSeed = 7
-        var s8 = s7
-        s8.effects.grainSeed = 8
-        let size = ImageSize(width: 900, height: 700)
-        let l7 = RenderKeyChain.links(identity: "seed", sourceSize: size, canvas: size, content: size,
-                                      edit: s7, display: DisplayOptions(headroom: 1))
-        let l8 = RenderKeyChain.links(identity: "seed", sourceSize: size, canvas: size, content: size,
-                                      edit: s8, display: DisplayOptions(headroom: 1))
-        XCTAssertNotNil(l7.grain)
-        XCTAssertNotEqual(l7.grain, l8.grain, "种子必须在 S3.7 的键里")
-        XCTAssertNotEqual(l7.display, l8.display, "…并且必须传到最后一段（display 由它种下）")
-        XCTAssertEqual(l7.vignette, l8.vignette, "种子不该移动 S3c —— 它不读这个数")
-
-        print("SEED · 7×2 → \(a.sha256().prefix(16))… == \(b.sha256().prefix(16))… · "
-              + "8 → \(c.sha256().prefix(16))… · key \(String(l7.grain!.suffix(24)))…")
+        let oldPreset = Data(#"{"effects":{"grain":100,"dehaze":20}}"#.utf8)
+        let pasted = try JSONDecoder().decode(EditSnapshot.self, from: oldPreset).applied(to: .neutral)
+        XCTAssertEqual(pasted.effects.grain, 0)
+        XCTAssertEqual(pasted.effects.dehaze, 20)
     }
 
     // MARK: - 5. 开销
@@ -599,10 +434,7 @@ final class EffectsTests: XCTestCase {
 
         var vignetteOnly = EditModel.neutral
         vignetteOnly.effects.vignetteAmount = -50
-        var grainOnly = EditModel.neutral
-        grainOnly.effects.grain = 40
-        grainOnly.effects.grainSize = 25
-        grainOnly.effects.grainRoughness = 50
+        let grainOnly = EditModel(film: .init(stock: .portra400, grain: true))
         var both = grainOnly
         both.effects.vignetteAmount = -50
 
@@ -690,8 +522,6 @@ final class EffectsTests: XCTestCase {
                        "键里写的必须是核实际哈希的那个整数")
     }
 
-    /// The 效果 card and the pipeline agree about what exists: 颗粒 0 has no S3.7 stage, 1 has one, and
-    /// a vignette-only document keeps the seven-pass list (S3c is unconditional, S3.7 is not).
     func testStageListFollowsTheValues() {
         XCTAssertEqual(EditModel.neutral.effects.hasGrain, false)
         XCTAssertFalse(RenderStage.pipeline(hasMasks: false).contains(.grain))
@@ -706,15 +536,8 @@ final class EffectsTests: XCTestCase {
         var grainOnly = EditModel.neutral
         grainOnly.effects.grain = 1
         XCTAssertEqual(grainOnly.changedStages(from: .neutral), [.grain])
-        XCTAssertTrue(grainOnly.hasGrain)
-
-        // The render-inputs key is the document's "did anything render-relevant move" string: a
-        // document with no grain must not gain a segment for a stage it does not have (§3.2).
-        XCTAssertFalse(EditModel.neutral.renderInputs.key.contains("s3.7-grain"))
-        var grained = EditModel.neutral
-        grained.effects.grain = 1
-        XCTAssertTrue(grained.renderInputs.key.contains("s3.7-grain"))
-        XCTAssertNotEqual(grained.renderInputs.key, EditModel.neutral.renderInputs.key)
+        XCTAssertFalse(grainOnly.hasGrain)
+        XCTAssertEqual(grainOnly.renderInputs.key, EditModel.neutral.renderInputs.key)
 
         // S3.7 runs after S3c and before S4 — the order is the array, so it is checkable.
         let order = RenderStage.order

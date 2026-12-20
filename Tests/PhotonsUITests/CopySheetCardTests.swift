@@ -60,6 +60,7 @@ final class CopySheetCardTests: XCTestCase {
         a.curve.white = [CurvePoint(0, 0), CurvePoint(1, 1.2), CurvePoint(2, 2)]
         a.effects.vignetteAmount = -20
         a.effects.grain = 12
+        a.effects.dehaze = 15
         a.effects.clarity = 8
         a.detail.sharpening = 40
         return a
@@ -386,10 +387,11 @@ final class CopySheetCardTests: XCTestCase {
         XCTAssertEqual(applied.light.exposure, 0.7, "别的卡的数值一个都没动")
         XCTAssertEqual(applied.light.temperature, 4300)
         XCTAssertEqual(applied.color.saturation, 12)
-        // 164: 效果 is 去雾 + 颗粒 only; 暗角 and 纹理/清晰度 are 校正/细节 now.
+        // 164: 效果 is 去雾 only; 暗角 and 纹理/清晰度 are 校正/细节 now.
         XCTAssertEqual(applied.effects.vignetteAmount, 0, "暗角不在效果卡里")
         XCTAssertEqual(applied.effects.clarity, 0, "清晰度不在效果卡里")
-        XCTAssertEqual(applied.effects.grain, 12)
+        XCTAssertEqual(applied.effects.dehaze, 15)
+        XCTAssertEqual(applied.effects.grain, 0)
 
         // ⑧ 复制与保存预设不写历史、不改文档.
         XCTAssertEqual(try Catalog.encode(live.edit), before, "保存预设没有改文档")

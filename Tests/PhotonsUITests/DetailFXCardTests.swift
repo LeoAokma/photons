@@ -7,7 +7,7 @@ import PhotonsCore
 
 /// 164 — the **new 细节 card**: 纹理 / 清晰度 (moved from 效果) and the two denoises.
 ///
-/// 开发 holds the RAW decode amounts (031's four + 去摩尔纹); 效果 keeps only 去雾 + 颗粒. These tests
+/// 开发 holds the RAW decode amounts (031's four + 去摩尔纹); 效果 keeps only 去雾. These tests
 /// pin the card's contents, its reset scope, and that the two new sliders reach the document.
 @MainActor
 final class DetailFXCardTests: XCTestCase {
@@ -72,7 +72,7 @@ final class DetailFXCardTests: XCTestCase {
         // default; 50 is the strength a user drags to), so the group reset returns to 0.
         XCTAssertEqual(session.edit.effects.nonBayerLuminanceNR, 0)
         XCTAssertEqual(session.edit.effects.nonBayerColorNR, 0)
-        XCTAssertEqual(session.edit.effects.grain, 30, "颗粒属于效果卡，不被细节卡复位")
+        XCTAssertEqual(session.edit.effects.grain, 30, "保留旧颗粒字段，不被细节卡复位")
         XCTAssertEqual(session.history.count, before + 1)
         XCTAssertEqual(session.history.currentSnapshot?.label, "细节")
         XCTAssertFalse(resets.group(.detailFX), "已经在默认值就不再写")
@@ -121,7 +121,6 @@ final class DetailFXCardTests: XCTestCase {
         XCTAssertEqual(payload.effects?.nonBayerLuminanceNR, 40)
         XCTAssertNil(payload.effects?.nonBayerColorNR)
         XCTAssertNil(payload.effects?.texture)
-        XCTAssertNil(payload.effects?.grain, "颗粒属于效果卡，不在这个载荷里")
 
         var target = EditModel.neutral
         target.effects.texture = 5

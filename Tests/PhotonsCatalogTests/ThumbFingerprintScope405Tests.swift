@@ -181,6 +181,11 @@ final class ThumbFingerprintScope405Tests: XCTestCase {
     func testEveryStageAppearsInTheVersionSegmentWhenTheDocumentUsesIt() {
         for stage in RenderStage.order {
             let document = self.document(running: stage)
+            if stage == .grain {
+                XCTAssertFalse(document.renderStages.contains(.grain))
+                XCTAssertEqual(ThumbRecipe.editFingerprint(document), ThumbRecipe.editFingerprint(.neutral))
+                continue
+            }
             guard document.renderStages.contains(stage) else {
                 XCTFail("fixture for \(stage.rawValue) does not make the stage run")
                 continue

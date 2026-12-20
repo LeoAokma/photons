@@ -117,19 +117,19 @@ final class CopySheetCoverageTests: XCTestCase {
         XCTAssertTrue(EditSnapshotSection.calibration.children.isEmpty,
                       "校准 的 children 必须为空，否则「卡行复制全部」的说法就不成立")
 
-        // Totals: 34 spec rows; 校准's 7 are the card's, the other 27 are claimed exactly once.
-        XCTAssertEqual(lines.map(\.panelRows).reduce(0, +), 34, "六张 spec 卡共 34 行")
-        XCTAssertEqual(lines.map(\.items).reduce(0, +), 22, "22 个复制项")
+        // Totals: 30 spec rows; 校准's 7 are the card's, the other 23 are claimed exactly once.
+        XCTAssertEqual(lines.map(\.panelRows).reduce(0, +), 30, "六张 spec 卡共 30 行")
+        XCTAssertEqual(lines.map(\.items).reduce(0, +), 21, "21 个复制项")
         let selectors = CopyRowCoverage.selectors
         let singles = selectors.values.filter { !$0.isBlock }.count
         let groups = selectors.values.filter { $0.isBlock }
         XCTAssertEqual(singles, 20, "20 个单行项")
-        XCTAssertEqual(groups.count, 2, "两个整块项：暗角 / 颗粒")
+        XCTAssertEqual(groups.count, 1, "整块项只剩暗角")
         let groupRows = groups.reduce(0) { total, selector in
             total + (CopyRowCoverage.placement(of: selector)?.rows.count ?? 0)
         }
-        XCTAssertEqual(groupRows, 7, "暗角 3 + 颗粒 4")
-        XCTAssertEqual(singles + groupRows, 27, "校准 之外 27 行，一项不落")
+        XCTAssertEqual(groupRows, 3, "暗角 3")
+        XCTAssertEqual(singles + groupRows, 23, "校准 之外 23 行，一项不落")
 
         // 标题逐字节相同 — a single-row item's label IS its row's label.
         var checked: [String] = []
@@ -183,7 +183,7 @@ final class CopySheetCoverageTests: XCTestCase {
         XCTAssertFalse(EditSnapshotChild.allCases.contains { $0.rawValue == "highlightRecovery" },
                        "`highlightRecovery` 这个 child 已经从清单移除")
         XCTAssertFalse(EditSnapshotChild.allCases.contains { $0.title == "高光恢复" })
-        XCTAssertEqual(EditSnapshotChild.allCases.count, 48, "49 → 48：Light 卡上本来就没有那一行")
+        XCTAssertEqual(EditSnapshotChild.allCases.count, 47, "旧颗粒退出复制清单")
         print("ITEMS · \(EditSnapshotChild.allCases.count) children · "
               + "\(CopyRowCoverage.selectors.count) on spec cards · "
               + "\(EditSnapshotChild.allCases.count - CopyRowCoverage.selectors.count) on their own bodies")
@@ -316,11 +316,8 @@ final class CopySheetCoverageTests: XCTestCase {
         XCTAssertEqual(view.childCheckboxes[.vignette]?.title, "暗角")
         XCTAssertEqual(view.childCheckboxes[.vignette]?.toolTip,
                        "只复制这一组：暗角 / 暗角中点 / 暗角羽化（校正 卡）")
-        XCTAssertEqual(view.childCheckboxes[.grain]?.title, "颗粒")
-        XCTAssertEqual(view.childCheckboxes[.grain]?.toolTip,
-                       "只复制这一组：颗粒数量 / 颗粒大小 / 颗粒粗糙度 / 种子（效果 卡）")
-        print("SHEET · Light \(lightRows) · 暗角 \(view.childCheckboxes[.vignette]?.title ?? "-")"
-              + " · 颗粒 \(view.childCheckboxes[.grain]?.title ?? "-")")
+        XCTAssertFalse(view.childCheckboxes.values.contains { $0.title == "颗粒" })
+        XCTAssertEqual(EditSnapshotSection.effects.children, [.dehaze])
     }
 
     // MARK: - helpers

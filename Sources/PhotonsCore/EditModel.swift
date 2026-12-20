@@ -410,9 +410,7 @@ public struct EditModel: Sendable, Equatable, Codable {
     /// dragged before a sample both keep the pre-140 pipeline, key chain and pixels byte for byte.
     public var hasPointColor: Bool { color.hasPointColor }
 
-    /// 2026-10-28: does S3.7 exist for this document? Judged **by value** (the grain amount is above
-    /// zero), exactly the way `hasHSL` judges S3.6 — a stage present but neutral would move the trace
-    /// and the key chain for nothing.
+    /// Legacy S3.7 is retired. Film grain runs inside the film stage.
     public var hasGrain: Bool { effects.hasGrain }
 
     /// 179: does S1 run the **calibrated** instantiation? Judged **by value** — all seven numbers at 0
@@ -1156,10 +1154,9 @@ public struct EditModel: Sendable, Equatable, Codable {
             return effects.keyString
 
         case .grain:
-            // 2026-10-28: S3.7's own material — amount, size, roughness and the seed (as the integer
-            // the kernel hashes). Same shape as `.hsl`/`.localColor`: a stage key that names the values
-            // it reads cannot silently stop tracking them, and a seed change must move it.
-            return effects.grainKeyString
+            // Retain the neutral fingerprint for unaffected images. A legacy
+            // nonzero amount must miss its old, visibly grained thumbnail.
+            return EffectsGroup.identity.grainKeyString
 
         case .grade:
             // 2026-10-28 (P0 色彩分级): S3.8's own material — the nine numbers and nothing else. Same
@@ -2920,11 +2917,7 @@ public struct DetailGroup: Sendable, Equatable, Codable {
 /// The vignette is always circular (134, user 2026-10-29): the removed 圆度 field is an unknown key
 /// to this decoder and is ignored, so an old document still opens and renders with the pure-circle
 /// model.
-///   · `grain` 0…100 — the grain's **amount** (standard deviation): 0 = no grain, and then S3.7 is not
-///     encoded at all;
-///   · `grainSize` 0…100 — the cell, in frame fractions;
-///   · `grainRoughness` 0…100 — the weight of the finer octave;
-///   · `grainSeed` 0…999 — the hash's only free variable (see `grainSeedValue`);
+/// The four schema-7 grain values survive round trips for older editors only.
 ///   · `texture` −100…100 — S3.9's fine band (2…8 px), the guided filter's residual at a small radius;
 ///   · `clarity` −100…100 — S3.9's mid band (a few percent of the frame), the same residual at a radius
 ///     the kernel derives from the frame — local contrast without the halo a plain unsharp draws;
@@ -2979,10 +2972,8 @@ public struct EffectsGroup: Sendable, Equatable, Codable {
         return min(max(Int(grainSeed.rounded()), 0), 999)
     }
 
-    /// Does S3.7 exist for this document? Judged **by value** (the amount is above zero), exactly the
-    /// way `hasHSL` judges S3.6 — a stage that is present but neutral would move the trace and the key
-    /// chain for nothing, and a document with no grain must keep the pre-S3.7 chain byte for byte.
-    public var hasGrain: Bool { grain > 0 }
+    /// Old edits must never add an invisible second layer of grain.
+    public var hasGrain: Bool { false }
 
     /// Does S3.9 exist for this document? Judged **by value**: 纹理 / 清晰度 non-zero.
     /// 566-A moved 去噪 / 去彩噪 to the scene-linear S1.5 GMW pass, so they no longer summon this

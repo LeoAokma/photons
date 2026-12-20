@@ -165,21 +165,12 @@ public struct InspectorView: View {
         case correction
         /// 164 — **细节** (the new card): 纹理 / 清晰度 (moved from 效果) + 去噪 /
         /// 去彩噪 (new, S3.9). The user's split (2026-10-30): 开发 is the RAW decode flow,
-        /// 细节 is the display-referred detail/noise work, 效果 is only 去雾 + 颗粒.
+        /// 细节 is the display-referred detail/noise work, 效果 is only 去雾.
         ///
         /// It sits directly after 校正 and before 效果 — the panel's own order, and the one the
         /// ticket names: 开发 → 校正 → 细节 → 效果.
         case detailFX
-        /// 2026-10-28: **效果** — 去雾 (S1.9) + 颗粒 (S3.7), Lightroom's Effects card.
-        /// 暗角 (S3c) **不在**效果卡 —— 它在 **校正** 卡（与色差 R/B 同卡，
-        /// `correctionRows = caRows + vignetteRows`）。2026-10-30 用户指出「多个文档口径不统一」，
-        /// 这里按 `PanelCardSpec.correctionCard` 的实现写，别再改回「暗角在效果」。
-        ///
-        /// After 曲线, and the position is the pipeline's own order rather than a preference:
-        /// Light → Color → 细节/解码 → 曲线 → 效果 are the render stages in execution order, and the last
-        /// two act on the finished picture (S1.7 bends the scene-linear signal, S3c/S3.7 the
-        /// display-referred frame).
-        ///
+        /// 效果只调去雾，颗粒由胶片模拟控制。
         /// **081 (2026-10-28): the 预设 card is gone.** It was never a parameter card — it wrote the
         /// others — and the user replaced it with a top-level 预设 menu plus the copy sheet's
         /// 保存为预设… (「预设卡片删掉，系统顶部菜单栏出现预设」). Deleting the case rather than hiding it
@@ -1550,35 +1541,6 @@ public struct InspectorView: View {
         }
     }
 
-    /// 2026-10-28 — **效果**: 纹理 / 清晰度 / 去雾 + 颗粒 — Lightroom's Effects card, and the
-    /// Presence triple 078 P0-6 was missing.
-    ///
-    /// **暗角的三行不在这张卡里**（2026-10-30 更正）：它们在 **校正** 卡，
-    /// `correctionRows = caRows + vignetteRows`，见 `PanelCardSpec.correctionCard`。
-    /// 这里原先的注释把暗角算进了效果卡，与实现不符；用户指出「多个文档口径不统一」后按代码改正。
-    ///
-    /// ```text
-    /// 纹理       −100…100       S3.8: the guided-filter residual in the 2…8 px band
-    /// 清晰度     −100…100       S3.8: the same residual at a few percent of the frame
-    /// 去雾       −100…100       S3.8: dark channel prior; negative adds the veil back
-    /// ─────────────────────────
-    /// 颗粒数量      0…100         S3.7: the grain's standard deviation, 0 = no grain
-    /// 颗粒大小      0…100         the cell, in frame fractions
-    /// 颗粒粗糙度    0…100         how much of the finer octave is mixed in
-    /// 种子          0…999         the hash's only free variable
-    /// ```
-    ///
-    /// **One card, not two.** The two blocks are the pipeline's S3.8 and S3.7 and could have been
-    /// split, but the ask was Lightroom's Effects *card*, and the user resets the card as one thing —
-    /// one double-click on 「效果」 puts all seven numbers back in **one** snapshot. The `divider`
-    /// between the blocks is the only thing the split is worth: it says "two stages" without making
-    /// the user find a second card for a look that is one decision (detail shaped *and* grained).
-    ///
-    /// **The card stores nothing.** Every number comes from and goes to `effects` through
-    /// `effectsRows`' key paths — there is no second copy of a value here, no draft, no local mirror
-    /// of a default: the row range *is* the kernel's range and the row default *is*
-    /// `EditModel.neutral[keyPath:]`. A drag writes the document on every tick and commits one history
-    /// entry on release, like every other render card (`if !editing { session.commitEdit() }`).
     private var effectsCard: some View {
         toneCard(cardSpec(.effects))
     }
@@ -2068,15 +2030,6 @@ public struct InspectorView: View {
     /// a decode parameter and 071's red a scene-linear one; the card paints them red.
     public static let vignetteRows: [ToneRow] = sharedRows(DevelopControls.vignetteRows)
 
-    /// 2026-10-28 — the 效果 card's 颗粒 block: S3.7's four numbers (`s3_7_grain.metal`).
-    ///
-    /// 颗粒数量 is the pre-existing `effects.grain` field (Lightroom's `crs:GrainAmount`), which was
-    /// stored and not rendered until S3.7; the three beside it are the schema-7 fields. The seed is a
-    /// **whole-number grid** (`quantum: 1`) because the kernel hashes `grainSeedValue`, the rounded
-    /// integer — a document holding 3.7 hashes 4, and letting the field store 3.7 would be a number the
-    /// key and the pixels both silently disagree with.
-    public static let grainRows: [ToneRow] = sharedRows(DevelopControls.grainRows)
-
     /// 2026-10-28 (P0-6), 164 — the **开发** card's four decoder rows are drawn from
     /// `DetailAxis.panelOrder` (031 / 040 / 042); 去摩尔纹 is the fifth decoder amount and has its
     /// own row (`moireRow`) because it is not one of the four `DetailAxis` cases (164 keeps that
@@ -2109,8 +2062,7 @@ public struct InspectorView: View {
     public static let dehazeRows: [ToneRow] = sharedRows(DevelopControls.dehazeRows)
 
     /// The 效果 card's rows in draw order — 164 leaves it two blocks and **no detail rows**:
-    /// 去雾 (S1.9) then 颗粒 (S3.7).
-    public static var effectsRows: [ToneRow] { dehazeRows + grainRows }
+    public static var effectsRows: [ToneRow] { dehazeRows }
 
     /// The 校正 card's rows in draw order: the two CA ratios (S0) and the three vignette rows (116 —
     /// linear-domain lens-vignetting correction), all drawn red.
@@ -2132,7 +2084,7 @@ public struct InspectorView: View {
 
         /// The semantic block a row belongs to. The block order is the draw order, and every block
         /// after the first starts after a divider (校正: 色差 ─ 暗角; 细节: 纹理/清晰度 ─ 去噪;
-        /// 效果: 去雾 ─ 颗粒).
+        /// 效果: 去雾).
         public enum BlockGroup: String, Equatable, Sendable {
             case tone
             case ca
@@ -2140,7 +2092,6 @@ public struct InspectorView: View {
             case presence
             case noise
             case dehaze
-            case grain
             /// 185 — the 细节 card's 自研锐化 block (S3.10). Its own group, not `.presence`: the four
             /// numbers are a different stage with a different stage key, and a 纹理 drag must be able
             /// to say so.
@@ -2151,17 +2102,9 @@ public struct InspectorView: View {
             /// draw a name for it: 纹理/清晰度, 去噪/去彩噪, 色差 R/B, 去雾 and the 锐化 four are copied
             /// row by row, each row carrying its own name off `ToneRow.title`.
             ///
-            /// 暗角 and 颗粒 are the two blocks the clipboard has always copied whole (the three
-            /// vignette numbers — 「a vignette with a copied amount and an uncopied feather is another
-            /// look」 — and the four grain numbers). Their item needs one name, and joining the rows'
-            /// names is wider than the sheet's 200 pt column (`颗粒数量/颗粒大小/颗粒粗糙度/种子`), so
-            /// the name lives here, beside the rows it covers, in the panel's own vocabulary: 暗角 is
-            /// also the block's first row, 颗粒 is the 效果 card's (S3.7) own word for it. Renaming a
-            /// block renames the copy item — that is the point.
             public var title: String? {
                 switch self {
                 case .vignette: return L10n.tr("da89443e202b")
-                case .grain: return L10n.tr("b82bd426d236")
                 case .tone, .ca, .presence, .noise, .dehaze, .sharpen: return nil
                 }
             }
@@ -2211,7 +2154,7 @@ public struct InspectorView: View {
         }
 
         /// 325 — the block with this group on this card, for the copy sheet's two group items
-        /// (暗角 / 颗粒). `nil` when the card draws no such block.
+        /// (暗角). `nil` when the card draws no such block.
         public func block(group: BlockGroup) -> Block? {
             blocks.first { $0.group == group }
         }
@@ -2281,12 +2224,9 @@ public struct InspectorView: View {
             section: .calibration, group: .calibration,
             blocks: [Block(group: .tone, rows: InspectorView.calibrationRows)])
 
-        /// 164 — 效果 keeps only 去雾 and 颗粒. (179 landed the 校准 card above; this lane deleted
-        /// the depth row, so both sides of the conflict survive.)
         public static let effectsCard = PanelCardSpec(
             section: .effects, group: .effects,
-            blocks: [Block(group: .dehaze, rows: InspectorView.dehazeRows),
-                     Block(group: .grain, rows: InspectorView.grainRows)])
+            blocks: [Block(group: .dehaze, rows: InspectorView.dehazeRows)])
 
         /// The five spec cards, in panel order.
         public static let all: [PanelCardSpec] = [.lightCard, .colorCard, .calibrationCard,
@@ -3602,7 +3542,7 @@ public struct PanelResets {
         case correction
         /// 164: 细节 — 纹理 / 清晰度 / 去噪 / 去彩噪, one double-click.
         case detailFX
-        /// 2026-10-28: 效果 — 去雾 + 颗粒, one double-click (164 removed the detail rows).
+        /// 2026-10-28: 效果 — 去雾, one double-click (164 removed the detail rows).
         case effects
         /// 2026-10-28 (P0 色彩分级): 色彩分级 — the nine wheel numbers, one double-click.
         case colorGrading

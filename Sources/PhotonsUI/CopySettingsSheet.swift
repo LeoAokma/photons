@@ -364,7 +364,7 @@ final class CopySettingsAccessoryView: NSView {
     ///
     /// 325 — the label is `child.title`, which is the **panel row's own string** (or the block's name
     /// for the two group items). The tooltip spells out the rows a group item stands for, because
-    /// 暗角 / 颗粒 are one checkbox over three and four numbers respectively.
+    /// 暗角 is one checkbox for three numbers.
     private func childRow(_ child: EditSnapshotChild, index: Int) -> NSView {
         let box = NSButton(checkboxWithTitle: child.title,
                            target: self, action: #selector(toggledChild(_:)))
