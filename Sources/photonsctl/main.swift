@@ -35,7 +35,7 @@ let valueFlags: Set<String> = [
     "--search", "--keyword", "--flag", "--color", "--saved-filter",
     "--kind", "--sort", "--offset",
     "--budget-mb", "--max-files", "--parent",
-    "--projection", "--focal35", "--library",
+    "--projection", "--focal35", "--library", "--deghost",
 ]
 
 func parseArgs(_ argv: [String]) -> Args {
@@ -831,6 +831,7 @@ func printUsage() -> Never {
       photonsctl thumbs <pkg> --out <dir> [--tier \(ThumbsTierArg.allCases.map(\.rawValue).joined(separator: "|"))] [--limit N] [--strategy \(ThumbsStrategyArg.allCases.map(\.rawValue).joined(separator: "|"))] [--reset] [--json]
       photonsctl fixtures <dir> [--count 100] [--dupes 10] [--size 320x240]
       photonsctl panorama stitch <out.dng> <input> <input>... --projection perspective|spherical|cylindrical [--focal35 mm] [--scale s] [--library pkg] [--mode copy|reference]
+      photonsctl hdr merge [--deghost none|low|medium|high] [--no-align] <out.dng> <input> [<input> ...]
 
     render options:
       --scale F        output scale relative to crop pixels (default 1)
@@ -890,6 +891,7 @@ do {
     case "thumbs":   try cmdThumbs(rest)
     case "fixtures": try cmdFixtures(rest)
     case "panorama": try cmdPanorama(rest)
+    case "hdr":      try cmdHDR(rest)
     default:       die("unknown command '\(cmd)' (try: photonsctl)")
     }
 } catch let e as DecodeError {

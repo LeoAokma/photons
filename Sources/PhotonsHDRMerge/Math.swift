@@ -124,28 +124,68 @@ func hdrGaussianBlur(_ img: Plane, sigma: Float) -> Plane {
     let w = img.w, h = img.h
     // horizontal
     var tmp = [Float](repeating: 0, count: w * h)
-    let src = img.data
-    for y in 0..<h {
-        let row = y * w
-        for x in 0..<w {
-            var acc = 0.0
-            for t in -radius...radius {
-                let xx = hdrClampInt(x + t, 0, w - 1)
-                acc += Double(src[row + xx]) * k[t + radius]
+    img.data.withUnsafeBufferPointer { srcBuf in
+        k.withUnsafeBufferPointer { kBuf in
+            tmp.withUnsafeMutableBufferPointer { tmpBuf in
+                let src = srcBuf.baseAddress!
+                let kb = kBuf.baseAddress!
+                let dst = tmpBuf.baseAddress!
+                for y in 0..<h {
+                    let row = y * w
+                    for x in 0..<w {
+                        var acc = 0.0
+                        if x >= radius && x < w - radius {
+                            let base = row + x
+                            var t = -radius
+                            while t <= radius {
+                                acc += Double(src[base + t]) * kb[t + radius]
+                                t += 1
+                            }
+                        } else {
+                            var t = -radius
+                            while t <= radius {
+                                let xx = x + t
+                                let cx = xx < 0 ? 0 : (xx > w - 1 ? w - 1 : xx)
+                                acc += Double(src[row + cx]) * kb[t + radius]
+                                t += 1
+                            }
+                        }
+                        dst[row + x] = Float(acc)
+                    }
+                }
             }
-            tmp[row + x] = Float(acc)
         }
     }
     // vertical
     var out = [Float](repeating: 0, count: w * h)
-    for y in 0..<h {
-        for x in 0..<w {
-            var acc = 0.0
-            for t in -radius...radius {
-                let yy = hdrClampInt(y + t, 0, h - 1)
-                acc += Double(tmp[yy * w + x]) * k[t + radius]
+    tmp.withUnsafeBufferPointer { tmpBuf in
+        k.withUnsafeBufferPointer { kBuf in
+            out.withUnsafeMutableBufferPointer { outBuf in
+                let src = tmpBuf.baseAddress!
+                let kb = kBuf.baseAddress!
+                let dst = outBuf.baseAddress!
+                for y in 0..<h {
+                    for x in 0..<w {
+                        var acc = 0.0
+                        if y >= radius && y < h - radius {
+                            var t = -radius
+                            while t <= radius {
+                                acc += Double(src[(y + t) * w + x]) * kb[t + radius]
+                                t += 1
+                            }
+                        } else {
+                            var t = -radius
+                            while t <= radius {
+                                let yy = y + t
+                                let cy = yy < 0 ? 0 : (yy > h - 1 ? h - 1 : yy)
+                                acc += Double(src[cy * w + x]) * kb[t + radius]
+                                t += 1
+                            }
+                        }
+                        dst[y * w + x] = Float(acc)
+                    }
+                }
             }
-            out[y * w + x] = Float(acc)
         }
     }
     return Plane(w: w, h: h, data: out)
@@ -212,38 +252,64 @@ func hdrSaturationMap(_ img: RGBImage) -> [Float] {
     let w = img.w, h = img.h
     let n = w * h
     var m = [Float](repeating: 0, count: n)
-    for p in 0..<n {
-        m[p] = hdrMaxc(img.r[p], img.g[p], img.b[p])
-    }
     if w == 0 || h == 0 { return m }
-    var rows = [Float](repeating: 0, count: n)
-    for y in 0..<h {
-        let row = y * w
-        for x in 0..<w {
-            let xa = max(0, x - 1)
-            let xb = min(w - 1, x + 1)
-            var v = m[row + xa]
-            for xx in (xa + 1)...xb {
-                let q = m[row + xx]
-                if q > v { v = q }
+    img.r.withUnsafeBufferPointer { rBuf in
+        img.g.withUnsafeBufferPointer { gBuf in
+            img.b.withUnsafeBufferPointer { bBuf in
+                m.withUnsafeMutableBufferPointer { mBuf in
+                    let r = rBuf.baseAddress!, g = gBuf.baseAddress!, b = bBuf.baseAddress!
+                    let dst = mBuf.baseAddress!
+                    for p in 0..<n {
+                        let a = r[p], bb = g[p], c = b[p]
+                        let ab = a > bb ? a : bb
+                        dst[p] = ab > c ? ab : c
+                    }
+                }
             }
-            rows[row + x] = v
+        }
+    }
+    var rows = [Float](repeating: 0, count: n)
+    m.withUnsafeBufferPointer { mBuf in
+        rows.withUnsafeMutableBufferPointer { rowsBuf in
+            let src = mBuf.baseAddress!
+            let dst = rowsBuf.baseAddress!
+            for y in 0..<h {
+                let row = y * w
+                for x in 0..<w {
+                    let xa = max(0, x - 1)
+                    let xb = min(w - 1, x + 1)
+                    var v = src[row + xa]
+                    var xx = xa + 1
+                    while xx <= xb {
+                        let q = src[row + xx]
+                        if q > v { v = q }
+                        xx += 1
+                    }
+                    dst[row + x] = v
+                }
+            }
         }
     }
     var out = [Float](repeating: 0, count: n)
-    for y in 0..<h {
-        let ya = max(0, y - 1)
-        let yb = min(h - 1, y + 1)
-        let row = y * w
-        for x in 0..<w {
-            var v = rows[ya * w + x]
-            var yy = ya + 1
-            while yy <= yb {
-                let q = rows[yy * w + x]
-                if q > v { v = q }
-                yy += 1
+    rows.withUnsafeBufferPointer { rowsBuf in
+        out.withUnsafeMutableBufferPointer { outBuf in
+            let src = rowsBuf.baseAddress!
+            let dst = outBuf.baseAddress!
+            for y in 0..<h {
+                let ya = max(0, y - 1)
+                let yb = min(h - 1, y + 1)
+                let row = y * w
+                for x in 0..<w {
+                    var v = src[ya * w + x]
+                    var yy = ya + 1
+                    while yy <= yb {
+                        let q = src[yy * w + x]
+                        if q > v { v = q }
+                        yy += 1
+                    }
+                    dst[row + x] = v
+                }
             }
-            out[row + x] = v
         }
     }
     return out

@@ -228,60 +228,66 @@ public final class HDRMergeEngine: @unchecked Sendable {
         for i in 0..<n {
             satMaps.append(hdrSaturationMap(alignedImages[i]))
         }
-        let refImg = alignedImages[referencePos]
         let kRef = kSorted[referencePos]
         var radiance = [Float](repeating: 0, count: pixelTotal * 3)
         let darkest = 0
         let s80 = 0.80 * clip
         let s96 = 0.96 * clip
         let facF = ghostSmall.map { Float($0.fac) } ?? 1
-        for y in 0..<h {
-            if isCancelled?() == true { throw CancellationError() }
-            let row = y * w
-            for x in 0..<w {
-                let p = row + x
-                let mr = hdrMaxc(refImg.r[p], refImg.g[p], refImg.b[p])
-                let bound: Float = mr >= s80 ? mr / kRef : 0
-                var acc0 = 0.0, acc1 = 0.0, acc2 = 0.0
-                var ws = 0.0
-                for i in 0..<n {
-                    if !validMasks[i][p] { continue }
-                    let img = alignedImages[i]
-                    let v0 = img.r[p], v1 = img.g[p], v2 = img.b[p]
-                    let m = satMaps[i][p]
-                    var wt = kSorted[i] * (1.0 - hdrSmoothstep(s80, s96, m))
-                    if i == darkest { wt += 1e-6 }
-                    if i == referencePos {
-                        wt += 1e-9
-                    } else if bound > 0 {
-                        wt *= hdrSmoothstep(0.35, 0.6, m / kSorted[i] / bound)
+        try hdrWithPinnedMergeBuffers(alignedImages, satMaps, validMasks) { R, G, B, S, V in
+            try kSorted.withUnsafeBufferPointer { kBuf in
+                let K = kBuf.baseAddress!
+                try radiance.withUnsafeMutableBufferPointer { radBuf in
+                    let out = radBuf.baseAddress!
+                    let refR = R[referencePos], refG = G[referencePos], refB = B[referencePos]
+                    for y in 0..<h {
+                        if isCancelled?() == true { throw CancellationError() }
+                        let row = y * w
+                        for x in 0..<w {
+                            let p = row + x
+                            let mr = hdrMaxc(refR[p], refG[p], refB[p])
+                            let bound: Float = mr >= s80 ? mr / kRef : 0
+                            var acc0 = 0.0, acc1 = 0.0, acc2 = 0.0
+                            var ws = 0.0
+                            for i in 0..<n {
+                                if !V[i][p] { continue }
+                                let v0 = R[i][p], v1 = G[i][p], v2 = B[i][p]
+                                let m = S[i][p]
+                                var wt = K[i] * (1.0 - hdrSmoothstep(s80, s96, m))
+                                if i == darkest { wt += 1e-6 }
+                                if i == referencePos {
+                                    wt += 1e-9
+                                } else if bound > 0 {
+                                    wt *= hdrSmoothstep(0.35, 0.6, m / K[i] / bound)
+                                }
+                                if i != referencePos, let gs = ghostSmall {
+                                    let gx = (Float(x) + 0.5) / facF
+                                    let gy = (Float(y) + 0.5) / facF
+                                    let g = hdrBilinearClamped(gs.maps[i].data, gs.maps[i].w, gs.maps[i].h, gx, gy)
+                                    wt *= (1.0 - g)
+                                }
+                                if !(wt > 0) { continue }
+                                let inv = Float(1.0) / K[i]
+                                acc0 += Double(wt * v0 * inv)
+                                acc1 += Double(wt * v1 * inv)
+                                acc2 += Double(wt * v2 * inv)
+                                ws += Double(wt)
+                            }
+                            let o = p * 3
+                            if ws > 0 {
+                                out[o] = Float(acc0 / ws)
+                                out[o + 1] = Float(acc1 / ws)
+                                out[o + 2] = Float(acc2 / ws)
+                            } else {
+                                out[o] = refR[p]
+                                out[o + 1] = refG[p]
+                                out[o + 2] = refB[p]
+                            }
+                        }
                     }
-                    if i != referencePos, let gs = ghostSmall {
-                        let gx = (Float(x) + 0.5) / facF
-                        let gy = (Float(y) + 0.5) / facF
-                        let g = hdrBilinearClamped(gs.maps[i].data, gs.maps[i].w, gs.maps[i].h, gx, gy)
-                        wt *= (1.0 - g)
-                    }
-                    if !(wt > 0) { continue }
-                    let inv = Float(1.0) / kSorted[i]
-                    acc0 += Double(wt * v0 * inv)
-                    acc1 += Double(wt * v1 * inv)
-                    acc2 += Double(wt * v2 * inv)
-                    ws += Double(wt)
-                }
-                let o = p * 3
-                if ws > 0 {
-                    radiance[o] = Float(acc0 / ws)
-                    radiance[o + 1] = Float(acc1 / ws)
-                    radiance[o + 2] = Float(acc2 / ws)
-                } else {
-                    radiance[o] = refImg.r[p]
-                    radiance[o + 1] = refImg.g[p]
-                    radiance[o + 2] = refImg.b[p]
                 }
             }
         }
-
         // ghostMask (full-res union of non-reference masks)
         var ghostMaskOut: [Float]? = nil
         if let gs = ghostSmall {
@@ -342,24 +348,116 @@ public final class HDRMergeEngine: @unchecked Sendable {
 
 // MARK: - Helpers
 
+private func hdrWithPinnedMergeBuffers<T>(
+    _ images: [RGBImage], _ satMaps: [[Float]], _ validMasks: [[Bool]],
+    _ body: ([UnsafePointer<Float>], [UnsafePointer<Float>], [UnsafePointer<Float>],
+             [UnsafePointer<Float>], [UnsafePointer<Bool>]) throws -> T) rethrows -> T {
+    func rec(_ i: Int,
+             _ r: [UnsafePointer<Float>], _ g: [UnsafePointer<Float>],
+             _ b: [UnsafePointer<Float>], _ s: [UnsafePointer<Float>],
+             _ v: [UnsafePointer<Bool>]) throws -> T {
+        if i == images.count {
+            return try body(r, g, b, s, v)
+        }
+        return try images[i].r.withUnsafeBufferPointer { rp in
+            try images[i].g.withUnsafeBufferPointer { gp in
+                try images[i].b.withUnsafeBufferPointer { bp in
+                    try satMaps[i].withUnsafeBufferPointer { sp in
+                        try validMasks[i].withUnsafeBufferPointer { vp in
+                            try rec(i + 1,
+                                    r + [rp.baseAddress!], g + [gp.baseAddress!],
+                                    b + [bp.baseAddress!], s + [sp.baseAddress!],
+                                    v + [vp.baseAddress!])
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return try rec(0, [], [], [], [], [])
+}
+
 /// p99.9 of max-channel over valid pixels of an image.
 func hdrP999Maxc(_ img: RGBImage, valid: [Bool]?, w: Int, h: Int) -> Float {
     let n = w * h
-    var vals: [Float] = []
-    vals.reserveCapacity(n)
-    if let v = valid {
-        for p in 0..<n where v[p] {
-            vals.append(hdrMaxc(img.r[p], img.g[p], img.b[p]))
-        }
-    } else {
-        for p in 0..<n {
-            vals.append(hdrMaxc(img.r[p], img.g[p], img.b[p]))
+    var vals = [Float](repeating: 0, count: n)
+    var count = 0
+    img.r.withUnsafeBufferPointer { rBuf in
+        img.g.withUnsafeBufferPointer { gBuf in
+            img.b.withUnsafeBufferPointer { bBuf in
+                vals.withUnsafeMutableBufferPointer { valsBuf in
+                    let r = rBuf.baseAddress!, g = gBuf.baseAddress!, b = bBuf.baseAddress!
+                    let dst = valsBuf.baseAddress!
+                    if let v = valid {
+                        v.withUnsafeBufferPointer { vBuf in
+                            let vp = vBuf.baseAddress!
+                            for p in 0..<n where vp[p] {
+                                let a = r[p], bb = g[p], c = b[p]
+                                let ab = a > bb ? a : bb
+                                dst[count] = ab > c ? ab : c
+                                count += 1
+                            }
+                        }
+                    } else {
+                        for p in 0..<n {
+                            let a = r[p], bb = g[p], c = b[p]
+                            let ab = a > bb ? a : bb
+                            dst[count] = ab > c ? ab : c
+                            count += 1
+                        }
+                    }
+                }
+            }
         }
     }
-    if vals.isEmpty { return 0 }
-    vals.sort()
+    if count == 0 { return 0 }
+    vals.removeLast(n - count)
     let idx = min(vals.count - 1, max(0, Int(Double(vals.count - 1) * 0.999)))
-    return vals[idx]
+    return hdrSelectKth(&vals, idx)
+}
+
+/// In-place deterministic selection of the k-th smallest element (quickselect, 3-way partition).
+private func hdrSelectKth(_ a: inout [Float], _ k: Int) -> Float {
+    if a.isEmpty { return 0 }
+    return a.withUnsafeMutableBufferPointer { buf in
+        let p = buf.baseAddress!
+        var lo = 0
+        var hi = buf.count - 1
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            func median3(_ x: Float, _ y: Float, _ z: Float) -> Float {
+                if x < y {
+                    return y < z ? y : (x < z ? z : x)
+                }
+                return x < z ? x : (y < z ? z : y)
+            }
+            let pivot = median3(p[lo], p[mid], p[hi])
+            var lt = lo
+            var i = lo
+            var gt = hi
+            while i <= gt {
+                let v = p[i]
+                if v < pivot {
+                    if i != lt { let t = p[i]; p[i] = p[lt]; p[lt] = t }
+                    lt += 1
+                    i += 1
+                } else if v > pivot {
+                    if i != gt { let t = p[i]; p[i] = p[gt]; p[gt] = t }
+                    gt -= 1
+                } else {
+                    i += 1
+                }
+            }
+            if k < lt {
+                hi = lt - 1
+            } else if k > gt {
+                lo = gt + 1
+            } else {
+                return p[k]
+            }
+        }
+        return p[lo]
+    }
 }
 
 /// Median luminance of unsaturated (max-channel < 0.98·clip) pixels; padded step ≥100k samples.
