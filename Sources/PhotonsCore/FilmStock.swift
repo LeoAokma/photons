@@ -4,6 +4,7 @@ import Foundation
 public enum FilmStock: String, Codable, CaseIterable, Sendable {
     case portra160 = "Portra160"
     case portra400 = "Portra400"
+    case portra800 = "Portra800"
     case ektar100 = "Ektar100"
     case vision5203 = "5203"
     case vision5207 = "5207"
@@ -15,13 +16,14 @@ public enum FilmStock: String, Codable, CaseIterable, Sendable {
     case proImage100 = "ProImage100"
     case ultraMax400 = "UltraMax400"
 
-    /// FilmLab includes spatial response curves for ten of the twelve stocks.
+    /// Only enable spatial filtering when the stock has measured response curves.
     public var supportsMTF: Bool { self != .proImage100 && self != .ultraMax400 }
 
     public var displayName: String {
         switch self {
         case .portra160: return "Kodak Portra 160"
         case .portra400: return "Kodak Portra 400"
+        case .portra800: return "Kodak Portra 800"
         case .ektar100: return "Kodak Ektar 100"
         case .vision5203: return "Kodak VISION3 50D (5203)"
         case .vision5207: return "Kodak VISION3 250D (5207)"
@@ -44,6 +46,7 @@ public enum FilmStock: String, Codable, CaseIterable, Sendable {
         case .vision5207: return 250
         case .portra400, .ultraMax400: return 400
         case .vision5219: return 500
+        case .portra800: return 800
         }
     }
 

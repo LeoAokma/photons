@@ -1090,6 +1090,22 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(cached.histogram?.binsDigest(), after.histogram?.binsDigest())
     }
 
+    func testAdditionalKodakStocksUseThePackagedTables() async throws {
+        let worker = engine()
+        let urls = try MobileSamples.create(in: folder.appendingPathComponent("kodak"))
+        _ = try await worker.importPhotos([urls[0]], skipDuplicates: true, progress: { _, _ in })
+        let photos = try await worker.photos()
+        let photo = try XCTUnwrap(photos.first)
+        let reference = try await worker.frame(photo, edit: .neutral, hdr: false, edge: 512)
+        let stocks: [FilmStock] = [.portra800]
+        for stock in stocks {
+            let edit = EditModel(film: .init(stock: stock, mtf: true, grain: true, format: .aps))
+            XCTAssertEqual(edit.film.mtf, stock.supportsMTF)
+            let frame = try await worker.frame(photo, edit: edit, hdr: false, edge: 512)
+            XCTAssertNotEqual(try XCTUnwrap(frame.histogram).binsDigest(), try XCTUnwrap(reference.histogram).binsDigest())
+        }
+    }
+
     func testLegacyGrainIsInactiveAndOnlyFilmCanCopyGrain() {
         var edit = EditModel(film: .init(stock: .portra400, grain: true))
         edit.effects.grain = 80

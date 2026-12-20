@@ -28,7 +28,7 @@ final class FilmRenderTests: XCTestCase {
 
     func testAllStocksMatchFilmLabAndBypassIsExact() throws {
         // FilmLab 1.0 render_linear([.50, .22, .12]) reference values.
-        let reference: [RGB] = [RGB(184,135,107), RGB(186,137,107), RGB(186,137,104),
+        let reference: [RGB] = [RGB(184,135,107), RGB(186,137,107), RGB(184,136,107), RGB(186,137,104),
             RGB(181,138,106), RGB(180,136,109), RGB(182,139,107), RGB(181,136,109),
             RGB(184,138,105), RGB(191,144,108), RGB(191,145,114), RGB(191,139,97), RGB(183,137,107)]
         let g = try graph { _,_ in RGB(0.50, 0.22, 0.12) }
@@ -258,6 +258,7 @@ extension FilmRenderTests {
             return squares / count
         }
         let normal = try energy(.portra400, 0)
+        XCTAssertGreaterThan(try energy(.portra800, 0), normal)
         XCTAssertGreaterThan(normal, try energy(.vision5203, 0))
         XCTAssertGreaterThan(try energy(.portra400, -2), normal)
         XCTAssertLessThan(try energy(.portra400, 2), normal)

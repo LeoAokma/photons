@@ -55,7 +55,7 @@ func vault(_ action: String, directory: URL, source: URL) throws {
         }
     }
     let revision = FilmResourcePack.contentRevision(recovered)
-    try require(revision == FilmResourcePack.originalRevision, "Unexpected calibration digest \(revision)")
+    try require(revision == FilmResourcePack.betaRevision, "Unexpected calibration digest \(revision)")
     // Authenticate the complete set before writing anything. Never overwrite local work.
     for (url, data) in additions {
         try data.write(to: url, options: .withoutOverwriting)
@@ -101,8 +101,8 @@ func run() throws {
         try require(fm.fileExists(atPath: target.path), "Missing app FilmData directory")
         let key = SymmetricKey(size: .bits256)
         let pack = try FilmResourcePack(tables: tables, key: key)
-        // Auto-activation is deliberately limited to the already public calibration.
-        try require(pack.revision == FilmResourcePack.originalRevision, "Private calibration requires separate provisioning")
+        // Allow only the pinned Studio calibration for this build.
+        try require(pack.revision == FilmResourcePack.betaRevision, "Calibration does not match this build")
         try pack.serialized().write(to: packURL, options: .atomic)
         try key.withUnsafeBytes { try Data($0).write(to: ticket, options: .atomic) }
         for name in names {
@@ -112,7 +112,7 @@ func run() throws {
     }
     let pack = try FilmResourcePack.read(Data(contentsOf: packURL), expected: names)
     let bytes = try Data(contentsOf: ticket)
-    try require(pack.validKey(bytes) && pack.revision == FilmResourcePack.originalRevision, "Unexpected auto-activation pack")
+    try require(pack.validKey(bytes) && pack.revision == FilmResourcePack.betaRevision, "Unexpected auto-activation pack")
     let key = SymmetricKey(data: bytes)
     for (name, table) in tables {
         try require(try pack.open(name, using: key) == table, "Round-trip failed for \(name)")

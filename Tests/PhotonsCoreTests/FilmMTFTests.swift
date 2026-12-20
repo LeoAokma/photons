@@ -34,6 +34,9 @@ final class FilmMTFTests: XCTestCase {
         XCTAssertEqual(preview.radius, 4)
         assertRGB(preview.kernel[40], SIMD3(0.8089946, 1.016276, 0.9739093))
         assertRGB(preview.wide, SIMD3(-0.06399558, -0.03598162, -0.03303976))
+        let fast = try FilmMTF.load(stock: .portra800, edge: 2160)
+        assertRGB(fast.kernel[40], SIMD3(0.71578199, 1.02234674, 0.96978891))
+        assertRGB(fast.wide, SIMD3(-0.05508801, -0.06734431, -0.02418347))
         let large = try FilmMTF.load(stock: .portra400, edge: 2161)
         XCTAssertEqual(large.radius, 9)
         assertRGB(large.kernel[180], SIMD3(0.807886, 1.0159227, 0.97313285))
@@ -48,7 +51,7 @@ final class FilmMTFTests: XCTestCase {
 
     func testPreservesConstantColoursAtFittedAndInterpolatedEdges() throws {
         let available = FilmStock.allCases.filter(\.supportsMTF)
-        XCTAssertEqual(available.count, 10)
+        XCTAssertEqual(available.count, 11)
         for stock in available {
             for edge: Float in [1, 224, 384, 448.5, 512, 999.2, 2160, 2160.5, 2161, 4000, 6000,
                                 14204, 32768, 50000, FilmMTF.maximumEdge] {

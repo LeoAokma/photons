@@ -8,7 +8,7 @@ final class FilmSettingsTests: XCTestCase {
 
     func testFilmIdentifiersAndSettingsRoundTripWithoutChangingDecode() throws {
         XCTAssertEqual(FilmStock.allCases.map(\.rawValue), [
-            "Portra160", "Portra400", "Ektar100", "5203", "5207", "5213", "5219",
+            "Portra160", "Portra400", "Portra800", "Ektar100", "5203", "5207", "5213", "5219",
             "E100", "RVP50", "RDPIII", "ProImage100", "UltraMax400",
         ])
         for stock in FilmStock.allCases {

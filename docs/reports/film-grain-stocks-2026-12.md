@@ -21,3 +21,13 @@ FG-01 独立清理旧颗粒。FG-ENC 负责仓库密文和构建恢复，FG-02 P
 本次三条命令分别验证 22 份源表，另在临时空目录还原并 diff -rq 对照一致。损坏包、已有不同内容均被拒绝。既有本地应用经 verify 核验。swift test --filter 的 FilmResourcePackTests 和全片种色块共 5 项通过，xcodebuild test 在 iPad M5 模拟器 3 项通过。未跑全量或物理设备。
 
 旧版 22 张表及历史版本已经在公开分支出现过，不能撤销既往公开。新密钥不随仓库或应用分发，丢失时须恢复备份或从原始数据重新生成。内测包沿用离线自动启用方式，应用持有读取自身数据所需的材料，不能保证拿到应用的人无法读取内容。
+
+## FG-02 为 Mac 与 iPad 新增 Kodak Portra 800 显色和空间响应
+
+在 FilmStock 中将 Portra 800 放在 400 后，两端菜单、存档和 ISO 800 颗粒共用该定义。根据 [柯达 E-4040 第 4–5 页](https://kodakprofessional.com/sites/default/files/2025-07/e4040.pdf#page=4) 的日光 EI 800 标准 C-41 特性、光谱感度、染料密度与 MTF 曲线生成 97³ 色表和 592 个滤波器。未混入增感冲洗曲线。FilmResourcePack 与打包脚本只批准本次完整数据摘要。资源仅提交 Portra800.pfp。
+
+依赖 FG-ENC 8ef1fc71。数据沿用本地 FilmLab-Python 1.0 的光谱与频响模型，外部目录无 Git 元数据。spectral.py 的 SHA-256 前缀为 eacbde164b3d，mtf.py 为 65b394ec599d。未移植代码，无外部 PR 或 issue。提取与复算脚本留在本机 local/film-extend-1219。
+
+本次重复生成两表逐字节一致。scripts/package-film-data.sh verify-inputs 核对 24 份。swift test --filter 的 FilmRenderTests、FilmSettingsTests、FilmMTFTests、FilmInspectorTests、FilmResourcePackTests 共 36 项通过，含 ISO 800 颗粒能量、中心系数和色块。xcodebuild test 的 iPad M5 胶片 4 项通过，含打包资源实际出图。
+
+原厂为复合染料曲线，按现有模型估算分层，最高实测频率以上沿用末值。未做扫描仪或实拍色度标定。后续片种更新整包摘要，回退需先还原与清单对应的摘要。

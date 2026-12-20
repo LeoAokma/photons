@@ -66,8 +66,8 @@ protocol FilmAccessStore {
 extension FilmResourcePack {
     func access(keys: FilmAccessStore, ticket: () throws -> Data) throws -> SymmetricKey {
         if let cached = keys.read(revision), validKey(cached) { return SymmetricKey(data: cached) }
-        // The automatic beta ticket must never authorize a new calibration.
-        guard revision == Self.originalRevision else { throw Failure.invalidKey }
+        // Only the exact Studio calibration approved for this build may auto-activate.
+        guard revision == Self.betaRevision else { throw Failure.invalidKey }
         let bytes = try ticket()
         guard validKey(bytes) else { throw Failure.invalidKey }
         keys.write(bytes, account: revision)

@@ -63,7 +63,7 @@ extension FilmResourcePackTests {
         for i in 1...2 {
             let key = SymmetricKey(size: .bits256)
             let pack = try FilmResourcePack(tables: tables, key: key)
-            XCTAssertEqual(pack.revision, FilmResourcePack.originalRevision)
+            XCTAssertEqual(pack.revision, FilmResourcePack.betaRevision)
             try pack.serialized().write(to: packURL)
             let first = FilmResources(folder: tmp, ticket: ticket, keys: keys)
             XCTAssertThrowsError(try first.table(.vision5207, mtf: true))
