@@ -73,3 +73,27 @@ FG-ENCb 577f350c 在全新目录内可用，但 iPad 模拟器增量构建的已
 本次先将两种模拟目录的既有文件设为 0600，再执行 beta 及 verify，25 份表和权限都符合预期。真实 Xcode 增量构建中复查 iPad 主应用包和票据均为 0644，xcodebuild test 在 M5 模拟器定向 4 项通过。本机全新构建的 Mac 已是相同权限，复查签名和 25 份表通过。未测物理设备。
 
 本仓库原创，无外部移植、PR 或 issue。回退后已存在的旧权限可能在增量打包中保留。
+
+## 提交索引
+
+| 编号 | 提交 | 用途 |
+| --- | --- | --- |
+| FG-01 | ffab8dc2 | 仅在胶片模拟中产生颗粒 |
+| FG-ENC | 8ef1fc71 | 仓库分片种保存密文 |
+| FG-02 | eda975cf | Portra 800 |
+| FG-03 至 FG-05 | b2e6cfec | Pro Image 和 Kodacolor 资料核查 |
+| FG-06 | 722aeff0 | Gold 200 |
+| FG-R | 2cf2db4e | 反转片色块验证 |
+| FG-ENCb | 577f350c | 构建密钥和应用资源权限隔离 |
+| FG-ENCc | 30258d1a | 增量打包修正 |
+| FG-LOCAL | 本节所在提交 | 本机替换与最终验证 |
+
+## FG-LOCAL 核验并替换本机 Mac 0.4.5（3）和记录双端回归
+
+本机以 577f350c 的源码执行 swift build -c release --disable-automatic-resolution 和 scripts/bundle-app.sh release，保留 0.4.5（3）及原有的免订阅导出标记。正常退出后替换并重新启动 ~/Applications/Photons Studio 0.4.5 (3) Local.app。签名、二进制 UUID、4 个助手、11 个 LCC、25 份胶片表以及运行路径核验通过。原 ce49bc3 版在 local/film-extend-1219/previous/ 同名包内。回退时先退出应用再恢复旧包，回退本报告不会改变安装状态。
+
+依赖 FG-01、FG-ENC、FG-02、FG-06 与 FG-ENCb。FG-ENCc 是打包脚本修正，应用源代码与安装版一致。没有外部移植、PR 或 issue。
+
+本轮 xcrun xctest 复测核心 88、导出 22、界面 56、图库 9，共 175 项通过。使用 photonsctl render 和 small-rggb.dng 在 Debug 和 Release 各导出 17 张 JPEG。14 种胶片与无胶片的像素摘要互异，两种构建逐项相同，旧颗粒无论有无胶片均不改变结果。原有缩略图摘要断言的限制见 FG-01，本次未计入。iPad M5 模拟器 xcodebuild test 的 4 项引擎与 1 项胶片界面测试通过，增量权限修正后又运行了 4 项引擎测试。
+
+只更新本机 Mac 和双端代码，未连接实体 iPad，未执行 iPad 发行归档、TestFlight 上传或商店发布。公开分支沿用原提交历史。本轮检查新增 Git 对象未包含构建密钥、明文色表、明文频响表或应用票据。
