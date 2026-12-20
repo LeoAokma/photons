@@ -34,6 +34,10 @@ struct MobilePreviewMemoryCache {
     mutating func clear() { entries.removeAll(); order.removeAll(); bytes = 0 }
 }
 struct MobileCachedPair: Codable {
+    // A grid slot survives a build change for offline display. Online reads must
+    // match the entire source, edit and build fingerprint inside that same file.
+    var gridKey: String?
+    var gridEdit: String?
     var hdr: MobileCachedPreview
     var sdr: MobileCachedPreview
     init(_ pair: MobilePreviewPair) throws { hdr = try .init(pair.hdr); sdr = try .init(pair.sdr) }

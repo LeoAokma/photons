@@ -49,3 +49,13 @@ iPad 曾可能以嵌入图作为原片。IIQGeometry、MetadataReader、ImageSou
 本次 M5 模拟器 xcodebuild test 的方向、JPEG 拒绝及旧缓存、DNG 元数据共 3 项通过。实拍 IQ4 读取方向 8 和 10652 × 14204，通过不支持时的错误检查，原生接片部分因系统不能解出完整 RAW 跳过。使用 Mac IIQBayer.convert 转出的同组五张 Bayer DNG，testOptionalFiveIQ4BayerDNGsRegisterAsPortraits 通过，画布 20996 × 14239，预览 1800 × 1221。Mac xcrun xctest 的竖幅 LCC 和比例保护两项通过。
 
 iPad 依赖系统 RAW 解码器。模拟器无法直接显影这批 IQ4 IIQ，未测试物理设备。Mac 原有转换器保持独立。已清除临时模拟器副本。回退前处理 PAD-03 缓存键依赖。
+
+## PAD-03 iPad 按图库及构建号重建浏览预览并续做离线项目
+
+MobileEngine 在网格空闲时重建全部 320 像素预览，MobilePreviewCache 校验构建、源和编辑。切到单图或接片时释放解码图，MobileWorkspaceModel 和 View 在回到网格及前台时续做。缺片时只显示同一资产同一编辑的预览并标注已断开。保留失败待办，不修改原片和历史。
+
+依赖 PAD-02 7076e7fb 和 IQ4-LIB-02b e6eec572 的全库枚举。参考同仓库 e6eec572 和 5099dd0e，移动端代码独立实现，无外部 PR 或 issue。
+
+本次 M5 模拟器 xcodebuild test 定向 9 项通过，包括跨版本重建、离线恢复、编辑变更防错图、跨库隔离、写盘失败、缓存淘汰、清理、IIQ 版本和胶片历史。
+
+iPad 导入使用本地副本，外接盘不作为长期引用。离线占位仅用于网格，不可替代原片导出。未测超大库、物理拔盘。回退不会删除原片。

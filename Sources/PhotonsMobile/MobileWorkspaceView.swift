@@ -143,6 +143,11 @@ public struct MobileWorkspaceView: View {
         .environment(\.locale,Locale(identifier: L10n.resolveLanguage(
             preference: ProcessInfo.processInfo.environment["PHOTONS_LANGUAGE"] ?? languagePreference,
             preferredLanguages: preferredLanguages)))
+        // Leave the shared RAW graph with the editor during single-image and stitch work.
+        .onChange(of: scenePhase == .active && model.showGrid && model.plan == nil && !model.busy,
+                  initial: true) { _, canPrepare in
+            model.setWorkspaceActive(canPrepare)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 preferredLanguages = Locale.preferredLanguages
@@ -316,6 +321,13 @@ public struct MobileWorkspaceView: View {
                                         Color(white: 0.12)
                                         if let frame = model.thumbnails[photo.id] {
                                             MobileThumbnail(image: frame.image,hdr: model.hdr).padding(5)
+                                                .overlay(alignment: .bottomLeading) {
+                                                    if frame.offlinePlaceholder {
+                                                        Text(L10n.tr("source.disconnected"))
+                                                            .font(.caption2).foregroundStyle(.white).padding(4)
+                                                            .background(.black.opacity(0.75), in: Capsule()).padding(4)
+                                                    }
+                                                }
                                         } else if model.previewErrors[photo.id] != nil { Image(systemName: "exclamationmark.triangle").frame(maxWidth: .infinity, maxHeight: .infinity) }
                                         else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                                         if selectMode || model.selected.contains(photo.id) {

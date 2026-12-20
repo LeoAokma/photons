@@ -1609,3 +1609,93 @@ final class IPadEngineTests: XCTestCase {
         try data.write(to: url); return url
     }
 }
+
+extension IPadEngineTests {
+    func testGridUpgradeUsesSavedEditsAndResumesOnlyPendingManagedOriginals() async throws {
+        let library = folder.appendingPathComponent("Upgrade.photonslibrary")
+        let old = MobileEngine(libraryURL: library, previewBuild: "0.4.5 (1)")
+        let urls = try MobileSamples.create(in: folder.appendingPathComponent("imports"))
+        _ = try await old.importPhotos(urls, skipDuplicates: true, progress: { _, _ in })
+        let photos = try await old.photos()
+        XCTAssertEqual(photos.count, 3)
+        let missing = photos[0], broken = photos[1], online = photos[2]
+        XCTAssertTrue(missing.url.path.hasPrefix(library.appendingPathComponent("originals").path + "/"))
+        var saved = EditModel.neutral
+        saved.light.exposure = 1.25
+        try await old.save(saved, history: .init(baseline: saved), id: online.id)
+        let first = try await old.upgradeGridPreviews()
+        XCTAssertEqual(first, 0)
+        let expected = try await old.thumbnail(online, hdr: false)
+        let placeholder = try await old.thumbnail(missing, hdr: true)
+
+        let parked = folder.appendingPathComponent("offline.tiff")
+        try FileManager.default.moveItem(at: missing.url, to: parked)
+        let original = try Data(contentsOf: broken.url)
+        try Data("invalid TIFF".utf8).write(to: broken.url, options: .atomic)
+        let next = MobileEngine(libraryURL: library, previewBuild: "0.4.5 (2)")
+        let pending = try await next.upgradeGridPreviews()
+        XCTAssertEqual(pending, 2)
+        let offline = try await next.thumbnail(missing, hdr: true)
+        XCTAssertTrue(offline.offlinePlaceholder)
+        XCTAssertEqual(offline.image.dataProvider?.data, placeholder.image.dataProvider?.data)
+        try await next.save(saved, history: .init(baseline: saved), id: missing.id)
+        do {
+            _ = try await next.thumbnail(missing, hdr: true)
+            XCTFail("An offline photo must not display an earlier edit")
+        } catch {}
+        try await next.save(.neutral, history: .init(baseline: .neutral), id: missing.id)
+        let upgraded = try await next.thumbnail(online, hdr: false)
+        XCTAssertEqual(upgraded.histogram, expected.histogram)
+        let count = await next.renderCount
+        XCTAssertEqual(count, 1, "The changed build should develop only the readable photo, once with its saved edit")
+        do {
+            _ = try await next.thumbnail(broken, hdr: false)
+            XCTFail("A readable but undecodable original must not accept stale pixels")
+        } catch {}
+
+        // Simulate LRU eviction of the finished item during a large, incomplete pass.
+        let slot = "grid-" + KeyBuilder.digest(ofBytes: Data(online.id.utf8)) + ".pair"
+        try FileManager.default.removeItem(at: library.appendingPathComponent("MobilePreviews").appendingPathComponent(slot))
+        try FileManager.default.moveItem(at: parked, to: missing.url)
+        try original.write(to: broken.url, options: .atomic)
+        let resumed = MobileEngine(libraryURL: library, previewBuild: "0.4.5 (2)")
+        let remaining = try await resumed.upgradeGridPreviews()
+        let restored = try await resumed.thumbnail(missing, hdr: true)
+        let resumedCount = await resumed.renderCount
+        XCTAssertEqual(remaining, 0)
+        XCTAssertFalse(restored.offlinePlaceholder)
+        XCTAssertEqual(resumedCount, 2)
+
+        let same = MobileEngine(libraryURL: library, previewBuild: "0.4.5 (2)")
+        try await same.upgradeGridPreviews()
+        let repeatCount = await same.renderCount
+        XCTAssertEqual(repeatCount, 0)
+        let changed = MobileEngine(libraryURL: library, previewBuild: "0.4.6 (2)")
+        try await changed.upgradeGridPreviews()
+        let versionCount = await changed.renderCount
+        XCTAssertEqual(versionCount, 3)
+    }
+
+    func testGridUpgradeKeepsProgressLocalAndRetriesFailedDiskWrites() async throws {
+        let originals = try MobileSamples.create(in: folder.appendingPathComponent("inputs"))
+        for name in ["A", "B"] {
+            let library = folder.appendingPathComponent(name + ".photonslibrary")
+            let worker = MobileEngine(libraryURL: library, previewBuild: "0.4.5 (2)")
+            _ = try await worker.importPhotos([originals[0]], skipDuplicates: true, progress: { _, _ in })
+            let photos = try await worker.photos()
+            let photo = try XCTUnwrap(photos.first)
+            let directory = library.appendingPathComponent("MobilePreviews")
+            try Data("blocked".utf8).write(to: directory)
+            _ = try await worker.thumbnail(photo, hdr: false) // Still usable in memory.
+            let pending = try await worker.upgradeGridPreviews()
+            XCTAssertEqual(pending, 1)
+            try FileManager.default.removeItem(at: directory)
+            let remaining = try await worker.upgradeGridPreviews()
+            XCTAssertEqual(remaining, 0)
+            let reopened = MobileEngine(libraryURL: library, previewBuild: "0.4.5 (2)")
+            _ = try await reopened.thumbnail(photo, hdr: true)
+            let count = await reopened.renderCount
+            XCTAssertEqual(count, 0)
+        }
+    }
+}

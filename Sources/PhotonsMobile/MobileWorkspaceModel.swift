@@ -65,6 +65,8 @@ final class MobileWorkspaceModel: ObservableObject {
     private var job: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
+    private var previewUpgradeTask: Task<Void, Never>?
+    private var workspaceActive = true
     private var thumbnailRevision = 0
     private var visibleThumbnailIDs: Set<String> = []
     private var panoramaThumbnailIDs: Set<String> = []
@@ -157,6 +159,27 @@ final class MobileWorkspaceModel: ObservableObject {
     }
     func reload() async throws {
         photos = try await engine.photos(); profiles = try await engine.profiles(); folders = try await engine.folderIndex()
+        resumePreviewUpgrade()
+    }
+    deinit { previewUpgradeTask?.cancel() }
+
+    func setWorkspaceActive(_ active: Bool) {
+        workspaceActive = active
+        guard active else { previewUpgradeTask?.cancel(); return }
+        warmThumbnails()
+        resumePreviewUpgrade()
+    }
+    private func resumePreviewUpgrade() {
+        guard workspaceActive, started, !photos.isEmpty else { return }
+        let previous = previewUpgradeTask
+        previous?.cancel()
+        previewUpgradeTask = Task(priority: .utility) { [engine] in
+            await previous?.value // Let cancellation save its remaining IDs first.
+            do {
+                try await Task.sleep(for: .milliseconds(350))
+                try await engine.upgradeGridPreviews()
+            } catch { /* A future foreground activation or reload retries incomplete work. */ }
+        }
     }
     func thumbnailVisibility(_ id: String, visible: Bool) {
         if visible {
@@ -200,13 +223,15 @@ final class MobileWorkspaceModel: ObservableObject {
                     ? Set(folderPhotos.prefix(12).map(\.id)) : visibleThumbnailIDs
                 guard let photo = photos.first(where: {
                     needed.contains($0.id) && !failed.contains($0.id)
-                        && (thumbnails[$0.id] == nil || staleThumbnailIDs.contains($0.id))
+                        && (thumbnails[$0.id] == nil || thumbnails[$0.id]?.offlinePlaceholder == true
+                            || staleThumbnailIDs.contains($0.id))
                 }) else { break }
                 let mode = hdr
                 do {
                     let value = try await engine.thumbnail(photo,hdr: mode)
                     guard !Task.isCancelled, mode == hdr else { break }
                     thumbnails[photo.id] = value; staleThumbnailIDs.remove(photo.id)
+                    if value.offlinePlaceholder { failed.insert(photo.id) }
                     thumbnailOrder.removeAll { $0 == photo.id }; thumbnailOrder.append(photo.id)
                     previewErrors.removeValue(forKey: photo.id)
                     if active?.id == photo.id && showGrid && plan == nil { frame = value }
@@ -557,6 +582,7 @@ final class MobileWorkspaceModel: ObservableObject {
         }
     }
     func memoryWarning() {
+        previewUpgradeTask?.cancel()
         invalidateDetail(clearViewport: true)
         previewTask?.cancel(); generation += 1; rendering = false
         stopThumbnailLoading(); trimThumbnails(underPressure: true)
@@ -575,6 +601,8 @@ final class MobileWorkspaceModel: ObservableObject {
         // Finish loading the selected photo's saved edits; cancelling this load could leave
         // neutral controls attached to an edited photograph when settings are dismissed.
         await selectionTask?.value
+        previewUpgradeTask?.cancel()
+        await previewUpgradeTask?.value
         try await engine.clearPreviewCache()
         // Keep the image currently on screen; subsequent requests regenerate disposable previews.
     }

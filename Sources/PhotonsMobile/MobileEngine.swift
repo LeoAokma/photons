@@ -33,6 +33,7 @@ struct MobileFrame: @unchecked Sendable {
     var histogram: Histogram?
     var fullSize: ImageSize? = nil
     var rawControls: MobileRAWControls? = nil
+    var offlinePlaceholder = false
 }
 struct MobileExportSettings: Sendable {
     var cropUncovered = false
@@ -63,6 +64,7 @@ struct MobileExportSettings: Sendable {
 /// implements image arithmetic. This is an in-process executor, not macOS helper-process isolation.
 actor MobileEngine {
     let libraryURL: URL
+    private let previewBuild: String
     private var catalog: Catalog?
     private var graph: RenderGraph?
     private var sourceSizes: [URL: ImageSize] = [:]
@@ -106,7 +108,8 @@ actor MobileEngine {
         }
     }
 
-    init(libraryURL: URL? = nil, detailAvailableMemory: @escaping @Sendable () -> Double = {
+    init(libraryURL: URL? = nil, previewBuild: String = MobileGuideHistory.currentBuild,
+         detailAvailableMemory: @escaping @Sendable () -> Double = {
         #if targetEnvironment(simulator)
         return Double(ProcessInfo.processInfo.physicalMemory)
         #else
@@ -119,6 +122,7 @@ actor MobileEngine {
         return Double(os_proc_available_memory()) * 0.8
         #endif
     }) {
+        self.previewBuild = previewBuild
         self.exportMemoryBudget = exportMemoryBudget
         self.libraryURL = libraryURL ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("iPad Preview.photonslibrary", isDirectory: true)
@@ -198,9 +202,9 @@ actor MobileEngine {
         sourceSizes[url] = size
         return size
     }
-    private func renderKey(_ photo: MobilePhoto, _ edit: EditModel, edge: Int) throws -> String {
+    private func renderKey(_ photo: MobilePhoto, _ edit: EditModel, edge: Int, signature: String? = nil) throws -> String {
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
-        let data = try encoder.encode(edit), source = try sourceSignature(photo.url)
+        let data = try encoder.encode(edit), source = try signature ?? sourceSignature(photo.url)
         // Persisted display pixels must follow shared decoder and render algorithm upgrades,
         // even when the source file and the user's edit values are unchanged.
         // Discard only IIQ pairs that may contain a sideways or preview-only frame.
@@ -209,13 +213,26 @@ actor MobileEngine {
         let decoderPolicy = edit.decoderCachePreference
         return KeyBuilder.digest(ofBytes: Data("ipad-v6-pair:\(DecodeRecipe.current):\(decoderPolicy):\(generation):\(photo.id):\(source):\(edge):".utf8) + data)
     }
-    func frame(_ photo: MobilePhoto, edit: EditModel, hdr: Bool, edge: Int = 1600) throws -> MobileFrame {
+    private func gridSlot(_ id: String) -> String {
+        "grid-" + KeyBuilder.digest(ofBytes: Data(id.utf8))
+    }
+    func frame(_ photo: MobilePhoto, edit: EditModel, hdr: Bool, edge: Int = 1600,
+               requireDisk: Bool = false) throws -> MobileFrame {
         try Task.checkCancellation()
-        let key = try renderKey(photo, edit, edge: edge), thumbnail = edge > 0 && edge <= 320
-        if let hit = thumbnail ? thumbnailCache.get(key) : photoCache.get(key) { return hit.frame(hdr: hdr) }
-        if edge > 0 && edge <= 2048, let pair = readPreview(key) {
-            if thumbnail { thumbnailCache.put(pair,key: key) } else { photoCache.put(pair,key: key) }
+        let recipe = try renderKey(photo, edit, edge: edge)
+        let key = KeyBuilder.digest(ofBytes: Data("\(previewBuild):\(recipe)".utf8))
+        let thumbnail = edge > 0 && edge <= 320
+        let slot = edge == 320 ? gridSlot(photo.id) : key
+        if !requireDisk, let hit = thumbnail ? thumbnailCache.get(key) : photoCache.get(key) { return hit.frame(hdr: hdr) }
+        if edge > 0 && edge <= 2048, let pair = readPreview(slot, matching: edge == 320 ? key : nil) {
+            if !requireDisk {
+                if thumbnail { thumbnailCache.put(pair,key: key) } else { photoCache.put(pair,key: key) }
+            }
             return pair.frame(hdr: hdr)
+        }
+        if requireDisk, let hit = thumbnailCache.get(key) {
+            try writePreview(hit, slot: slot, edit: edit, gridKey: key)
+            return hit.frame(hdr: hdr)
         }
         // Render scene-linear pixels once. Both display variants and both histogram modes derive
         // from that same result, so a mode toggle never decodes/develops the photograph again.
@@ -226,30 +243,103 @@ actor MobileEngine {
         var pair = try makePair(display,snapshot: snapshot,fullSize: fullSize)
         pair.sdr.rawControls = graphRAWControls
         pair.hdr.rawControls = graphRAWControls
-        if thumbnail { thumbnailCache.put(pair,key: key) } else { photoCache.put(pair,key: key) }
-        if edge > 0 && edge <= 2048 { writePreview(pair,key: key) }
+        if requireDisk {
+            try Task.checkCancellation()
+            try writePreview(pair, slot: slot, edit: edit, gridKey: key)
+        } else {
+            if thumbnail { thumbnailCache.put(pair,key: key) } else { photoCache.put(pair,key: key) }
+            // Disposable cache I/O must never prevent a foreground render.
+            if edge > 0 && edge <= 2048 { try? writePreview(pair, slot: slot, edit: edit, gridKey: edge == 320 ? key : nil) }
+        }
         return pair.frame(hdr: hdr)
     }
     /// Grid thumbnails and their histogram are persisted together. Selecting an unchanged photo
     /// never recomputes its histogram just to populate the inspector.
     func thumbnail(_ photo: MobilePhoto, hdr: Bool) throws -> MobileFrame {
-        try frame(photo,edit: self.edit(photo.id),hdr: hdr,edge: 320)
+        let saved = try edit(photo.id)
+        do { return try frame(photo, edit: saved, hdr: hdr, edge: 320) }
+        catch {
+            try Task.checkCancellation()
+            guard !FileManager.default.isReadableFile(atPath: photo.url.path) else { throw error }
+            // Only the grid may fall back. Full renders and upgrade checks must fail.
+            var fallback = readPreview(gridSlot(photo.id), savedEdit: Histogram.editDigest(saved))
+            if fallback == nil, photo.url.pathExtension.lowercased() != "iiq",
+               let asset = try database().asset(id: photo.id) {
+                // Pre-upgrade v6 names used the source path, byte count and mtime.
+                let signature = "\(photo.url.path):\(asset.size):\(asset.mtime)"
+                fallback = readPreview(try renderKey(photo, saved, edge: 320, signature: signature))
+            }
+            guard var value = fallback?.frame(hdr: hdr) else { throw error }
+            value.offlinePlaceholder = true
+            value.rawControls = nil
+            return value
+        }
     }
-    private func readPreview(_ key: String) -> MobilePreviewPair? {
+    private func readPreview(_ key: String, matching gridKey: String? = nil, savedEdit: String? = nil) -> MobilePreviewPair? {
         let url = previewDirectory.appendingPathComponent(key + ".pair")
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 80*1024*1024,
               let data = try? Data(contentsOf: url), let record = try? PropertyListDecoder().decode(MobileCachedPair.self,from: data),
-              let pair = try? record.pair() else { return nil }
+              gridKey == nil || gridKey == record.gridKey,
+              savedEdit == nil || savedEdit == record.gridEdit, let pair = try? record.pair() else { return nil }
         diskCache.touch(url)
         return pair
     }
-    private func writePreview(_ pair: MobilePreviewPair,key: String) {
-        do {
-            let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
-            let data = try encoder.encode(MobileCachedPair(pair))
-            try diskCache.write(data, to: previewDirectory.appendingPathComponent(key + ".pair"))
-        } catch { /* A disposable cache must not make photograph rendering fail. */ }
+    private func writePreview(_ pair: MobilePreviewPair, slot: String, edit: EditModel, gridKey: String?) throws {
+        let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
+        var record = try MobileCachedPair(pair)
+        record.gridKey = gridKey
+        if gridKey != nil { record.gridEdit = Histogram.editDigest(edit) }
+        let url = previewDirectory.appendingPathComponent(slot + ".pair")
+        try diskCache.write(encoder.encode(record), to: url)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileWriteUnknown) }
     }
+
+    private struct GridUpgrade: Codable {
+        let build: String
+        let pending: [String]
+    }
+
+    /// A library-local work list, independent of the 512 MB preview LRU. Once
+    /// upgraded, an evicted photo is regenerated on demand, never on every launch.
+    @discardableResult
+    func upgradeGridPreviews() async throws -> Int {
+        try Task.checkCancellation()
+        let db = try database()
+        let marker = libraryURL.appendingPathComponent(".mobile-grid-upgrade.json")
+        let saved = try? JSONDecoder().decode(GridUpgrade.self, from: Data(contentsOf: marker))
+        let ids: [String]
+        if let saved, saved.build == previewBuild { ids = saved.pending }
+        else { ids = try db.previewAssetIDs() } // Includes non-cover stack members.
+        guard !ids.isEmpty else { return 0 }
+
+        var remaining = ids[...]
+        var retry: [String] = []
+        func checkpoint() throws {
+            let progress = GridUpgrade(build: previewBuild, pending: retry + Array(remaining))
+            try JSONEncoder().encode(progress).write(to: marker, options: .atomic)
+        }
+        defer { if Task.isCancelled { try? checkpoint() } }
+        while let id = remaining.first {
+            // Release the engine between photos so visible cells and edits can run.
+            try await Task.sleep(for: .milliseconds(12))
+            do {
+                try autoreleasepool {
+                    guard let a = try db.asset(id: id), !a.deleted else { return }
+                    let photo = MobilePhoto(id: id, name: a.filename, url: try db.fileURL(for: a),
+                                            rating: a.rating, width: a.width ?? 0, height: a.height ?? 0)
+                    _ = try frame(photo, edit: edit(id), hdr: false, edge: 320, requireDisk: true)
+                }
+            } catch {
+                try Task.checkCancellation()
+                retry.append(id)
+            }
+            remaining = remaining.dropFirst()
+            if (ids.count - remaining.count).isMultiple(of: 256), !remaining.isEmpty { try? checkpoint() }
+        }
+        try checkpoint()
+        return retry.count
+    }
+
     private func preparedGraph(_ url: URL, edit: EditModel, edge: Int) throws -> RenderGraph {
         try Task.checkCancellation()
         let signature = try sourceSignature(url)
