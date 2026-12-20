@@ -9,3 +9,13 @@
 本次 swift build --target PhotonsCoreTests 成功，xcrun xctest 的 FilmResourcePackTests 两项通过，覆盖错钥、损坏、换表和版本稳定性。用模拟应用目录执行 package-film-data.sh beta，22 份表解密后字节一致，无明文表残留。
 
 此步尚未接入启动和打包。内测自动启用需随包携带引导材料，不能保密已公开的数据，不适用于未来独占校准。回退前先撤销读取及打包接入。
+
+## ENC-02 首次读取时自动启用内测胶片并从本机钥匙串离线复用
+
+FilmResources 为每个进程固定一份资源包，查找本机钥匙串，密钥轮换时用当前内测票据恢复。FilmTables 和 FilmMTF 按需认证解密，频响数据惰性缓存，显色色表仍沿用现有 Metal 纹理缓存。缺表或篡改报错，已封装的包不会降级到同名明文。未打包的开发环境照常使用原资源。
+
+依赖 ENC-01 cdb32588。本仓库原创，未移植其他 PR 或 issue。
+
+本次 swift build --target PhotonsCoreTests 成功。xcrun xctest 的 FilmResourcePackTests、FilmSettingsTests、FilmRenderTests 和 FilmMTFTests 共 32 项通过，内存替身覆盖首次启用、无票据重开、钥匙轮换、损坏及新校准拒绝自动授权。
+
+此步未在设备上实测钥匙串。写入失败时内测票据仅在内存启用，下次重试。仅自动启用已公开且像素相同的表，不改变渲染缓存版本。回退须先停止加密打包。
