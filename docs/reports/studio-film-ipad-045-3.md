@@ -1,5 +1,23 @@
 # Studio 胶片打包与 iPad 0.4.5（3）
 
+## 提交索引
+
+Studio 源码对应 `ce49bc3f`。之后的提交只记录安装及分发，不影响二进制内容。开源部分已推至 [LeoAokma/photons](https://github.com/LeoAokma/photons/tree/codex/film-simulation)，对应 [上游草稿 PR #10](https://github.com/chemharuka/photons/pull/10) 和[公开验证记录](https://github.com/LeoAokma/photons/blob/967858b85cd5b76deeaf1f3627f190159d949de3/docs/reports/film-resource-pack.md)。公开提交仅移植通用胶片实现与 Mac 打包，Studio 发行流程及 iPad 工程保留在本地。
+
+| 追踪 | Studio | 公开分支 | 用途 |
+| --- | --- | --- | --- |
+| ENC-01 | `cdb32588` | [`8764f422`](https://github.com/LeoAokma/photons/commit/8764f422ec1684fbfb676dbd68562e23f98ced8c) | 按表加密并逐字节核验胶片包 |
+| ENC-02 | `7ff77ad7` | [`ff9b007f`](https://github.com/LeoAokma/photons/commit/ff9b007fa7064675db4106b9a1b01e229ce18fcd) | 首次读取时自动启用内测胶片并从本机钥匙串离线复用 |
+| ENC-03 | `6b086fc7` | [`967858b8`](https://github.com/LeoAokma/photons/commit/967858b85cd5b76deeaf1f3627f190159d949de3) | 在 Mac 与 iPad 签名前封装胶片并检查测试插件 |
+| PAD-01 | `32cd8760` | — | 在 iPad 上编辑胶片、黑电平及曝光基准并恢复编辑历史 |
+| PAD-02 | `7076e7fb` | — | 在 iPad 核对 IIQ 传感器尺寸与方向并拒绝替代 RAW 的内嵌预览 |
+| PAD-03 | `542058a8` | — | iPad 按图库及构建号重建浏览预览并续做离线项目 |
+| PAD-03b | `345fa2ab` | — | 编辑或撤销后阻止旧缩略图覆盖最近一次保存 |
+| PAD-04 | `3badd8fa` | — | 在 iPad 单图中拖动分隔线对照原片与编辑结果 |
+| REL-01a | `ce49bc3f` | — | 同步本地 Mac 和 iPad 测试包至 0.4.5（3）并限定免订阅导出 |
+| REL-01b | `b01d6354` | — | 核验并替换本机 Mac 0.4.5（3），保留可回退安装包 |
+| REL-01c | 本报告分发记录提交 | — | iPad TestFlight 上传及测试组核验 |
+
 ## ENC-01 按表加密并逐字节核验胶片包
 
 此前构建直接复制原始数据。FilmResourcePack 与 scripts/package-film-data.sh 用系统 CryptoKit 的 AES-256-GCM 给每份表分别生成随机 nonce，认证片种、类型、内容版本和密钥标识。工具只处理签名前的应用副本，核验全套数据并检查明文残留。自动启用限定于已公开的原始校准，测试票据不得提交。
@@ -99,3 +117,13 @@ iPad 上次分发仍为 0.4.4（1）。更新 iPad 工程和本地 Mac Info，Ph
 本次 `swift build -c release --disable-automatic-resolution` 和 `scripts/bundle-app.sh release` 成功。首次直接编译 Release 测试目标因缺少可测试性失败，另以 `-Xswiftc -enable-testing` 重编测试目标，`xcrun xctest` 选取的胶片、渲染及 IIQ 相关 38 项通过。生产构建独立完成。安装后 `codesign --verify --deep --strict`、4 个助手、11 份 LCC 摘要、`scripts/package-film-data.sh verify` 的 22 份表及二进制 UUID 均一致。实机进程路径和图库窗口均指向新版 ce49bc3，原有 340 张的图库开始重建预览，确认进度递增及“胶片曝光基准”“已断开”显示。
 
 仅限本机签名。未逐张复查全库，未执行全量套件。回退需先退出应用并恢复上面记录的旧包，切换构建会重新触发预览更新。还原本报告不会改变安装状态。
+
+## REL-01c 记录 iPad 0.4.5（3）上传、内测开放与外测送审
+
+上次 iPad 测试版本为 0.4.4（1）。仅归档并上传 iPadOS 18 及以上的 0.4.5（3），在内置浏览器为 [iPad TestFlight 构建](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/9c222c7d-27d5-4465-8de8-7d49afc7d145) 保存中英文测试说明并启用现有两组。未新建测试者、未修改 Mac TestFlight 或发布到 App Store。
+
+依赖 REL-01a ce49bc3f，和 REL-01b 共用同一份构建源码。本仓库原创，未移植其他 PR 或 issue。
+
+本次 `xcodebuild archive` 与 `xcodebuild -exportArchive` 均成功。发行签名、描述文件、UIDeviceFamily [2]、dSYM UUID、版本与 0.4.5-3 标记、11 份 LCC 和 `scripts/package-film-data.sh verify` 的 22 份表全部通过。iPad 与 Mac 包使用独立密钥，无散装表、原片或测试插件。原始回执和检查结果位于本地 `local/testflight-045-3/`，归档位于 `.build/testflight-045-3/Photons-Studio-iPad-0.4.5-3.xcarchive`。2026-12-19 美东时间 21 时 02 分上传。App Store Connect 两组的 Builds 页面分别确认 iOS 0.4.5（3）在 Developer Beta（6 人）显示 Testing，在 Private Beta（1 人）显示 Waiting for Review，已勾选通过后自动通知。
+
+送审记录只反映提交时状态，未验证外部审核结果或实际安装。外测保留原 iOS 0.4.4（1）Testing，避免审核期间中断。物理 iPad 上 IQ4 原始 IIQ 的兼容性未验证，模拟器和 Bayer DNG 的结果见 PAD-02。回退 Git 记录不能撤回测试，已占用的构建号不可复用。
