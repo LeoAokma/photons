@@ -4,13 +4,48 @@ import CoreGraphics
 import ImageIO
 import PhotonsImageCodecs
 
+/// Optional EXIF / root-string overrides for `LinearDNGWriter.write`. Every field defaults to nil;
+/// nil keeps the pre-796 writer output byte for byte.
+public struct LinearDNGWriterMetadata: Sendable {
+    public var software: String?
+    public var uniqueCameraModel: String?
+    public var make: String?
+    public var model: String?
+    public var dateTime: String?
+    public var dateTimeOriginal: String?
+    public var offsetTimeOriginal: String?
+    public var subSecTimeOriginal: String?
+    public var exposureTime: Double?
+    public var fNumber: Double?
+    public var iso: Int?
+    public var lensModel: String?
+    public var userComment: String?
+
+    public init() {}
+}
+
+/// XMP manifest namespace / prefix / path override for `LinearDNGWriter.write`.
+public struct LinearDNGManifestField: Sendable {
+    public var namespace: String
+    public var prefix: String
+    public var path: String
+
+    public init(namespace: String, prefix: String, path: String) {
+        self.namespace = namespace
+        self.prefix = prefix
+        self.path = path
+    }
+}
+
 /// Writes a new, demosaiced 16-bit lossless linear DNG. The data is stored as 256×256 tile-compressed
 /// lossless-JPEG samples in a LinearRaw SubIFD, with an sRGB preview in IFD0.
 public enum LinearDNGWriter {
     public static func write(image: CIImage, context: CIContext, to url: URL,
                              manifest: Data? = nil,
                              cancellation: PanoramaCancellation = .init(),
-                             progress: PanoramaEngine.Progress = { _ in }) throws {
+                             progress: PanoramaEngine.Progress = { _ in },
+                             manifestField: LinearDNGManifestField? = nil,
+                             metadata: LinearDNGWriterMetadata? = nil) throws {
         try cancellation.check()
 
         let rawExtent = image.extent
@@ -92,14 +127,18 @@ public enum LinearDNGWriter {
         try cancellation.check()
         var xmpData: Data?
         if let manifest {
+            let field = manifestField ?? LinearDNGManifestField(
+                namespace: "https://photons.app/ns/panorama/1.0/",
+                prefix: "photonsPano",
+                path: "photonsPano:Manifest")
             let metadata = CGImageMetadataCreateMutable()
             _ = CGImageMetadataRegisterNamespaceForPrefix(
                 metadata,
-                "https://photons.app/ns/panorama/1.0/" as CFString,
-                "photonsPano" as CFString,
+                field.namespace as CFString,
+                field.prefix as CFString,
                 nil)
             _ = CGImageMetadataSetValueWithPath(
-                metadata, nil, "photonsPano:Manifest" as CFString,
+                metadata, nil, field.path as CFString,
                 PanoramaMetadataPacket.string(manifest) as CFString)
             guard let xmp = CGImageMetadataCreateXMPData(metadata, nil) as Data? else {
                 throw PanoramaFailure("无法生成线性 DNG 的 XMP 元数据")
@@ -132,6 +171,9 @@ public enum LinearDNGWriter {
         }
         func bytes(_ tag: UInt16, _ value: Data) -> Entry {
             Entry(tag: tag, type: 1, count: UInt32(value.count), data: value)
+        }
+        func undef(_ tag: UInt16, _ value: Data) -> Entry {
+            Entry(tag: tag, type: 7, count: UInt32(value.count), data: value)
         }
         func rationals(_ tag: UInt16, _ values: [Double], signed: Bool) -> Entry {
             var data = Data()
@@ -195,6 +237,47 @@ public enum LinearDNGWriter {
         if let xmpData {
             rootEntries.append(bytes(700, xmpData))
         }
+
+        var exifEntries: [Entry] = []
+        if let metadata {
+            func replaceText(tag: UInt16, value: String?) {
+                guard let value else { return }
+                rootEntries.removeAll { $0.tag == tag }
+                rootEntries.append(text(tag, value))
+            }
+            replaceText(tag: 271, value: metadata.make)
+            replaceText(tag: 272, value: metadata.model)
+            replaceText(tag: 305, value: metadata.software)
+            replaceText(tag: 50708, value: metadata.uniqueCameraModel)
+            replaceText(tag: 306, value: metadata.dateTime)
+            if let value = metadata.exposureTime {
+                exifEntries.append(rationals(33434, [value], signed: false))
+            }
+            if let value = metadata.fNumber {
+                exifEntries.append(rationals(33437, [value], signed: false))
+            }
+            if let value = metadata.iso {
+                exifEntries.append(shorts(34855, [UInt16(clamping: value)]))
+            }
+            if let value = metadata.dateTimeOriginal {
+                exifEntries.append(text(36867, value))
+            }
+            if let value = metadata.subSecTimeOriginal {
+                // Spec §2.3 names 36868; EXIF standard SubSecTimeOriginal is 37521. Write both so
+                // ImageIO (`SubsecTimeOriginal`) and raw-tag readers agree on the value.
+                exifEntries.append(text(36868, value))
+                exifEntries.append(text(37521, value))
+            }
+            if let value = metadata.offsetTimeOriginal {
+                exifEntries.append(text(36881, value))
+            }
+            if let value = metadata.userComment {
+                exifEntries.append(undef(37510, Data("ASCII\0\0\0".utf8) + Data(value.utf8)))
+            }
+            if let value = metadata.lensModel {
+                exifEntries.append(text(42036, value))
+            }
+        }
         let subEntries: [Entry] = [
             longs(254, [0]),
             longs(256, [UInt32(width)]),
@@ -211,7 +294,8 @@ public enum LinearDNGWriter {
         ]
 
         let initialHeader = makeHeader(root: rootEntries, sub: subEntries, thumbnail: thumbnail,
-                                       tileOffsets: tileOffsets, tileByteCounts: tileByteCounts)
+                                       tileOffsets: tileOffsets, tileByteCounts: tileByteCounts,
+                                       exif: exifEntries)
 
         let fm = FileManager.default
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -278,7 +362,8 @@ public enum LinearDNGWriter {
 
             try cancellation.check()
             let finalHeader = makeHeader(root: rootEntries, sub: subEntries, thumbnail: thumbnail,
-                                         tileOffsets: tileOffsets, tileByteCounts: tileByteCounts)
+                                         tileOffsets: tileOffsets, tileByteCounts: tileByteCounts,
+                                         exif: exifEntries)
             try handle.seek(toOffset: 0)
             try handle.write(contentsOf: finalHeader)
             try handle.synchronize()
@@ -328,9 +413,12 @@ public enum LinearDNGWriter {
     }
 
     private static func makeHeader(root: [Entry], sub: [Entry], thumbnail: Data,
-                                   tileOffsets: [UInt32], tileByteCounts: [UInt32]) -> Data {
+                                   tileOffsets: [UInt32], tileByteCounts: [UInt32],
+                                   exif: [Entry] = []) -> Data {
         var rootEntries = root
         var subEntries = sub
+        var exifEntries = exif
+        let hasExif = !exifEntries.isEmpty
 
         func replace(_ entries: inout [Entry], tag: UInt16, type: UInt16,
                      count: Int, data: Data) {
@@ -343,24 +431,36 @@ public enum LinearDNGWriter {
         for value in tileByteCounts { countData += le32(value) }
         replace(&subEntries, tag: 324, type: 4, count: tileOffsets.count, data: offsetData)
         replace(&subEntries, tag: 325, type: 4, count: tileByteCounts.count, data: countData)
+        if hasExif {
+            rootEntries.removeAll { $0.tag == 34665 }
+            rootEntries.append(Entry(tag: 34665, type: 4, count: 1, data: le32(0)))
+        }
 
         rootEntries.sort { $0.tag < $1.tag }
         subEntries.sort { $0.tag < $1.tag }
+        exifEntries.sort { $0.tag < $1.tag }
 
         let rootIFDSize = 2 + rootEntries.count * 12 + 4
         let subOffset = align4(8 + rootIFDSize)
         let subIFDSize = 2 + subEntries.count * 12 + 4
-        let payloadStart = align4(subOffset + subIFDSize)
+        let exifOffset = align4(subOffset + subIFDSize)
+        let exifIFDSize = hasExif ? 2 + exifEntries.count * 12 + 4 : 0
+        let payloadStart = align4(exifOffset + exifIFDSize)
 
         var cursor = payloadStart
         var rootPayloadOffsets: [UInt16: Int] = [:]
         var subPayloadOffsets: [UInt16: Int] = [:]
+        var exifPayloadOffsets: [UInt16: Int] = [:]
         for entry in rootEntries where entry.data.count > 4 {
             rootPayloadOffsets[entry.tag] = cursor
             cursor = align4(cursor + entry.data.count)
         }
         for entry in subEntries where entry.data.count > 4 {
             subPayloadOffsets[entry.tag] = cursor
+            cursor = align4(cursor + entry.data.count)
+        }
+        for entry in exifEntries where entry.data.count > 4 {
+            exifPayloadOffsets[entry.tag] = cursor
             cursor = align4(cursor + entry.data.count)
         }
         let thumbOffset = align4(cursor)
@@ -374,6 +474,9 @@ public enum LinearDNGWriter {
         }
         patchInlineLong(&rootEntries, tag: 273, value: UInt32(thumbOffset))
         patchInlineLong(&rootEntries, tag: 330, value: UInt32(subOffset))
+        if hasExif {
+            patchInlineLong(&rootEntries, tag: 34665, value: UInt32(exifOffset))
+        }
 
         var out = Data()
         out.append(contentsOf: [0x49, 0x49, 0x2A, 0x00])
@@ -398,6 +501,9 @@ public enum LinearDNGWriter {
 
         appendIFD(rootEntries, offsets: rootPayloadOffsets, at: 8)
         appendIFD(subEntries, offsets: subPayloadOffsets, at: subOffset)
+        if hasExif {
+            appendIFD(exifEntries, offsets: exifPayloadOffsets, at: exifOffset)
+        }
 
         while out.count < payloadStart { out.append(0) }
         for entry in rootEntries where entry.data.count > 4 {
@@ -405,6 +511,10 @@ public enum LinearDNGWriter {
             while out.count % 4 != 0 { out.append(0) }
         }
         for entry in subEntries where entry.data.count > 4 {
+            out += entry.data
+            while out.count % 4 != 0 { out.append(0) }
+        }
+        for entry in exifEntries where entry.data.count > 4 {
             out += entry.data
             while out.count % 4 != 0 { out.append(0) }
         }

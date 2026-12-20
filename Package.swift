@@ -58,13 +58,15 @@ let package = Package(
                                                                    package: "nonlocal-matchfilter-swift")],
                 resources: [.copy("Denoise/Models")]),
         .target(name: "PhotonsPanorama", dependencies: ["PhotonsCore", "PhotonsImageCodecs"]),
-        .target(name: "PhotonsHDRMerge"),
+        .target(name: "PhotonsHDRMerge", dependencies: ["PhotonsCore", "PhotonsPanorama",
+                                                          "PhotonsImageCodecs", "PhotonsLocalization"]),
         .target(name: "PhotonsCatalog", dependencies: [
             "PhotonsCore", "PhotonsLocalization",
             .product(name: "GRDB", package: "GRDB.swift"),
         ]),
         .executableTarget(name: "photonsctl", dependencies: ["PhotonsCore", "PhotonsExport", "PhotonsCatalog",
-                                                             "PhotonsLocalization", "PhotonsPanorama"]),
+                                                             "PhotonsLocalization", "PhotonsPanorama",
+                                                             "PhotonsHDRMerge"]),
         // `PhotonsExport` is here because the export sheet (M5) drives `BatchExporter` from the
         // window: the engine is the only implementation of "render + name + encode + report", and a
         // second copy inside the UI would be the beginning of two exports that disagree.
@@ -82,7 +84,8 @@ let package = Package(
         .testTarget(name: "PhotonsExportTests", dependencies: ["PhotonsExport", "PhotonsCore"]),
         .testTarget(name: "PhotonsExtensionsTests", dependencies: ["PhotonsExtensions"]),
         .testTarget(name: "PhotonsPanoramaTests", dependencies: ["PhotonsPanorama", "PhotonsCore"]),
-        .testTarget(name: "PhotonsHDRMergeTests", dependencies: ["PhotonsHDRMerge"]),
+        .testTarget(name: "PhotonsHDRMergeTests", dependencies: ["PhotonsHDRMerge", "PhotonsCore",
+                                                                  "PhotonsPanorama", "PhotonsImageCodecs"]),
         .testTarget(name: "PhotonsCatalogTests", dependencies: ["PhotonsCatalog", "PhotonsCore"]),
         .testTarget(name: "PhotonsUITests", dependencies: ["PhotonsUI", "PhotonsCatalog", "PhotonsExtensions",
                                                             "PhotonsLocalization", "PhotonsPanorama"]),
