@@ -58,6 +58,7 @@ let package = Package(
                                                                    package: "nonlocal-matchfilter-swift")],
                 resources: [.copy("Denoise/Models")]),
         .target(name: "PhotonsPanorama", dependencies: ["PhotonsCore", "PhotonsImageCodecs"]),
+        .target(name: "PhotonsHDRMerge"),
         .target(name: "PhotonsCatalog", dependencies: [
             "PhotonsCore", "PhotonsLocalization",
             .product(name: "GRDB", package: "GRDB.swift"),
@@ -81,6 +82,7 @@ let package = Package(
         .testTarget(name: "PhotonsExportTests", dependencies: ["PhotonsExport", "PhotonsCore"]),
         .testTarget(name: "PhotonsExtensionsTests", dependencies: ["PhotonsExtensions"]),
         .testTarget(name: "PhotonsPanoramaTests", dependencies: ["PhotonsPanorama", "PhotonsCore"]),
+        .testTarget(name: "PhotonsHDRMergeTests", dependencies: ["PhotonsHDRMerge"]),
         .testTarget(name: "PhotonsCatalogTests", dependencies: ["PhotonsCatalog", "PhotonsCore"]),
         .testTarget(name: "PhotonsUITests", dependencies: ["PhotonsUI", "PhotonsCatalog", "PhotonsExtensions",
                                                             "PhotonsLocalization", "PhotonsPanorama"]),
