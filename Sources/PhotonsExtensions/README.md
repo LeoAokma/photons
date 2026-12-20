@@ -13,46 +13,7 @@
 
 | 目录 | 职责 |
 |---|---|
-| `HDR/` | 包围曝光合成：`HDRMergeClient.swift`（驱动外部 `hdrmerge-swift` 子进程）、`HDRMergeService.swift`（多帧 → 一张 CFA DNG，含命名/预检/错误词表） |
 | `Denoise/` | AI 降噪那条路：模型推理（`AnselDenoiseClient` / `AnselDenoiseService`，走 GPL 子进程）＋ 把像素写回合法 DNG（`RawLosslessJPEG` / `DNGRawWriter` / `SourceDNG` / `SourceDNGDecode`）。详见下面「Denoise/」一节。 |
-
-## HDR/ — 多帧包围曝光 → 一张 Bayer DNG
-
-```swift
-let service = HDRMergeService()                 // 或用 HDRMergeClient(executableURL:) 指定
-guard service.isAvailable else { … }            // 二分：菜单项置灰，而不是等 15 秒后报错
-
-// 可选预检：尺寸/CFA 相位是否一致
-if let issue = try service.compatibilityIssue(frames) { … }
-
-let outcome = try service.merge(frames) { line in print(line) }
-// outcome.output       = …/L1030664-merged.dng（以最欠曝帧命名，紧挨源文件）
-// outcome.width/height, .whiteLevel, .metadataFrom, .report
-```
-
-要点：
-
-- **输出仍是 RGGB mosaic**（`PhotometricInterpretation = 32803`），不去马赛克；CFA 相位、黑/白电平、
-  ColorMatrix、AsShotNeutral、XMP、OpcodeList、EXIF/GPS 全部从源帧继承。
-- 默认 `bits = 16`、`headroom = 4`：容器上限 = 4 × 输入白电平，16 位里输入标尺逐位不变，顶上多出
-  2 档高光（`WhiteLevel = 65535`）。要浮点精度就设 `bits = 32`（ImageIO 读 float CFA DNG 会拒收，
-  这种给 darktable / RawTherapee 用）。
-- **`compress = true` 用 SOF3 无损 JPEG**（`Compression = 7`，256×256 分块）：60 MP 一帧
-  121.2 MB → **49.9 MB**，像素逐位不变。三个坑（与我们 `DNG/` 那套完全同源）写在
-  `Vendor/hdrmerge-swift/Sources/HDRMergeCore/LosslessJPEGEncoder.swift` 顶部：
-  SOS 选择子是 `Td << 4 | Ta`（写错则 libraw 能解、Core Image 全黑且报成功）、
-  马赛克要拆成两个列交错分量（同一预测器只比同色样本）、边缘 tile 用重复行列而非补零。
-  `bits = 32` 与压缩互斥——SOF3 只装整数样本，浮点 DNG 一律不压缩。
-  Deflate（`Compression = 8`）更小但 Core Image 直接拒收，所以没有提供。
-- **本模块不入库**。合并完调用 `onOutput` 把 URL 交回来，由持有 `PhotonsCatalog` 的一侧走
-  `ImportService`（或用户手动导入）。这样 `HDR/` 保持零核心依赖，CLI、测试、未来的面板都能直接用。
-- **合成靠外部可执行文件**：`hdrmerge-swift`（GPLv3，源码在 `Vendor/`）作为独立子进程运行，路径解析顺序为
-  `$HDRMERGE_SWIFT` → `Contents/Resources/bin/hdrmerge-swift` → `/opt/homebrew/bin` → `/usr/local/bin`。
-  没有任何 GPL 代码被链接进 Photons（GPLv3 §5 的 aggregate 条款）——
-  GPLv3 源码以**嵌套包**形式放在 `Vendor/hdrmerge-swift/`（根 `Package.swift` 不引用它，
-  `swift package describe` 里看不到任何 hdrmerge target），由 `scripts/build-hdrmerge.sh`
-  单独 `swift build` 出可执行文件。工具缺失时 `isAvailable == false`，调用方据此把入口置灰。
-  见 `VENDOR-hdrmerge-swift.md` 与 `~/Documents/GitHub/hdrmerge-swift/LICENSE-SCOPE.md`。
 
 ## Denoise/ — 把像素写回一个合法的 DNG
 
@@ -80,8 +41,8 @@ let result = try DNGRawWriter.write(
 
 ### 降噪：模型推理（GPLv3 子进程）
 
-模型推理走 `ansel-denoise-swift`（`Vendor/ansel-denoise-swift/`，**GPL-3.0**），
-与 `hdrmerge-swift` 同样处理：编译成独立可执行文件、由这里 `Process` 调用，**不链接**。
+模型推理走 `ansel-denoise-swift`（`Vendor/ansel-denoise-swift/`，**GPL-3.0**）：
+编译成独立可执行文件、由这里 `Process` 调用，**不链接**。
 
 ```swift
 let client = try AnselDenoiseClient()               // 或 AnselDenoiseClient(executableURL:)
@@ -132,9 +93,6 @@ swift build --build-tests
 > `swift test --filter` 在这台机器上会 `signal code 5` 崩溃并**执行 0 个测试**
 > （输出 "Executed 0 tests, with 0 failures" 容易被误读成通过）。用上面的 xctest 直跑。
 
-- `HDRMergeServiceTests` — 真跑 `hdrmerge-swift` 合成三帧 60 MP 包围曝光：产物是 CFA DNG、白电平 65535、
-  RGGB 相位不变、ImageIO 可解、命名 `<最暗帧>-merged.dng`、取消不留半截文件、错误码稳定。
-  工具或样例不在时跳过（不是失败）。
 - `AnselDenoiseClientTests` — 真跑 `ansel-denoise-swift`：协议版本、缺可执行文件时的错误码、
   合成噪声图降噪后残差确实下降、小于一个 tile 的图靠补齐正常工作。工具/权重不在时跳过。
 - `Denoise/` 那三个测试（`RawLosslessJPEGTests` / `DNGRawWriterTests` / `DNGRawWriterFullSizeTests`）。

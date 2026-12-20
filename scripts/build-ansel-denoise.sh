@@ -8,7 +8,7 @@
 # (derived from aurelienpierreeng/ansel-denoise) and Photons is MIT. It is a nested package the
 # root `Package.swift` deliberately does not know about, so SwiftPM never adds an edge between
 # the two. Shelling out to `swift build` keeps the code in one tree while keeping the build
-# graphs separate — exactly as scripts/build-hdrmerge.sh does, and see
+# graphs separate — the same standalone `swift build` pattern as the other vendored tools, and see
 # Vendor/ansel-denoise-swift/LICENSE-SCOPE.md.
 #
 # The model weights are NOT built or bundled: they are fetched separately and verified by

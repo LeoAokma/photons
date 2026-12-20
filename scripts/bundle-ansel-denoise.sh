@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Put ansel-denoise-swift and its licence paperwork into a built Photons.app.
 #
-# Mirrors scripts/bundle-hdrmerge.sh: the binary goes to Contents/Resources/bin, the GPL text
+# Same arrangement as the other vendored tools: the binary goes to Contents/Resources/bin, the GPL text
 # and a §6(d) source offer go to Contents/Resources/licenses, and the sha256 of what was
 # actually shipped is recorded next to the binary.
 #

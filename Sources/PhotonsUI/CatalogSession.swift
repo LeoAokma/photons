@@ -5,12 +5,13 @@ import Observation
 import PhotonsCatalog
 import PhotonsCore
 import PhotonsExport
-// §384: the HDR verb. `PhotonsExtensions` owns `HDRMergeService`, which spawns the GPLv3
-// `hdrmerge-swift` binary as a child process — nothing of it is linked into this app.
+// §384/797: HDR merge is `PhotonsHDRMerge`'s MIT native in-process service.
+// `PhotonsExtensions` still owns the denoise path.
 import PhotonsExtensions
+import PhotonsHDRMerge
 
 /// 451 — the quit hook. `PhotonsApp` does not link `PhotonsExtensions` directly, so this is the
-/// one-line door its `applicationWillTerminate` calls to terminate any running denoise/HDR child.
+/// one-line door its `applicationWillTerminate` calls to terminate any running denoise child.
 public enum ChildProcessTermination {
     public static func terminateAll() {
         ChildProcessRegistry.shared.terminateAll()
@@ -1796,7 +1797,7 @@ public final class CatalogSession {
     // comment (§3 ⑦).
 
     /// Why the last HDR merge did not happen, in the service's own Chinese prose
-    /// (`HDRMergeService.Failure.description`) — or the tool's compatibility sentence, which is
+    /// (`HDRMergeService.Failure.description`) — or the pipeline's compatibility sentence, which is
     /// already specific (「尺寸不一致：…」). Nil after a success. Never a sheet: no windows.
     public private(set) var lastHDRMergeError: String?
 
@@ -1838,9 +1839,9 @@ public final class CatalogSession {
         isHDRMergeRunning ? hdrMergeParticipantIDs : nil
     }
 
-    /// What the last successful merge produced — the numbers the tool reported, the asset that joined
-    /// the library, and the stack it tops. Nil until a merge succeeds; the failure path leaves it nil
-    /// and fills `lastHDRMergeError` instead.
+    /// What the last successful merge produced — the numbers the pipeline reported, the asset that
+    /// joined the library, and the stack it tops. Nil until a merge succeeds; the failure path
+    /// leaves it nil and fills `lastHDRMergeError` instead.
     public struct HDRMergeReport: Sendable, Equatable {
         public let output: URL
         public let width: Int
@@ -1850,23 +1851,21 @@ public final class CatalogSession {
         public let assetID: String
         public let stackTopID: String
         public let stackCount: Int
+        public let deghost: HDRMergeDeghost
     }
 
     public private(set) var lastHDRMergeReport: HDRMergeReport?
 
-    /// The service the menu validates against and the verb calls. Injectable so a test can point the
-    /// client at a missing binary (⇒ 「未找到 hdrmerge-swift」) or at a pinned copy.
+    /// 797 — 当前 / 最近一次合成选择的去鬼影级别（菜单子项传入）。
+    public private(set) var hdrMergeDeghost: HDRMergeDeghost = .none
+
+    /// The MIT native in-process merge service. Injectable so tests can install `mergeOverride`.
     public var hdrMergeService = HDRMergeService()
 
-    /// Whether the merge tool is **actually there**.
-    ///
-    /// `HDRMergeService.isAvailable` only answers "a client was resolved" — a client can name a path
-    /// that no longer exists (a bundle that lost its binary, a Homebrew upgrade mid-session), and
-    /// `merge` is what would then fail with `tool_missing` 15 s later. The menu needs the same answer
-    /// the merge would get, so the check is the executable itself.
+    /// Whether the merge service is available. The native service has no external tool gate, so
+    /// this is always `hdrMergeService.isAvailable` (true for the shipped implementation).
     public var isHDRMergeAvailable: Bool {
-        guard let client = hdrMergeService.client else { return false }
-        return FileManager.default.isExecutableFile(atPath: client.executableURL.path)
+        hdrMergeService.isAvailable
     }
 
     /// The queue the blocking half runs on. Injectable so a test can observe the hop without racing
@@ -1874,12 +1873,14 @@ public final class CatalogSession {
     public var hdrMergeQueue = DispatchQueue(label: "photons.hdr.merge", qos: .userInitiated)
 
     /// 合成所选的照片: 结果 + 参与的原帧 = 一个新堆叠，**结果为置顶**，参与的原帧抽离旧堆叠。
+    /// `deghost` 来自右键「HDR 合成…」子菜单的四档（无 / 低 / 中 / 高）。
     ///
     /// Returns the participating asset ids (empty when the verb refused to start), so a test can name
     /// the frames without re-reading the selection.
     @discardableResult
-    public func hdrMergeSelection() -> [String] {
+    public func hdrMergeSelection(deghost: HDRMergeDeghost = .none) -> [String] {
         hdrMergeRunCount += 1
+        hdrMergeDeghost = deghost
         lastHDRMergeError = nil
         lastHDRMergeProgress = nil
         hdrMergeRanOffMain = nil
@@ -1955,7 +1956,7 @@ public final class CatalogSession {
         queue.async { [weak self] in
             let run = Self.runHDRMerge(service: service, importService: importService,
                                        catalog: catalog, frames: frames,
-                                       participantIDs: participants,
+                                       participantIDs: participants, deghost: deghost,
                                        rootID: rootID, progress: report)
             Task { @MainActor in self?.finishHDRMerge(run, taskID: taskID) }
         }
@@ -1975,6 +1976,7 @@ public final class CatalogSession {
         var whiteLevel = 0
         var stackTopID: String?
         var stackCount = 0
+        var deghost: HDRMergeDeghost = .none
     }
 
     /// The blocking half. **Runs off the main thread** (asserted by the caller via `ranOffMain`).
@@ -1986,10 +1988,12 @@ public final class CatalogSession {
                                                catalog: Catalog,
                                                frames: [URL],
                                                participantIDs: [String],
+                                               deghost: HDRMergeDeghost,
                                                rootID: String,
                                                progress: @escaping @Sendable (String) -> Void) -> HDRMergeRun {
         var run = HDRMergeRun()
         run.ranOffMain = !Thread.isMainThread
+        run.deghost = deghost
         do {
             progress(Loc.t("预检 {0} 帧…", String(describing: (frames.count))))
             if let issue = try service.compatibilityIssue(frames) {
@@ -1999,7 +2003,8 @@ public final class CatalogSession {
 
             var importedID: String?
             var importFailure: String?
-            let outcome = try service.merge(frames, progress: { progress($0) }, onOutput: { url in
+            let outcome = try service.merge(frames, deghost: deghost,
+                                            progress: { progress($0) }, onOutput: { url in
                 // `onOutput` is the module's own "add this to your library" hook — it knows nothing
                 // about catalogs, which is why the import lives here and not in PhotonsExtensions.
                 // `ImportService` dedupes by content hash, so a re-run cannot create two rows.
@@ -2077,14 +2082,13 @@ public final class CatalogSession {
             lastHDRMergeReport = HDRMergeReport(output: output, width: run.width, height: run.height,
                                                 frameCount: run.frameCount, whiteLevel: run.whiteLevel,
                                                 assetID: assetID, stackTopID: run.stackTopID ?? "",
-                                                stackCount: run.stackCount)
+                                                stackCount: run.stackCount, deghost: run.deghost)
         }
         lastHDRMergeProgress = Loc.t("合成完成：{0}×{1}，{2} 帧", String(describing: (run.width)), String(describing: (run.height)), String(describing: (run.frameCount)))
     }
 
-    /// 454 P2a — `解码 1/3…` → `1`. `HDRMergeService` turns the tool's structured event into that
-    /// one sentence, so the background-task store has to read the count back out of the line the HUD
-    /// already shows. A line that does not match leaves the count where it was; `finish` still lands
+    /// 454 P2a — `解码 1/3…` → `1`. `HDRMergeService` emits that progress line, so the background-
+    /// task store has to read the count back out of the line the HUD already shows. A line that does not match leaves the count where it was; `finish` still lands
     /// on `total` for a successful merge.
     nonisolated static func decodedFrameCount(fromProgress text: String) -> Int? {
         let prefix = Loc.t("解码 ")

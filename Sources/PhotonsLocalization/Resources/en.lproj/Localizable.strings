@@ -237,6 +237,10 @@
 "去彩噪" = "Color noise reduction";
 "去摩尔纹" = "Moiré Reduction";
 "去雾" = "Dehaze";
+"去鬼影：无" = "Deghost: None";
+"去鬼影：低" = "Deghost: Low";
+"去鬼影：中" = "Deghost: Medium";
+"去鬼影：高" = "Deghost: High";
 "双击复位「{0}」" = "Double-click to reset “{0}”";
 "双击复位此参数" = "Double-click to reset this parameter";
 "双击整组复位" = "Double-click to reset the entire group";

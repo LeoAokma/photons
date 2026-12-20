@@ -7,8 +7,7 @@
 //
 //  Why a child process: the upstream network definition comes from `aurelienpierreeng/ansel-denoise`
 //  (GPL-3.0). Compiling it into a separate executable and talking over a pipe keeps the two a mere
-//  aggregate rather than a single work — the same arrangement already used for `hdrmerge-swift`
-//  (also GPLv3). See Vendor/ansel-denoise-swift/README.md.
+//  aggregate rather than a single work. See Vendor/ansel-denoise-swift/README.md.
 //
 //  What this produces: a **denoised RGGB mosaic**, not an RGB image. The caller pairs it with
 //  `DNGRawWriter` to get a legal lossless-compressed DNG whose black point and metadata are the
@@ -19,7 +18,7 @@ import Foundation
 
 // MARK: - Child process lifetime (451)
 
-/// 451 — 「降噪到一半杀掉 app」 leaves the `ansel-denoise-swift` / `hdrmerge-swift` child running: a
+/// 451 — 「降噪到一半杀掉 app」 leaves the `ansel-denoise-swift` child running: a
 /// `SIGKILL`ed host cannot signal it, and the child then finishes writing its hidden temp file.
 /// This registry does the one thing a normal quit can do — terminate what we started.
 ///
@@ -283,7 +282,7 @@ public struct AnselDenoiseFailure: Error, CustomStringConvertible, Sendable {
 
 /// Locates and drives the `ansel-denoise-swift` executable.
 ///
-/// Resolution order (mirrors `HDRMergeClient`):
+/// Resolution order:
 ///   1. explicit `executableURL`
 ///   2. `$ANSEL_DENOISE_SWIFT` (dev override)
 ///   3. `Bundle.main/Contents/Resources/bin/ansel-denoise-swift` (shipped inside the app)

@@ -39,18 +39,10 @@ fi
 app_running() { pgrep -x Photons >/dev/null 2>&1; }
 
 # -- 1. compile ----------------------------------------------------------------------------------
-# The HDR merge tool ships inside the app, and `make app` packs it (scripts/bundle-app.sh does so
-# right before the signature). But `make app` cannot *build* it: that source is a nested GPLv3
-# package the root Package.swift deliberately does not mention, so SwiftPM has no edge to it.
-# Compile it here, from source, every time - a stale binary that still runs is indistinguishable
-# from a working one until you press the menu item.
-print "compile   hdrmerge-swift"
-swift build -c release --package-path Vendor/hdrmerge-swift --product hdrmerge-swift
-
-# Same rule for the denoise tool, and here it has already bitten once (2026-11-12): the pointer
-# protocol went 1 -> 2 (`image-dng`) in `Vendor/ansel-denoise-swift`, but `bundle-ansel-denoise.sh`
-# only copies `Vendor/.build/release/ansel-denoise-swift`. A build made before that change still
-# answered `capabilities`, so `AnselDenoiseJob` rejected it as "tool too old".
+# Compile the denoise tool here, from source, every time. It has already bitten once (2026-11-12):
+# the pointer protocol went 1 -> 2 (`image-dng`) in `Vendor/ansel-denoise-swift`, but
+# `bundle-ansel-denoise.sh` only copies `Vendor/.build/release/ansel-denoise-swift`. A build made
+# before that change still answered `capabilities`, so `AnselDenoiseJob` rejected it as "tool too old".
 print "compile   ansel-denoise-swift"
 swift build -c release --package-path Vendor/ansel-denoise-swift --product ansel-denoise-swift
 
@@ -84,7 +76,6 @@ if [ "$LAUNCH" = "1" ] && app_running; then
   print "closed    previous instance (compile had succeeded)"
 fi
 
-scripts/build-hdrmerge.sh
 scripts/build-ansel-denoise.sh --to-app
 make app
 
