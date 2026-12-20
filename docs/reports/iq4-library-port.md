@@ -53,3 +53,11 @@
 本次 swift build --target PhotonsUITests 构建成功，xcrun xctest 运行 FolderTreeTests、SourceVolumeMonitorTests、MissingFilesUITests 共 41 项通过。测试通过旧分支现有的 captureAnnotationCatalog 取库。
 
 以临时目录和模拟通知覆盖，未实测外置硬盘热插拔。请先回退 PR-04d 和后续重连续做逻辑。
+
+## PR-04d 将文件夹状态改为“已断开”和“disconnected”并适配窄侧栏
+
+来源为个人分支 9e49f508，依赖 PR-04c cc940723。旧文案像操作指令，英文在窄栏容易被图标挤掉。BrowserPaneController 优先保留状态文字，按可用宽度决定是否显示图标，同步更新中英文资源和 FolderTreeTests。
+
+本次 swift build --target PhotonsUITests 成功。xcrun xctest 在中文环境跑 FolderTreeTests 通过 27 项，PHOTONS_LANGUAGE=en 单跑 testOfflineRootButtonReconnectsOnlyThatFolderWithoutSelectingIt 也通过。
+
+极窄宽度仍可仅显示图标和提示。未穷举各显示缩放比，可单独回退此文案和布局。

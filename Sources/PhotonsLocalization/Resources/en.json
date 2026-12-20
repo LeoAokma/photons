@@ -1,5 +1,5 @@
 {
-  "source.disconnected": "Offline",
+  "source.disconnected": "disconnected",
   "source.reconnect": "Reconnect",
   "source.reconnectHelp": "Mount the original drive, then click to reconnect this folder.",
   "source.reconnectFailed": "Could not reconnect folder",
