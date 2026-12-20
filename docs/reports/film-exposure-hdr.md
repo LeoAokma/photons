@@ -9,8 +9,8 @@
 | FS-03 | 从片种响应核对 Provia、给出各片种参考范围 | 基线色表 | `97b99eed` |
 | FS-04 | 采集胶片前的相对 EV 分布 | FS-02 | `1fe68d4b` |
 | FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 | `325afcd8` |
-| FS-06 | iPad 胶片面板复用同一窗口 | FS-05 | 按标题 `FS-06` 查找 |
-| FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | 待实现 |
+| FS-06 | iPad 胶片面板复用同一窗口 | FS-05 | `6439bea7` |
+| FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | `git log -1 --oneline --grep="^FS-07 "` |
 
 ## FS-01　按亮度补偿胶片曝光
 
@@ -98,7 +98,7 @@ Provia 采用用户实测 −3 至 +2.5 EV。亮端已经接近最低密度，�
 
 `Histogram.swift`、`HistogramSnapshot.swift` 随现有测量保存可选计数。iPad 的 MobileEngine 及 Mac 的 ThumbnailProvider、GridHistogramController、PreviewHistogramService 透传并按需补测。新渲染只读一轮原片，旧成片预览已有 JPEG 但没有胶片输入计数时，选中后需要从可读原片重新取样。离线预览仍可使用，不能从已有成片推算的计数留空。旧缓存可解码。只保存分箱，不另存图像。
 
-本次 Mac 以 FS-01 环境运行 `swift test --disable-automatic-resolution --filter 'FilmRenderTests|HistogramSnapshotTests|HistogramLetterboxTests|HistogramSampleTests|HistogramTests|HistogramCacheTests|GridHistogramCacheTests|HistogramMatte372Tests|HistogramHeadroomRefreshTests|ThumbnailHDRCacheTests/testFilmMeter|FilmSettingsTests'`，界面 21、核心 70、图库 2 共 93 项通过，零跳过。含 FilmRenderTests 的六档灰阶、缓存命中和无缓存、黑色与透明像素、SDR/HDR、介入曲线前的黑电平，以及 ThumbnailHDRCacheTests 的 small-rggb.dng 实际预览与旧缓存补测。FS-02 的 iPad 模拟器命令再次运行，IPadEngineTests 3 项通过，含重开库后读数一致。`git diff --cached --check` 通过。未测全量或真机。等距取样可能遗漏极小的亮点，密集纹理可能有采样误差。回退本项前先撤销 FS-06、FS-05。
+本次 Mac 以 FS-01 环境运行 `swift test --disable-automatic-resolution --filter 'FilmRenderTests|HistogramSnapshotTests|HistogramLetterboxTests|HistogramSampleTests|HistogramTests|HistogramCacheTests|GridHistogramCacheTests|HistogramMatte372Tests|HistogramHeadroomRefreshTests|ThumbnailHDRCacheTests/testFilmMeter|FilmSettingsTests'`，界面 21、核心 70、图库 2 共 93 项通过，零跳过。含 FilmRenderTests 的六档灰阶、缓存命中和无缓存、黑色与透明像素、SDR/HDR、介入曲线前的黑电平，以及 ThumbnailHDRCacheTests 的 small-rggb.dng 实际预览与旧缓存补测。FS-02 的 iPad 模拟器命令再次运行，IPadEngineTests 3 项通过，含重开库后读数一致。`git diff --cached --check` 通过。未测全量或真机。等距取样可能遗漏极小的亮点，密集纹理可能有采样误差。回退本项前先撤销 FS-07、FS-06、FS-05。
 
 ## FS-05　Mac 胶片输入直方图
 
@@ -111,3 +111,17 @@ Provia 采用用户实测 −3 至 +2.5 EV。亮端已经接近最低密度，�
 依赖 FS-05。`MobileInspector.swift` 取当前预览帧的 filmInput 和编辑中的基准，将同一张图置于胶片基准下方。`FilmExposurePlot.swift` 允许点击标题查看说明，在 iPad 采用说明文字大小和较大的触控范围。`IPadUITests.swift` 检查关闭时隐藏、Portra 400 的估算范围和实际计数已到达、修改曝光、空间频率和颗粒、重置后隐藏及撤销后恢复。保留检查器截图供核对成片与胶片输入两处读数。
 
 本轮使用 FS-02 的 xcodebuild 命令，去除 CODE_SIGNING_ALLOWED=NO，增加 `-disableAutomaticPackageResolution -parallel-testing-enabled NO -only-testing:PhotonsIPadUITests/IPadUITests/testFilmInspectorEnablesStockControlsAndResetsInOneUndoStep`。iPad Pro 11 英寸 M5 模拟器两轮各通过 3 项引擎测试和 1 项 UI 测试。第二轮确认滚动后画面同时包含灰色输入分布和金色参考窗口。Mac 复跑 FS-05 的中文选择集 32 项通过，零跳过。`git diff --cached --check` 通过。模拟器 EDR 为 1，验证的是数值与界面，未测真机屏幕或所有旋转及字号组合。可单独回退本项。
+
+## FS-07　默认锐化保留高曝光的分布
+
+依赖 FS-02、FS-04。默认锐化发生在“明暗”增益之后、胶片模拟之前。原先启用胶片时在此把线性值封顶为 64。“明暗”加 8 档时，原值 0.72 和 1.44 都先变为 64，取回输入曝光后都只剩 0.25，两处峰合到约 +0.47 EV。
+
+`RenderGraph.swift` 将有胶片的锐化输出限制设为中间纹理的最大有限值 65504，最终亮度上限仍在显色后应用。无胶片路径不变。`s3_10_sharpen.metal` 同步参数注释。`Stage.swift` 更新该分支的锐化缓存键，`AlgorithmVersion.swift` 将胶片版本 5 升为 6，通用锐化仍为 4。`ThumbFingerprintScope405Tests` 检查第 5 版胶片缩略图需要更新，未开启胶片的指纹保持原样。`SharpenScaleTests` 之前仍将胶片登记为第 1 版，本轮随此次升级同步为 6。
+
+修改前运行 `swift test --disable-automatic-resolution --filter 'FilmRenderTests/testFilmMeterKeepsSeparatePeaks|SharpenScaleTests/testTheSharpenGeneration'`，新灰阶用例复现 8 处峰位计数为零，版本登记与旧值 5 也不符。修复后以下 Mac 命令验证 147 项，界面 37、导出 8、核心 89、图库 13 全部通过。新用例以默认锐化和“明暗”0、+4、+8 观察 +2、+3 EV 两块灰阶，也检查基准 −3 时 +9、+10 的亮部在 +6、+7 分开。iPad 按 FS-06 再跑引擎与 UI 共 4 项通过。本轮定向测试无跳过。`git diff --cached --check` 通过。
+
+```sh
+PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmRenderTests|HistogramSnapshotTests|HistogramLetterboxTests|HistogramSampleTests|HistogramTests|HistogramCacheTests|GridHistogramCacheTests|HistogramMatte372Tests|HistogramHeadroomRefreshTests|ThumbnailHDRCacheTests/testFilmMeter|FilmSettingsTests|FilmInspectorTests|FilmComparisonTests|FilmMTFTests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline|FilmExposure)|HDRGainMapTests/test(LightExposure|ISOR|JPEGISO|LinearExit)|HDRColorSpaceTests|HighlightCeilingTests/testThe|CacheVersionTests|SharpenScaleTests|InspectorWorkspaceTests'
+```
+
+本次选择集不含 FS-02 记录的非胶片增益图精度失败和缺外部照片的跳过项，未跑全量或实机 HDR。超出中间格式精度、原始读入时已经丢失的信息仍无法复原。可单独回退本项，回退后上述极端曝光会再次合并。

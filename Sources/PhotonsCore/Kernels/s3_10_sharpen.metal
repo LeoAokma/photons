@@ -402,8 +402,8 @@ kernel void s3_10_sharpen_apply(texture2d<float, access::read> src [[texture(0)]
     // 320 — **the clamp the user was hitting.** This line used to be `clamp(rgb + delta, 0.0, 4.0)`
     // and the pass is on by default (`SharpenGroup` rests at amount 50, 314), so every document's
     // brightest pixel stopped at 4.0 = +2 EV — the picture, the histogram and the pointer's readout
-    // alike. The upper bound is the picture's ceiling now; `0` in that lane keeps the old 4.0 for a
-    // caller that predates the field.
+    // alike. The host passes the picture ceiling, or the finite texture limit before film.
+    // Zero keeps the old 4.0 for callers that predate the field.
     float ceiling = p.f.z > 0.0 ? p.f.z : 4.0;
     dst.write(float4(clamp(rgb + delta, 0.0, ceiling), px.a), gid);
 }

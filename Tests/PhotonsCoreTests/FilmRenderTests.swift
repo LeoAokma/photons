@@ -364,6 +364,27 @@ extension FilmRenderTests {
 }
 
 extension FilmRenderTests {
+    func testFilmMeterKeepsSeparatePeaksThroughDefaultSharpenAtHighLightGain() throws {
+        // At Light +8, even 0.72 reaches 184.32 before the film stage
+        // divides out the gain. Check flat patch interiors away from edges.
+        for (first, reference) in [(2, 0.0), (9, -3.0)] {
+            let g = try graph(128, 32) { x, _ in
+                RGB(repeating: 0.18 * exp2(Float(first + x / 64)))
+            }
+            var edit = EditModel(film: .init(stock: .rdpIII, exposure: reference))
+            XCTAssertTrue(edit.hasSharpen)
+            for light in [0.0, 4, 8] {
+                edit.light.exposure = light
+                let meter = try XCTUnwrap(g.measureHistogram(edit).filmInput)
+                let bins = meter.bins(exposure: reference)
+                for ev in first...first + 1 {
+                    let i = bins.count / 2 + (ev + Int(reference)) * FilmExposureHistogram.binsPerStop
+                    XCTAssertGreaterThan(bins[i], meter.sampleCount / 3, "Input +\(ev) EV, Light +\(light)")
+                }
+            }
+        }
+    }
+
     func testFilmMeterUsesInputEVBeforeTheStockOrHDRSplitEvenOnCacheHits() throws {
         let stops = [-4, -3, 0, 3, 5, 6]
         let g = try graph(96, 32) { x, _ in RGB(repeating: 0.18 * exp2(Float(stops[x / 16]))) }

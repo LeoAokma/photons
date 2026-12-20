@@ -712,7 +712,7 @@ public enum RenderKeyChain {
         var linearSeed = sceneLinear
         if edit.hasSharpen {
             let link = KeyBuilder(KeyBuilder.digest(of: sceneLinear))
-                .add(edit.hasFilm ? "sharpen-film-headroom" : "sharpen")
+                .add(edit.hasFilm ? "sharpen-film-fp16" : "sharpen")
                 .add(mat(.sharpen))
                 .canonical
             sharpen = link

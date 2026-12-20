@@ -4915,10 +4915,12 @@ public final class RenderGraph {
             // S3.10 — 自研锐化 (185). Encoded **only** when `sharpAmount > 0`
             // (`RenderStage.pipeline(hasSharpen:)`), so a document at 0 has no pass to be neutral in
             // and its frame, trace and key chain are the pre-185 ones byte for byte.
-            // Keep the film path's scene headroom through sharpening. The
-            // picture ceiling applies in S2, after the emulsion response.
+            // Film still has to separate the S1 exposure gain from the scene.
+            // Keep the full finite range of the rgba16Float intermediate until
+            // then. S2 applies the picture ceiling after the stock response.
             try encodeSharpen(cb: cb, into: out, from: src, edit: edit, plan: plan,
-                              ceiling: edit.hasFilm ? 64 : options.display.highlightCeiling)
+                              ceiling: edit.hasFilm ? Double(Float16.greatestFiniteMagnitude)
+                                                    : options.display.highlightCeiling)
 
         case .dehaze:
             // S1.9 — 117: 去雾 in the scene-linear domain. Encoded **only** when `effects.dehaze != 0`
@@ -5648,9 +5650,8 @@ public final class RenderGraph {
             e: SIMD4(0.2126, 0.7152, 0.0722, Float(conversion.kneeLow)),
             // 8 codes: §3's 「amount = 100 时 4 px 边过冲 ≤ 8 码」 is this number, at full strength.
             // Codes are scale-free (they are a fraction of the displayed value), so `f.y` does not move.
-            // 320 — `.z` is the picture's ceiling (linear): this pass's output clamp used to be a
-            // literal 4.0, which is the +2 EV limit the user measured on every document (锐化 rests at
-            // amount 50, so the pass — and its clamp — has always been on).
+            // f.z limits linear output to the picture ceiling, or to the
+            // texture's finite range if the film stage is still to come.
             f: SIMD4(Float(conversion.kneeHigh), 8, Float(ceiling), 0))
 
         let bounds = try scratch("sharpen-bounds", width: qW, height: qH, format: .rgba16Float)

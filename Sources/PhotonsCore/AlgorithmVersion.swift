@@ -386,7 +386,8 @@ public enum StageAlgorithmVersion {
     /// 3 — FL-09 maps the rendered frame onto a virtual format and extends the MTF bank.
     /// 4 — FS-01 reduces exposure compensation towards the highlights.
     /// 5 — FS-02 preserves scene headroom and Light gain outside the stock.
-    public static let film = 5
+    /// 6 — FS-07 keeps the full finite half range when sharpening the film input.
+    public static let film = 6
     /// Unchanged (the OETF/encode).
     public static let display = 1
 
