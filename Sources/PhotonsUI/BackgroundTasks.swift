@@ -38,16 +38,23 @@ final class BackgroundTasks:ObservableObject {
     static let changed=Notification.Name("photons.backgroundTasksChanged")
     func changed() {objectWillChange.send();NotificationCenter.default.post(name:Self.changed,object:self)}
     var activeCount:Int {tasks.filter(\.active).count}
-    func preparePreviews(assets:[Asset], provider:ThumbnailProvider, source:@escaping (Asset)->URL?) {
-        guard !assets.isEmpty else {return}
-        let task=BackgroundTask(L10n.tr("previews.title"))
-        let job=PreviewPreparation(task:task,provider:provider,assets:assets,source:source) { [weak self] in
+    @discardableResult
+    func preparePreviews(assets:[Asset], provider:ThumbnailProvider, upgrade: Catalog? = nil,
+                         source:@escaping (Asset)->URL?) -> PreviewPreparation? {
+        guard upgrade != nil || !assets.isEmpty else {return nil}
+        if let upgrade, let active = previewJobs.values.first(where: { $0.upgrades(upgrade) }) {
+            active.retryDeferred = true
+            return active
+        }
+        let task=BackgroundTask(L10n.tr(upgrade == nil ? "previews.title" : "previews.upgrade"))
+        let job=PreviewPreparation(task:task,provider:provider,assets:assets,upgrade:upgrade,source:source) { [weak self] in
             self?.previewJobs.removeValue(forKey:task.id)
             self?.changed()
         }
         previewJobs[task.id]=job;tasks.append(task)
         task.onCancel = { [weak job] in job?.cancel() }
         job.start();changed()
+        return job
     }
     func submit(plan:PanoramaPlan,manifest:PanoramaManifest,preset:ExportPreset,dng:Bool,directory:URL,
                 completion:@escaping(URL,@escaping(String?)->Void)->Void) throws {

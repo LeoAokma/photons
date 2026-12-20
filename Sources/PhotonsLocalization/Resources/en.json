@@ -1,4 +1,6 @@
 {
+  "previews.upgrade": "Update library previews",
+  "previews.deferred": "Previews updated for available photos. Waiting for {0} originals.",
   "source.disconnected": "disconnected",
   "source.reconnect": "Reconnect",
   "source.reconnectHelp": "Mount the original drive, then click to reconnect this folder.",

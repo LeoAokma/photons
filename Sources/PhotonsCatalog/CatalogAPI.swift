@@ -331,6 +331,14 @@ extension Catalog {
 
     // MARK: assets
 
+    /// A preview upgrade covers the library, including hidden stack members.
+    /// Keep only IDs in the queue so edits and deletions are re-read at dispatch.
+    public func previewAssetIDs() throws -> [String] {
+        try dbQueue.read { db in
+            try String.fetchAll(db, sql: "SELECT id FROM assets WHERE deleted = 0 ORDER BY id")
+        }
+    }
+
     public func asset(id: String) throws -> Asset? {
         try dbQueue.read { db in try Asset.fetchOne(db, key: id) }
     }

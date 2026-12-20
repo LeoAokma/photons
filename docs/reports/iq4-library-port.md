@@ -69,3 +69,11 @@
 本次 swift test --filter 'ThumbnailCacheTests|ThumbnailServiceTests|HistogramCacheTests|PreviewCacheManagementTests|PlaceholderZoomTests' 通过 65 项。
 
 未打包的命令行环境不自动提供版本，测试注入版本号。回退前先撤销后台重建，否则任务完成标记失去版本隔离。
+
+## PR-04f 每个构建首次开库时重建全部浏览预览并在重连后续做
+
+来源为个人分支 e6eec572，另为本分支新增显式重连回归，依赖 PR-04e eb9c40c3、PR-04c cc940723 和 PR-03c 3fa861ff。仅使旧缓存失效不能覆盖折叠堆栈和离线来源。CatalogAPI 枚举全库，CatalogSession、BackgroundTasks 和 PreviewPreparation 在后台逐张处理，ThumbnailCache 仅在全部成功时保存完成标志。切库取消，重连、授权、重扫与重链可续做。沿用本分支的 refreshAvailability。
+
+本次 swift test --filter 定向回归 142 项通过，无跳过。LibraryPreviewUpgradeTests 的五项覆盖跨构建、同构建重开、切库和清理、解码失败、文件归位与显式重连，其他覆盖 IQ4LibraryTests、IIQBayerTests、比例保护、缓存、文件夹和离线预览。git diff --check 与 12 对变更的本地化键及占位符检查通过。
+
+使用临时库与模拟卸载，未实测热插拔或超大图库，未执行全套测试。原片不可用时保留待办，单文件缺失仍需恢复文件并重扫或重链。回退本项将停止自动重建，版本隔离仍由 PR-04e 提供。

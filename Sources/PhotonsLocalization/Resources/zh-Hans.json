@@ -1,4 +1,6 @@
 {
+  "previews.upgrade": "更新图库预览",
+  "previews.deferred": "已更新可用照片的预览，等待 {0} 张原片重新连接。",
   "source.disconnected": "已断开",
   "source.reconnect": "重新连接",
   "source.reconnectHelp": "接回原硬盘后，点此重新连接文件夹。",
