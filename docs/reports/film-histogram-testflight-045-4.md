@@ -10,7 +10,7 @@
 
 增加用例后 zh-Hans 46 项全部通过。英文两项新布局检查通过，旧 InspectorPinnedHeaderTests 和 InspectorWorkspaceTests 共 14 处断言失败，其中 13 处硬编码中文，另 1 处未开胶片的 420 pt 合成面板得到 468 pt。实际工作区最小窗口高 780 pt，700 pt 面板在两种语言均通过。未改动旧断言。
 
-## FS-12 在 iPad 检查器同时固定成片与胶片输入
+## FS-12 在 iPad 检查器同时固定成片与胶片输入（`997276f1`）
 
 依赖 FS-10，复用 FS-05 的 EV 图。原有胶片图随表单滚动，窄窗口的成片图也在表单末尾。`MobileWorkspaceView`、`MobileInspector` 将两图按上下顺序放在滚动区外，使用同一预览帧。横屏用侧栏，竖屏在底栏左侧叠放，窄分屏在控件上方，矮窗能并排时优先给表单一列。`MobileHistogram` 和 `FilmExposurePlot` 在空间不足时缩小绘图区，保留双轴、过曝和触控读数。无胶片时不占用第二张图的位置。选择清空及全景方案不沿用上一张照片的胶片。回退本项可恢复旧表单，不影响 Mac 默认尺寸。
 
@@ -25,3 +25,11 @@ xcodebuild -project Apps/iPad/PhotonsIPad.xcodeproj -scheme 'Photons iPad Previe
 初次 testDoubleTapExposureTrackAndTitleResetOnlyExposureAndUndoRestoresIt 的色温拖动读回 3460 K，超出 3000 ±350 K。testPortraitAdjustmentsDockBelowLivePhotoAndFollowRotation 把拍摄信息下方的滑杆当作首屏可见。后者改为先从表单边缘滚至滑杆。加入 500×400 矮窗并排判断后重跑布局、testHistogramAxisAndDisplayClippingMatchMacSemantics 和 testHistogramAdditiveBandsAndPixelCoverageKeepNeutralPeaks 均通过。Mac 简中按 FS-11 命令扩大至整个 FilmRenderTests，64 项全部通过。分屏以布局测试覆盖宽度 320、500、599、600、744、949、950、1024 pt，未模拟每种 iPad 真机和辅助字号。
 
 原色温断言复跑通过。切到变换页后表单保留了先前滚动偏移，竖屏用例补充向上滚至顺时针旋转按钮后再次验证通过。共 6 项不同的引擎用例和 4 项不同的界面用例通过，分轮运行。未跑全部套件。
+
+## FS-13 双端使用 0.4.5（4）与匹配的测试标记
+
+依赖 FS-11 `3cbf71ac` 和 FS-12 `997276f1`。内置浏览器核对 Mac 最近构建为（2），iPad 为（3）。Mac Info.plist 已为（4），iPad 工程的 Debug 与 Release 由（3）同步到（4）。更新 PhotonsSubscriptions、scripts/testflight.py 和相应单测，沿用上轮测试开放导出的约定。仅为明确写入 `0.4.5-4` 且版本、构建号和 Studio 包标识匹配的两端测试包放行，保留本机 Mac 原有标识规则。漏标、错号及其他包继续要求订阅。上轮 Python 测试对（3）的断言和实现不符，一并按既有行为校准。`docs/testflight.md` 记录命令标记。该归档仅供 TestFlight，不选作上架包。恢复常规分发需换用新构建号并去掉标记，撤回代码不会改变已经上传的包。
+
+本次 `python3 -B -m unittest discover -s scripts/tests -p test_testflight.py` 12 项通过。`PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|FilmInspectorTests|InspectorPinnedHeaderTests|LibraryPreviewUpgradeTests'` 23 项通过。模拟器使用 Studio.xcconfig、PHOTONS_OPEN_TESTFLIGHT=0.4.5-4 及 PHOTONS_TEST_OPEN_EXPORTS，回读包标识、版本和标记匹配。未测线上购买。
+
+本次 `xcodebuild test` 的 testOpenBetaExportsWithoutStoreOrSubscriptionControls 通过，模拟器无订阅入口、无交易并成功生成测试图。构建及上传核验分别记录在 FS-14、FS-15。

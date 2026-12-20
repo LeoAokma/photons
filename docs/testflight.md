@@ -2,7 +2,7 @@
 
 ## 0.4.5 临时开放导出
 
-本轮 Mac 版为 0.4.5（2）。仅给此次 TestFlight 打包命令传入 `PHOTONS_OPEN_TESTFLIGHT=0.4.5-2`，并在本机测试包签名前写入同值的 `PhotonsOpenTestFlight`。核对两个包的 Info.plist 中该值与实际版本和构建号匹配。Mac 0.4.4（1）、（2）和 0.4.5（1）的原有标记继续生效。iPad 仍只允许 0.4.4（1）。普通构建省略该变量，默认启用订阅。
+本轮 Mac 和 iPad 统一使用 0.4.5（4）。仅给这两个 TestFlight 归档传入 `PHOTONS_OPEN_TESTFLIGHT=0.4.5-4`，核对签名包的 `PhotonsOpenTestFlight`、版本、构建号及 Studio 标识 `com.leoaokma.photons`。Mac Local 同号包沿用原本机标识。之前的版本规则不变。普通构建省略标记，默认启用订阅。双端记录见[胶片双直方图及 TestFlight](reports/film-histogram-testflight-045-4.md)。
 
 **这个归档只用于 TestFlight，请勿将它选作正式上架构建。** 开关属于签名包，安装后不查询 Apple 的运行环境。恢复内购时使用新构建号并省略开关，检查订阅入口和未购买时的导出提示。无需改动线上商品。
 
