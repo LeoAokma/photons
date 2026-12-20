@@ -90,6 +90,7 @@ final class FilmMTFTests: XCTestCase {
         let maxSize = try FilmMTF.load(stock: .e100, edge: FilmMTF.maximumEdge)
         XCTAssertEqual(try FilmMTF.load(stock: .e100, edge: 140000).kernel, maxSize.kernel)
         XCTAssertThrowsError(try FilmMTF.load(stock: .e100, edge: .nan))
+        XCTAssertThrowsError(try FilmMTF.load(stock: .gold200, edge: 512))
         XCTAssertThrowsError(try FilmMTF.load(stock: .proImage100, edge: 512))
         XCTAssertThrowsError(try FilmMTF.load(stock: .ultraMax400, edge: 512))
     }

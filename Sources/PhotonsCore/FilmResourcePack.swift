@@ -5,7 +5,7 @@ import Foundation
 struct FilmResourcePack: Codable {
     static let fileName = "PhotonsFilm.pfp"
     static let ticketName = "PhotonsFilm.beta"
-    static let betaRevision = "91e01216009575a9223a2dc8e6305904f35ba6240c099cd7a37536b684a7ef30"
+    static let betaRevision = "906c0df908fe57887f7de0b8e7408cc57dc621bab9bd44ef8ae569417f508334"
 
     enum Failure: Error { case invalidPack, missingTable, invalidKey }
     private let version: Int

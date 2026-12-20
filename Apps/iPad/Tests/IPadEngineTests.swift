@@ -1097,7 +1097,7 @@ final class IPadEngineTests: XCTestCase {
         let photos = try await worker.photos()
         let photo = try XCTUnwrap(photos.first)
         let reference = try await worker.frame(photo, edit: .neutral, hdr: false, edge: 512)
-        let stocks: [FilmStock] = [.portra800]
+        let stocks: [FilmStock] = [.portra800, .gold200]
         for stock in stocks {
             let edit = EditModel(film: .init(stock: stock, mtf: true, grain: true, format: .aps))
             XCTAssertEqual(edit.film.mtf, stock.supportsMTF)
@@ -1120,7 +1120,7 @@ final class IPadEngineTests: XCTestCase {
 
     func testFilmStockCapabilitiesAndCopyingKeepLightIndependent() throws {
         let unavailable = Set(FilmStock.allCases.filter { !$0.supportsMTF })
-        XCTAssertEqual(unavailable, [.proImage100, .ultraMax400])
+        XCTAssertEqual(unavailable, [.proImage100, .gold200, .ultraMax400])
         var edit = EditModel(film: .init(stock: .vision5207, exposure: -0.5, mtf: true, grain: true, format: .fourByFive))
         edit.film.stock = .ultraMax400
         XCTAssertFalse(edit.film.mtf)

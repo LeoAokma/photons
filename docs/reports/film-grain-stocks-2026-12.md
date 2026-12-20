@@ -39,3 +39,11 @@ FG-03 已有 Kodak Pro Image 100。FilmLab-Python 的数据目录、FilmStock.pr
 FG-04 [Kodacolor 100](https://www.kodak.com/en/still-film/product/consumer/kodacolor-100-film/) 与 FG-05 [Kodacolor 200](https://www.kodak.com/en/still-film/product/consumer/kodacolor-200-film/) 是现行独立商品。核对原厂产品页、公开技术资料和本地 FilmLab-Python 数据，尚未找到对应特性、光谱感度及染料密度曲线。按有资料才添加的要求暂不建条目，未借用其他片种响应。
 
 本次只更新资料核查记录，无功能依赖，未另跑应用测试，也没有外部代码移植、PR 或 issue。后续若得到原厂资料或可校准测量样本，可以重新评估。回退不影响构建。
+
+## FG-06 在 Mac 和 iPad 加入 Kodak Gold 200 并标明缺少空间频率数据
+
+根据 [柯达 E-7022 第 4 页](https://www.kodakprofessional.com/sites/default/files/wysiwyg/pro/resources/E7022%20Gold%20tech%20sheet.pdf#page=4) 的日光特性、光谱感度和复合染料密度曲线生成 Gold200.pfp。FilmStock 在 Pro Image 后列出 Gold，启用显色、曝光基准、画幅和 ISO 200 颗粒，缺少原厂 MTF 时自动关闭对应开关并显示说明。更新 FilmResourcePack 的完整清单摘要。
+
+依赖 FG-ENC 8ef1fc71 和 FG-02 eda975cf 的清单与打包测试。生成沿用同一份 FilmLab-Python 1.0 光谱模型，无其他代码移植、PR 或 issue。未对照实拍做色度标定。回退时需同时恢复资源摘要与清单。
+
+本次重算 97³ 表逐字节一致，scripts/package-film-data.sh verify-inputs 通过 25 份。原有 22 份与 ef88a9fb 的 Git 对象逐字节一致。swift test --filter 的 FilmRenderTests、FilmSettingsTests、FilmMTFTests、FilmInspectorTests、FilmResourcePackTests 共 36 项通过。xcodebuild test 在 iPad M5 模拟器通过 4 项，含两款新片种实际出图、旧颗粒停用和预设复制。未测物理设备。

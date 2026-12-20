@@ -9,7 +9,7 @@ final class FilmSettingsTests: XCTestCase {
     func testFilmIdentifiersAndSettingsRoundTripWithoutChangingDecode() throws {
         XCTAssertEqual(FilmStock.allCases.map(\.rawValue), [
             "Portra160", "Portra400", "Portra800", "Ektar100", "5203", "5207", "5213", "5219",
-            "E100", "RVP50", "RDPIII", "ProImage100", "UltraMax400",
+            "E100", "RVP50", "RDPIII", "ProImage100", "Gold200", "UltraMax400",
         ])
         for stock in FilmStock.allCases {
             let edit = EditModel(film: FilmSettings(stock: stock, exposure: -1.25))
@@ -88,7 +88,7 @@ final class FilmSettingsTests: XCTestCase {
         let encoded = try JSONEncoder().encode(legacy)
         let values = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         XCTAssertNil(values["mtf"])
-        XCTAssertEqual(FilmStock.allCases.filter { !$0.supportsMTF }, [.proImage100, .ultraMax400])
+        XCTAssertEqual(FilmStock.allCases.filter { !$0.supportsMTF }, [.proImage100, .gold200, .ultraMax400])
         for stock in FilmStock.allCases {
             let film = FilmSettings(stock: stock, mtf: true)
             XCTAssertEqual(film.mtf, stock.supportsMTF)

@@ -14,10 +14,11 @@ public enum FilmStock: String, Codable, CaseIterable, Sendable {
     case rvp50 = "RVP50"
     case rdpIII = "RDPIII"
     case proImage100 = "ProImage100"
+    case gold200 = "Gold200"
     case ultraMax400 = "UltraMax400"
 
     /// Only enable spatial filtering when the stock has measured response curves.
-    public var supportsMTF: Bool { self != .proImage100 && self != .ultraMax400 }
+    public var supportsMTF: Bool { self != .proImage100 && self != .gold200 && self != .ultraMax400 }
 
     public var displayName: String {
         switch self {
@@ -33,6 +34,7 @@ public enum FilmStock: String, Codable, CaseIterable, Sendable {
         case .rvp50: return "Fujifilm Velvia 50"
         case .rdpIII: return "Fujifilm Provia 100F"
         case .proImage100: return "Kodak Pro Image 100"
+        case .gold200: return "Kodak Gold 200"
         case .ultraMax400: return "Kodak UltraMax 400"
         }
     }
@@ -42,7 +44,7 @@ public enum FilmStock: String, Codable, CaseIterable, Sendable {
         case .rvp50, .vision5203: return 50
         case .ektar100, .e100, .rdpIII, .proImage100: return 100
         case .portra160: return 160
-        case .vision5213: return 200
+        case .vision5213, .gold200: return 200
         case .vision5207: return 250
         case .portra400, .ultraMax400: return 400
         case .vision5219: return 500
