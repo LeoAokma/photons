@@ -69,7 +69,7 @@ kernel void film_color(texture2d<float, access::read> src [[texture(0)]],
                        texture3d<float, access::read> grid [[texture(2)]],
                        constant float4x4 &toRGB [[buffer(0)]],
                        constant float4x4 &fromRGB [[buffer(1)]],
-                       constant float2 &controls [[buffer(2)]],
+                       constant float4 &controls [[buffer(2)]],
                        constant float4 &grain [[buffer(3)]],
                        uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;
@@ -93,7 +93,8 @@ kernel void film_color(texture2d<float, access::read> src [[texture(0)]],
     if (grain.w > 0.0) {
         result = film_linear(film_grain(film_encode(result), gid, grain));
     }
-    dst.write(float4((fromRGB * float4(result * gain, 0)).rgb, px.a), gid);
+    float3 working = (fromRGB * float4(result * gain, 0)).rgb;
+    dst.write(float4(min(working, controls.z), px.a), gid);
 }
 
 // Reflect without repeating an end pixel (OpenCV BORDER_REFLECT_101).
@@ -144,6 +145,7 @@ kernel void film_mtf(texture2d<float, access::read> src [[texture(0)]],
                      constant float4 &wide [[buffer(2)]],
                      constant float4x4 &fromRGB [[buffer(3)]],
                      constant float4 &grain [[buffer(4)]],
+                     constant float &ceiling [[buffer(5)]],
                      uint2 gid [[thread_position_in_grid]],
                      uint2 group [[threadgroup_position_in_grid]],
                      uint2 local [[thread_position_in_threadgroup]],
@@ -177,5 +179,6 @@ kernel void film_mtf(texture2d<float, access::read> src [[texture(0)]],
     float3 lo = blurred.a > 1e-5 ? blurred.rgb / blurred.a : px.rgb;
     float3 result = film_linear(film_grain(saturate(hi + wide.rgb * lo), gid, grain));
     // The fourth component is the centre pixel's gain, not its coverage.
-    dst.write(float4((fromRGB * float4(result * px.w, 0)).rgb, original.read(gid).a), gid);
+    float3 working = (fromRGB * float4(result * px.w, 0)).rgb;
+    dst.write(float4(min(working, ceiling), original.read(gid).a), gid);
 }

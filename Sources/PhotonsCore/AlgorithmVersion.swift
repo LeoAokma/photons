@@ -387,7 +387,8 @@ public enum StageAlgorithmVersion {
     /// 4 — FS-01 reduces exposure compensation towards the highlights.
     /// 5 — FS-02 preserves scene headroom and Light gain outside the stock.
     /// 6 — FS-07 keeps the full finite half range when sharpening the film input.
-    public static let film = 6
+    /// 7 — FS-09 applies exposure, tone regions and contrast before the film response.
+    public static let film = 7
     /// Unchanged (the OETF/encode).
     public static let display = 1
 

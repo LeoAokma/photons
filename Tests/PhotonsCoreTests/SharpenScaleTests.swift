@@ -386,7 +386,7 @@ final class SharpenScaleTests: XCTestCase {
         // FS-07 changes the limit only on the path to film. Sharpen stays at 4.
         let unchanged: [(RenderStage, Int)] = [
             (.geometry, 5), (.sceneLinear, 10), (.maskAtlas, 6), (.localApply, 6),
-            (.curve, 3), (.contrast, 3), (.film, 6), (.toneMap, 7), (.color, 2), (.bw, 1), (.localColor, 1),
+            (.curve, 3), (.contrast, 3), (.film, 7), (.toneMap, 7), (.color, 2), (.bw, 1), (.localColor, 1),
             (.hsl, 1), (.pointColour, 3), (.grade, 1), (.detailFX, 4),
             (.vignette, 3), (.grain, 1), (.display, 1),
         ]

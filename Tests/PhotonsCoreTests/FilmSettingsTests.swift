@@ -23,6 +23,35 @@ final class FilmSettingsTests: XCTestCase {
         }
     }
 
+    func testFilmKeyFollowsToneAndContrastButKeepsThePictureLimitOutOfItsInput() {
+        let size = ImageSize(width: 128, height: 64)
+        func links(_ edit: EditModel, ceiling: Double = 1) -> RenderKeyChain.Links {
+            RenderKeyChain.links(identity: "film", sourceSize: size, canvas: size, content: size,
+                                 edit: edit, display: .init(highlightCeiling: ceiling))
+        }
+        var edit = EditModel.neutral
+        edit.sharpen.amount = 0
+        let capped = links(edit)
+        edit.film.stock = .rdpIII
+        let stock = links(edit)
+        XCTAssertNotEqual(capped.toneMap, stock.toneMap)
+        edit.light.highlights = -30
+        let tone = links(edit)
+        XCTAssertNotEqual(stock.film, tone.film)
+        edit.light.contrast = 40
+        let contrast = links(edit)
+        XCTAssertEqual(tone.toneMap, contrast.toneMap)
+        XCTAssertNotEqual(tone.film, contrast.film)
+        edit.film.stock = .portra400
+        let changedStock = links(edit)
+        XCTAssertEqual(changedStock.contrast, contrast.contrast)
+        XCTAssertNotEqual(changedStock.film, contrast.film)
+        let hdr = links(edit, ceiling: 8)
+        XCTAssertEqual(changedStock.contrast, hdr.contrast)
+        XCTAssertNotEqual(changedStock.film, hdr.film)
+        XCTAssertNotEqual(changedStock.color, hdr.color)
+    }
+
     func testNoStockKeepsLegacyDocumentAndPipeline() throws {
         let old = try JSONDecoder().decode(EditModel.self, from: Data(#"{"light":{"exposure":1}}"#.utf8))
         XCTAssertFalse(old.hasFilm)

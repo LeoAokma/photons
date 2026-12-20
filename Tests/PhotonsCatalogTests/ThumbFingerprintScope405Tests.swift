@@ -167,7 +167,7 @@ final class ThumbFingerprintScope405Tests: XCTestCase {
 
     func testFilmExposureInvalidatesOldFilmThumbnailsOnly() {
         let old = { (stage: RenderStage) in
-            stage == .film ? 5 : StageAlgorithmVersion.version(of: stage)
+            stage == .film ? 6 : StageAlgorithmVersion.version(of: stage)
         }
         let film = EditModel(film: .init(stock: .portra400, exposure: 1))
         for spec in [ThumbSpec.hd, .hdJPEG] {

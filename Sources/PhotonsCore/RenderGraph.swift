@@ -987,7 +987,7 @@ private struct S2Params {
     // it the region lifts treat the matte's 0 as a picture pixel and the viewport's background bars
     // light up. Same convention as S0's `a`/`b`, S1's `c` and S3c's `c`.
     var c: SIMD4<Float>
-    // 306b — `.x` is the 高光 slope `k` (1 = identity); the rest is padding.
+    // High-region slope, linear output limit, padding.
     var d: SIMD4<Float>
 }
 
@@ -996,7 +996,7 @@ private struct ContrastParamsU {
     var a: SIMD4<Float>    // contrast (−100…100), pivot (linear display light), exposure gain, travel EV
     var luma: SIMD4<Float> // Rec2020 luma weights, pad
     var rect: SIMD4<Float> // contentOrigin.xy, contentSize.xy (canvas pixels)
-    var d: SIMD4<Int32>    // canvasW, canvasH, mask count, pad
+    var d: SIMD4<Int32>    // canvasW, canvasH, mask count, followed by film
 }
 
 /// Mirror of `HDRCurveParams` in `s1_7_hdr_curve.metal`, byte for byte (派单 030).
@@ -3412,7 +3412,7 @@ public final class RenderGraph {
             let start = DispatchTime.now().uptimeNanoseconds
             let sample = readSample(filmGrid.texture)
             let binStart = DispatchTime.now().uptimeNanoseconds
-            histogramPayload?.filmInput = FilmExposureHistogram(sample: sample, lightGain: edit.light.exposureGain)
+            histogramPayload?.filmInput = FilmExposureHistogram(sample: sample)
             histogramCost.readbackNanoseconds += Int(binStart - start)
             histogramCost.binningNanoseconds += Int(DispatchTime.now().uptimeNanoseconds - binStart)
             histogramMilliseconds = histogramCost.totalMilliseconds
@@ -4653,14 +4653,12 @@ public final class RenderGraph {
             }
             let lut = try filmTables.texture(for: stock, device: device)
             let p = try kernels.pipeline(file: "film", function: "film_color")
-            // S1 already applied Light. Factor it out for the stock lookup
-            // and return it once in linear light, outside the SDR emulsion.
-            let lightGain = edit.light.exposureGain
-            var toRGB = Self.primariesMatrix(from: .working, to: .sRGB) * (1 / lightGain)
+            // The stock and its meter see the same light after S1, S2 and contrast.
+            var toRGB = Self.primariesMatrix(from: .working, to: .sRGB)
             // The shader compensates the stock exposure according to scene
             // luminance after any spatial processing, in linear light.
             let filmGain = LightGroup.exposureGain(for: edit.film.exposure)
-            var fromRGB = Self.primariesMatrix(from: .sRGB, to: .working) * lightGain
+            var fromRGB = Self.primariesMatrix(from: .sRGB, to: .working)
             let spatial = FilmSpatialScale(frameSize: plan.frameSize, format: edit.film.format,
                                            exposure: edit.film.exposure)
             let edge = spatial.equivalentEdge
@@ -4676,18 +4674,18 @@ public final class RenderGraph {
                                      edit.film.grain ? amplitude * min(1, pitch) : 0)
             let color = useMTF ? try pool.obtain(plan.canvas) : out
             defer { if useMTF { pool.recycle(color) } }
-            var controls = SIMD2<Float>(filmGain, useMTF ? 1 : 0)
+            var controls = SIMD4<Float>(filmGain, useMTF ? 1 : 0, Float(options.display.highlightCeiling), 0)
             let enc = try encoder(cb, p, in: src, out: color)
             enc.setTexture(lut, index: 2)
             enc.setBytes(&toRGB, length: MemoryLayout<simd_float4x4>.stride, index: 0)
             enc.setBytes(&fromRGB, length: MemoryLayout<simd_float4x4>.stride, index: 1)
-            enc.setBytes(&controls, length: MemoryLayout<SIMD2<Float>>.stride, index: 2)
+            enc.setBytes(&controls, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
             enc.setBytes(&grain, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
             dispatch(enc, p, plan.canvas)
             enc.endEncoding()
             if useMTF {
                 try encodeFilmMTF(cb, stock: stock, edge: edge, grain: &grain, fromRGB: &fromRGB,
-                                  plan: plan, original: src, from: color, into: out)
+                                  ceiling: controls.z, plan: plan, original: src, from: color, into: out)
             }
 
         case .toneMap:
@@ -4702,6 +4700,7 @@ public final class RenderGraph {
             let d = S2Regions.travelEV(shadows: edit.light.shadows,
                                        midtones: edit.light.midtones,
                                        highlights: edit.light.highlights)
+            let limit = edit.hasFilm ? Float(Float16.greatestFiniteMagnitude) : Float(options.display.highlightCeiling)
             var params = S2Params(
                 b: SIMD4(Float(d.shadow), Float(d.mid), Float(d.high), identity ? 1 : 0),
                 // The content rect, so the matte outside it is never tone-mapped (派单 008 B). The
@@ -4710,10 +4709,9 @@ public final class RenderGraph {
                 c: SIMD4(plan.origin.x, plan.origin.y,
                          Float(plan.content.width), Float(plan.content.height)),
                 // 306b: 高光's slope `k`. It is computed on the CPU (c solved from the tail promise);
-                // the kernel only evaluates the shoulder. 320: `.y` is the picture's ceiling, in
-                // linear light — the same `DisplayOptions.highlightCeiling` the tail guards read.
-                d: SIMD4(Float(S2Regions.highSlope(highlights: edit.light.highlights)),
-                         Float(options.display.highlightCeiling), 0, 0))
+                // the kernel only evaluates the shoulder. Preserve the highlights
+                // for film, which applies the picture ceiling after development.
+                d: SIMD4(Float(S2Regions.highSlope(highlights: edit.light.highlights)), limit, 0, 0))
             let enc = try encoder(cb, p, in: src, out: out)
             enc.setBytes(&params, length: MemoryLayout<S2Params>.stride, index: 0)
             dispatch(enc, p, plan.canvas)
@@ -4915,9 +4913,7 @@ public final class RenderGraph {
             // S3.10 — 自研锐化 (185). Encoded **only** when `sharpAmount > 0`
             // (`RenderStage.pipeline(hasSharpen:)`), so a document at 0 has no pass to be neutral in
             // and its frame, trace and key chain are the pre-185 ones byte for byte.
-            // Film still has to separate the S1 exposure gain from the scene.
-            // Keep the full finite range of the rgba16Float intermediate until
-            // then. S2 applies the picture ceiling after the stock response.
+            // Preserve the full finite range up to the stock response.
             try encodeSharpen(cb: cb, into: out, from: src, edit: edit, plan: plan,
                               ceiling: edit.hasFilm ? Double(Float16.greatestFiniteMagnitude)
                                                     : options.display.highlightCeiling)
@@ -4989,7 +4985,7 @@ public final class RenderGraph {
 
     private func encodeFilmMTF(_ cb: MTLCommandBuffer, stock: FilmStock, edge: Float,
                                grain: inout SIMD4<Float>, fromRGB: inout simd_float4x4,
-                               plan: Plan, original: MTLTexture, from color: MTLTexture,
+                               ceiling: Float, plan: Plan, original: MTLTexture, from color: MTLTexture,
                                into out: MTLTexture) throws {
         let filter = try FilmMTF.load(stock: stock, edge: edge)
         // The fitted low-frequency term and centre tap become ill-conditioned
@@ -5048,6 +5044,8 @@ public final class RenderGraph {
         enc.setBytes(&wide, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
         enc.setBytes(&fromRGB, length: MemoryLayout<simd_float4x4>.stride, index: 3)
         enc.setBytes(&grain, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
+        var limit = ceiling
+        enc.setBytes(&limit, length: MemoryLayout<Float>.stride, index: 5)
         // 16×16 output tile with up to 9 neighbouring texels on all sides.
         let groups = MTLSize(width: (plan.canvas.width + 15) / 16,
                              height: (plan.canvas.height + 15) / 16, depth: 1)
@@ -5096,7 +5094,7 @@ public final class RenderGraph {
             luma: SIMD4(Float(lw.x), Float(lw.y), Float(lw.z), 0),
             rect: SIMD4(plan.origin.x, plan.origin.y,
                         Float(plan.content.width), Float(plan.content.height)),
-            d: SIMD4(Int32(w), Int32(h), 0, 0))
+            d: SIMD4(Int32(w), Int32(h), 0, edit.hasFilm ? 1 : 0))
 
         let apply = try kernels.pipeline(file: "s1_8_contrast",
                                          function: "s1_8_g_contrast_apply_masked")

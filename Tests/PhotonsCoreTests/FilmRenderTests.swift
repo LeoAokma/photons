@@ -127,22 +127,24 @@ final class FilmRenderTests: XCTestCase {
         XCTAssertGreaterThan(log2(y(pushed, 2) / y(pushed, 0)), 4)
     }
 
-    func testLightExposureRemainsIndependentWithAndWithoutMTF() throws {
-        let g = try graph(1024, 16) { _, _ in RGB(0.5, 0.22, 0.12) }
+    func testLightExposureMatchesPreExposedFilmInputWithAndWithoutMTF() throws {
+        let input = RGB(0.42, 0.22, 0.12)
+        let g = try graph(1024, 16) { _, _ in input }
+        let preExposed = try graph(1024, 16) { _, _ in input * 2 }
         for ev in [-3.0, -1.0, 0, 1.0, 3.0] {
             var edit = EditModel(film: .init(stock: .portra400, exposure: ev))
             edit.sharpen.amount = 0
-            let base = try pixels(g, edit, linear: true)
-            edit.light.exposure = 0.5
+            let reference = try pixels(preExposed, edit, linear: true)
+            edit.light.exposure = 1
             let plain = try pixels(g, edit, linear: true)
             edit.film.mtf = true
             let filtered = try pixels(g, edit, linear: true)
             // On a constant field MTF has unity DC gain at every scale.
             for c in 0..<3 {
-                XCTAssertEqual(Float(plain[c]), Float(base[c]) * sqrt(2), accuracy: 0.003, "EV \(ev)")
+                XCTAssertEqual(Float(plain[c]), Float(reference[c]), accuracy: 0.003, "EV \(ev)")
                 XCTAssertEqual(Float(filtered[c]), Float(plain[c]), accuracy: 0.003, "EV \(ev)")
             }
-            XCTAssertEqual(edit.light.exposure, 0.5)
+            XCTAssertEqual(edit.light.exposure, 1)
         }
     }
 
@@ -182,13 +184,16 @@ final class FilmRenderTests: XCTestCase {
 
     func testLightMovesTheHistogramPastWhiteWhileSDRAndThePictureCeilingStillApply() throws {
         let g = try graph(1024, 16) { x, _ in RGB(repeating: x < 512 ? 0.18 : 0.72) }
+        let preExposed = try graph(1024, 16) { x, _ in RGB(repeating: x < 512 ? 0.72 : 2.88) }
         var edit = EditModel(film: .init(stock: .rdpIII, exposure: 1, mtf: true, grain: true))
         XCTAssertEqual(try g.measureHistogram(edit).luma.hdrTotal, 0)
         let base = try pixels(g, edit, linear: true)
+        let reference = try pixels(preExposed, edit, linear: true)
         edit.light.exposure = 2
         let bright = try pixels(g, edit, linear: true)
         for x in [256, 768] {
-            XCTAssertEqual(Float(bright[4*x]), 4 * Float(base[4*x]), accuracy: 0.005)
+            XCTAssertGreaterThan(bright[4*x], base[4*x])
+            XCTAssertEqual(Float(bright[4*x]), Float(reference[4*x]), accuracy: 0.005)
         }
         XCTAssertGreaterThan(bright[4*768], 1)
         let hist = try g.measureHistogram(edit, headroom: 1)
@@ -365,24 +370,56 @@ extension FilmRenderTests {
 
 extension FilmRenderTests {
     func testFilmMeterKeepsSeparatePeaksThroughDefaultSharpenAtHighLightGain() throws {
-        // At Light +8, even 0.72 reaches 184.32 before the film stage
-        // divides out the gain. Check flat patch interiors away from edges.
-        for (first, reference) in [(2, 0.0), (9, -3.0)] {
-            let g = try graph(128, 32) { x, _ in
-                RGB(repeating: 0.18 * exp2(Float(first + x / 64)))
-            }
-            var edit = EditModel(film: .init(stock: .rdpIII, exposure: reference))
-            XCTAssertTrue(edit.hasSharpen)
-            for light in [0.0, 4, 8] {
-                edit.light.exposure = light
-                let meter = try XCTUnwrap(g.measureHistogram(edit).filmInput)
-                let bins = meter.bins(exposure: reference)
-                for ev in first...first + 1 {
-                    let i = bins.count / 2 + (ev + Int(reference)) * FilmExposureHistogram.binsPerStop
-                    XCTAssertGreaterThan(bins[i], meter.sampleCount / 3, "Input +\(ev) EV, Light +\(light)")
-                }
+        // At Light +8 and film -3 the first two patches land at +6 and +7.
+        // The third falls beyond the axis and must still count in its last bin.
+        let stops = [1, 2, 4]
+        let g = try graph(192, 32) { x, _ in RGB(repeating: 0.18 * exp2(Float(stops[x / 64]))) }
+        var edit = EditModel(film: .init(stock: .rdpIII, exposure: -3))
+        XCTAssertTrue(edit.hasSharpen)
+        for light in [0.0, 4, 8] {
+            edit.light.exposure = light
+            let meter = try XCTUnwrap(g.measureHistogram(edit).filmInput)
+            let bins = meter.bins(exposure: edit.film.exposure)
+            XCTAssertEqual(bins.reduce(0, +), 192 * 32)
+            for ev in stops {
+                let i = bins.count / 2 + (ev + Int(light) - 3) * FilmExposureHistogram.binsPerStop
+                XCTAssertGreaterThan(bins[min(i, bins.count - 1)], meter.sampleCount / 4,
+                                     "Input +\(ev) EV, Light +\(light)")
             }
         }
+    }
+
+    func testLightAdjustmentsMoveBothFilmInputAndOutputAcrossCacheHits() throws {
+        let values: [Float] = [0.01, 0.08, 0.36, 0.72]
+        let g = try graph { x, _ in RGB(repeating: values[x / 24]) }
+        var base = EditModel(film: .init(stock: .portra400))
+        base.sharpen.amount = 0
+        let options = RenderOptions(display: .init(linearOutput: true), collectHistogram: true)
+        let initial = try g.render(base, options: options)
+        let fields: [WritableKeyPath<LightGroup, Double>] = [\.shadows, \.midtones, \.highlights,
+                                                             \.contrast, \.whites, \.blacks]
+        for key in fields {
+            var edit = base
+            edit.light[keyPath: key] = 60
+            let result = try g.render(edit, options: options)
+            XCTAssertNotEqual(result.histogram?.filmInput, initial.histogram?.filmInput, "\(key)")
+            XCTAssertNotEqual(result.display?.rgba, initial.display?.rgba, "\(key)")
+            XCTAssertEqual(result.display?.rgba, try pixels(g, edit, linear: true, cache: false), "\(key)")
+        }
+    }
+
+    func testExtremeContrastKeepsFilmInputFiniteUntilPictureCeiling() throws {
+        let g = try graph { _, _ in RGB(repeating: 8) }
+        var edit = EditModel(film: .init(stock: .portra400))
+        edit.light.exposure = 8
+        edit.light.contrast = 100
+        let options = RenderOptions(display: .init(linearOutput: true, highlightCeiling: 2), collectHistogram: true)
+        let frame = try g.render(edit, options: options)
+        let meter = try XCTUnwrap(frame.histogram?.filmInput)
+        XCTAssertEqual(meter.bins(exposure: 0).last, 96 * 48)
+        let rgba = try XCTUnwrap(frame.display).rgba
+        XCTAssertTrue(rgba.allSatisfy { $0.isFinite })
+        XCTAssertEqual(Float(rgba[0]), 2, accuracy: 0.002)
     }
 
     func testFilmMeterUsesInputEVBeforeTheStockOrHDRSplitEvenOnCacheHits() throws {
@@ -406,15 +443,17 @@ extension FilmRenderTests {
                 XCTAssertEqual(bins[128 + 16 * ev + Int(16 * f)], 16 * 32)
             }
         }
-        // Changing output exposure, the stock, and proof mode cannot move the
-        // incoming meter. A scene operation upstream of film must move it.
+        edit.film.stock = .portra400
+        let switched = try g.render(edit, options: options)
+        XCTAssertTrue(switched.trace.skipped.contains(.toneMap))
+        XCTAssertEqual(switched.histogram?.filmInput, meter)
+        XCTAssertNotEqual(switched.display?.rgba, plain)
         edit.light.exposure = 2
-        edit.film = .init(stock: .portra400, exposure: -2, grain: true)
         let proof = try g.measureHistogram(edit, ceiling: 1, sdrProof: true)
-        XCTAssertEqual(proof.filmInput, meter)
+        XCTAssertEqual(proof.filmInput?.bins(exposure: 0), meter.bins(exposure: 2))
         XCTAssertEqual(proof.luma.hdrTotal, 0)
         edit.light.blackOffset = 0.01
-        XCTAssertNotEqual(try g.measureHistogram(edit).filmInput, meter)
+        XCTAssertNotEqual(try g.measureHistogram(edit).filmInput, proof.filmInput)
         let boxed = try g.render(edit, options: .init(canvas: .init(width: 96, height: 96),
                                                        collectHistogram: true))
         XCTAssertEqual(boxed.histogram?.filmInput?.sampleCount, meter.sampleCount)
@@ -425,7 +464,7 @@ extension FilmRenderTests {
             0,0,0,1, 0,0,0,0, .nan,0,0,1, HistogramSnapshot.excludedSample,0,0,1,
             0.18,0.18,0.18,1, 92,92,92,1
         ])
-        let meter = FilmExposureHistogram(sample: sample, lightGain: 1)
+        let meter = FilmExposureHistogram(sample: sample)
         XCTAssertEqual(meter.sampleCount, 3)
         XCTAssertEqual(meter.bins(exposure: 3)[0], 1)
         XCTAssertEqual(meter.bins(exposure: 0)[128], 1)

@@ -14,14 +14,10 @@ public struct FilmExposureHistogram: Codable, Sendable, Equatable {
 
     public var sampleCount: Int { counts.reduce(0) { $0 + Int($1) } }
 
-    public init(sample: LinearSample, lightGain: Float) {
+    public init(sample: LinearSample) {
         var bins = [UInt32](repeating: 0, count: Self.storedCount)
-        guard lightGain.isFinite, lightGain > 0 else {
-            counts = bins
-            return
-        }
         // Match film_color's input transform before HDR separation and stock lookup.
-        let toRGB = RenderGraph.primariesMatrix(from: .working, to: .sRGB) * (1 / lightGain)
+        let toRGB = RenderGraph.primariesMatrix(from: .working, to: .sRGB)
         let weights = SIMD3<Float>(ColorPrimaries.sRGB.luminanceWeights)
         let rgba = sample.rgba
         for i in stride(from: 0, to: rgba.count - rgba.count % 4, by: 4) {

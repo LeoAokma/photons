@@ -1080,6 +1080,16 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertGreaterThan(meter.sampleCount, 0)
         let hdr = try await worker.frame(photo, edit: edited, hdr: true, edge: 512)
         XCTAssertEqual(hdr.histogram?.filmInput, meter)
+        var developed = edited
+        developed.light.exposure += 1
+        let brighter = try await worker.frame(photo, edit: developed, hdr: true, edge: 512)
+        let brighterInput = try XCTUnwrap(brighter.histogram?.filmInput)
+        XCTAssertNotEqual(brighterInput, meter)
+        XCTAssertNotEqual(brighter.histogram?.binsDigest(), hdr.histogram?.binsDigest())
+        developed.film.stock = .rdpIII
+        let slide = try await worker.frame(photo, edit: developed, hdr: true, edge: 512)
+        XCTAssertEqual(slide.histogram?.filmInput, brighterInput)
+        XCTAssertNotEqual(slide.histogram?.binsDigest(), brighter.histogram?.binsDigest())
 
         var history = EditHistory(baseline: source)
         history.commit(edited, label: L10n.tr("film.title"), coalesce: false)

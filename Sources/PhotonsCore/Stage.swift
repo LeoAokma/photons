@@ -67,7 +67,7 @@ public enum RenderStage: String, CaseIterable, Sendable, Codable {
     /// effect stages: it exists only when `effects.dehaze != 0`, so a neutral document keeps its trace,
     /// key chain and pixels byte for byte.
     case dehaze = "s1.9-dehaze"
-    /// FilmLab consumes scene light and returns display-linear working RGB.
+    /// FilmLab consumes the adjusted light after S2 and contrast. Keep the legacy trace ID.
     case film = "s1.95-film"
     case toneMap = "s2-tone-map"
     case color = "s3-color"
@@ -221,7 +221,7 @@ public enum RenderStage: String, CaseIterable, Sendable, Codable {
         // a spatial kernel must not see the local edit's boundary (475). It is still before the
         // vignette and grain, and conditional on `sharpAmount > 0` exactly as before.
         [.heal, .geometry, .sceneLinear, .sharpen, .maskAtlas, .localApply, .curve, .dehaze,
-         .vignette, .film, .toneMap, .contrast, .color, .bw, .localColor, .hsl, .pointColour, .grade,
+         .vignette, .toneMap, .contrast, .film, .color, .bw, .localColor, .hsl, .pointColour, .grade,
          .detailFX, .grain, .display]
     }
 
@@ -793,16 +793,11 @@ public enum RenderKeyChain {
         // The link is seeded by the curve (or dehaze), so S0/S1/S1.7 keep hitting — the ceiling is
         // not a scene-linear fact — and every stage from S2 down misses, which is exactly the set
         // whose pixels it changes.
-        var film: String?
-        if edit.hasFilm {
-            let link = KeyBuilder(KeyBuilder.digest(of: toneMapSeed))
-                .add("film").add(mat(.film)).canonical
-            film = link
-            toneMapSeed = link
-        }
+        // With film, defer the picture limit to development of the stock.
+        // Even with sharpening off we must not reuse a capped S2 texture.
         toneMap = KeyBuilder(KeyBuilder.digest(of: toneMapSeed))
             .add(mat(.toneMap))
-            .add(display.ceilingKeyString)
+            .add(edit.hasFilm ? "film-input-fp16" : display.ceilingKeyString)
             .canonical
 
         // 159: contrast sits **after S2 and before S3** now, so it is seeded by the tone-map digest
@@ -819,6 +814,14 @@ public enum RenderKeyChain {
                 .add(mat(.contrast))
                 .canonical
             contrast = link
+            colorSeed = link
+        }
+
+        var film: String?
+        if edit.hasFilm {
+            let link = KeyBuilder(KeyBuilder.digest(of: colorSeed))
+                .add("film").add(mat(.film)).add(display.ceilingKeyString).canonical
+            film = link
             colorSeed = link
         }
 

@@ -48,7 +48,7 @@ struct ContrastParams {
     float4 luma;
     // contentOrigin.xy, contentSize.xy (canvas pixels) — the letterbox/alpha guard
     float4 rect;
-    // canvasW, canvasH, mask count, pad
+    // canvasW, canvasH, mask count, followed by film
     int4 d;
 };
 
@@ -138,5 +138,9 @@ kernel void s1_8_g_contrast_apply_masked(texture2d<float, access::read> src [[te
         // itself, because `1 + (g − 1)` rounds and the extreme gains here would show that rounding.
         ratio *= (wgt >= 1.0 ? gMask : mix(1.0, gMask, wgt));
     }
-    dst.write(float4(max(px.rgb, 0.0) * ratio, px.a), gid);
+    // Without the S2 picture ceiling an extreme contrast gain can overflow
+    // the half texture. Keep the film lookup and input meter finite.
+    float3 adjusted = max(px.rgb, 0.0) * ratio;
+    if (p.d.w != 0) adjusted = min(adjusted, 65504.0);
+    dst.write(float4(adjusted, px.a), gid);
 }

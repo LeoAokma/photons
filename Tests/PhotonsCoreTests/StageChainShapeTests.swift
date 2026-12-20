@@ -22,7 +22,7 @@ enum StageChainShape {
     /// `RenderStage.order`, verbatim, in execution order.
     static let full: [RenderStage] = [
         .heal, .geometry, .sceneLinear, .sharpen, .maskAtlas, .localApply, .curve, .dehaze,
-        .vignette, .film, .toneMap, .contrast, .color, .bw, .localColor, .hsl,
+        .vignette, .toneMap, .contrast, .film, .color, .bw, .localColor, .hsl,
         .pointColour, .grade, .detailFX, .grain, .display,
     ]
 

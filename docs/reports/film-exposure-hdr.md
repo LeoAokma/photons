@@ -12,7 +12,12 @@
 | FS-06 | iPad 胶片面板复用同一窗口 | FS-05 | `6439bea7` |
 | FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | `487d93b3` |
 | FS-08 | Mac Local 构建号改为 0.4.5（4），沿用本地测试设置 | FS-01 至 FS-07 | `e7779970` |
-| FS-LOCAL | 替换并启动本机 Mac 测试包 | FS-08 | 本节所在提交 `FS-LOCAL` |
+| FS-LOCAL | 替换并启动本机 Mac 测试包 | FS-08 | `2610ed14` |
+| FS-09 | 在显影后采集胶片输入，再做胶片模拟及成片统计 | FS-02、FS-04、FS-07 | 按标题 `FS-09` 查找 |
+| FS-10 | 将显影面板排到胶片模拟前并同步复制设置 | FS-09 | 待实现 |
+| FS-LOCAL2 | 更新 Mac 0.4.5（4）Local | FS-08、FS-10 | 待安装 |
+
+**现行流程见 FS-09。** 用户后续确定先显影再做胶片模拟。FS-02、FS-04、FS-07 关于剥离显影曝光、等比提亮成片和输入图不随显影曝光变化的描述仅适用于当时的版本。
 
 ## FS-01　按亮度补偿胶片曝光
 
@@ -142,3 +147,11 @@ PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans s
 - 安装并打开 `~/Applications/Photons Studio 0.4.5 (4) Local.app`，NSWorkspace 报告完成启动并核对实际进程路径。包内版本 0.4.5，构建号 4。arm64 UUID 为 A3BBBCBF-FD53-3613-9995-8A57E44639AF，与本轮 Release 一致。未改动其他安装包。
 - 本次两包均通过 `codesign --verify --deep --strict`。新包 4 个助手签名、模型、图标、11 个 LCC 均已核对。3 份 Metal 文件和双语资源与源码一致。安装前后 `scripts/package-film-data.sh verify` 均验证 14 份显色表、11 份空间频率表。Release 的 `photonsctl render` 对 hdr-bracket-a.dng 实际导出 17 张 JPEG，14 款片种、关闭状态、Provia 调基准和调明暗的像素摘要均不同。`plutil -lint` 和 `git diff --cached --check` 通过。
 - 本轮未重跑全量测试或测量实际显示屏亮度。定向回归分别见 FS-07、FS-08。未上传、发布或安装 iPad。若需回退，先退出（4），将备份的（3）移回 ~/Applications 后打开。回退报告提交本身不改变已装版本。无外部移植、PR 或 issue。
+
+## FS-09　先显影再模拟胶片
+
+依赖 FS-02、FS-04、FS-07。此前在胶片前除以曝光增益、在胶片后还原，三段影调和对比度也排在胶片之后。现在曝光、黑白色阶、阴影、中间调、高光和对比度都先作用于画面。胶片面板从此时的纹理采样，胶片基准 F 对应的坐标为 log₂(Y / 0.18) + F，Y 包含已施加的显影曝光。切换片种、空间频率或颗粒不改变输入。顶部直方图沿用成片采样，含胶片及后续色彩等调整。显影与胶片基准是两个独立编辑字段。成片受胶片非线性响应影响，加一档曝光不保证成片的每个像素都翻倍。
+
+`Stage.swift` 和 `RenderGraph.swift` 将胶片移至色调和对比度之后、色彩之前，保留存储标识。启用胶片的 S2 和锐化先保留半精度范围，`s1_8_contrast.metal` 防止极端增益溢出，`film.metal` 两条输出路径在还原 HDR 亮度后应用最高亮度。无胶片路径不变。`FilmExposureHistogram.swift` 去掉对显影曝光的抵消，更新 `FilmSettings.swift` 和中英文说明。分阶段缓存与实际顺序一致，S2 区分是否保留胶片输入，成片限幅属于胶片键。胶片算法版本从 6 升到 7。已有编辑无需迁移，有显影调整的胶片照片将按新顺序显色。
+
+本轮按 FS-07 的 Mac 命令，选择集追加 `|StageChainShapeTests|DehazeLinearTests/testNeutralHasNoDehazeStage|HDRCurveTests/testMountPointAndKeyChain|GlobalContrastTests`，共 163 项通过（界面 37、导出 8、核心 105、图库 13）。FilmRenderTests 用预先加曝光的参考输入对照显影曝光，验证其余 6 个滑杆、切换片种、缓存、极端对比度、+8 EV、MTF、颗粒、HDR 和校样。FilmSettingsTests、ThumbFingerprintScope405Tests 等检查链及指纹。FS-02 的 iPad 模拟器命令运行 3 项引擎测试通过，含调曝光与切换片种时的双图对照。零跳过，`git diff --cached --check` 通过。未测全量和实机 HDR。回退先撤销 FS-10 的提示和界面位置，已装应用需另行替换。

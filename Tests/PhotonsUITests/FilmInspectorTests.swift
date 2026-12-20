@@ -94,7 +94,7 @@ final class FilmInspectorTests: XCTestCase {
             XCTAssertGreaterThan(try XCTUnwrap(histogram.filmInput).sampleCount, 0)
         } else {
             let sample = LinearSample(width: 3, height: 1, rgba: [0.01,0.01,0.01,1, 0.18,0.18,0.18,1, 2,2,2,1])
-            let input = FilmExposureHistogram(sample: sample, lightGain: 1)
+            let input = FilmExposureHistogram(sample: sample)
             histogram = HistogramSnapshot(sample: sample, canvas: sample.size, filmInput: input).hdr
         }
         var closedHeight = CGFloat.zero
