@@ -26,10 +26,20 @@ xcodebuild -project Apps/iPad/PhotonsIPad.xcodeproj -scheme 'Photons iPad Previe
 
 原色温断言复跑通过。切到变换页后表单保留了先前滚动偏移，竖屏用例补充向上滚至顺时针旋转按钮后再次验证通过。共 6 项不同的引擎用例和 4 项不同的界面用例通过，分轮运行。未跑全部套件。
 
-## FS-13 双端使用 0.4.5（4）与匹配的测试标记
+## FS-13 双端使用 0.4.5（4）与匹配的测试标记（`d79fa0cf`）
 
 依赖 FS-11 `3cbf71ac` 和 FS-12 `997276f1`。内置浏览器核对 Mac 最近构建为（2），iPad 为（3）。Mac Info.plist 已为（4），iPad 工程的 Debug 与 Release 由（3）同步到（4）。更新 PhotonsSubscriptions、scripts/testflight.py 和相应单测，沿用上轮测试开放导出的约定。仅为明确写入 `0.4.5-4` 且版本、构建号和 Studio 包标识匹配的两端测试包放行，保留本机 Mac 原有标识规则。漏标、错号及其他包继续要求订阅。上轮 Python 测试对（3）的断言和实现不符，一并按既有行为校准。`docs/testflight.md` 记录命令标记。该归档仅供 TestFlight，不选作上架包。恢复常规分发需换用新构建号并去掉标记，撤回代码不会改变已经上传的包。
 
 本次 `python3 -B -m unittest discover -s scripts/tests -p test_testflight.py` 12 项通过。`PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|FilmInspectorTests|InspectorPinnedHeaderTests|LibraryPreviewUpgradeTests'` 23 项通过。模拟器使用 Studio.xcconfig、PHOTONS_OPEN_TESTFLIGHT=0.4.5-4 及 PHOTONS_TEST_OPEN_EXPORTS，回读包标识、版本和标记匹配。未测线上购买。
 
 本次 `xcodebuild test` 的 testOpenBetaExportsWithoutStoreOrSubscriptionControls 通过，模拟器无订阅入口、无交易并成功生成测试图。构建及上传核验分别记录在 FS-14、FS-15。
+
+## FS-14 Mac TestFlight
+
+FS-13 `d79fa0cf1824492070f68c6b114433887f540158` 为两端唯一构建源码。归档开始前工作区干净，归档期间 `git push origin HEAD:refs/heads/codex/storekit-basic-omni` 从 `e4191516` 前进到该提交，`git ls-remote` 回读相同。仅推源码与文档。签名包、回执与打包脚本留在本机的 `.build/testflight-045-4/` 及 `local/testflight-045-4/`，不纳入 Git。
+
+Mac 前版为 0.4.5（2）。对主包、Vendor/hdrmerge-swift 及 Vendor/ansel-denoise-swift 执行 `swift build --package-path <包> -c release --disable-automatic-resolution`，均成功。沿用 0.4.5（2）的本机归档流程，archive-mac.py 通过 scripts/testflight.py 完成沙盒检查、签名和 PKG。归档 Photons-Studio-Mac-0.4.5-4.xcarchive 通过 verify.py macos、主程序和四个助手的 dSYM UUID、发行签名、描述文件、全景工作进程、11 份 LCC 摘要及测试资源排除检查。回读修订号 d79fa0c。两端版本、标记及 11 个 LCC 摘要相同。两包分别执行 `scripts/package-film-data.sh verify`，各自还原核验 14 份色表和 11 份 MTF，封装文件不同，权限均为 0644。
+
+2026-12-19 美东 23:17:47，`xcodebuild -exportArchive -archivePath …/Photons-Studio-Mac-0.4.5-4.xcarchive -exportPath …/macos-export -exportOptionsPlist local/testflight-035-26/macos-upload.plist` 返回 Upload succeeded 与 EXPORT SUCCEEDED。内置浏览器的 App Store Connect 显示 Mac 0.4.5（4）Processing。旧（2）已在 Testing，无需撤审。
+
+处理完成后，在内置浏览器保存[Mac 0.4.5（4）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/9113dba8-5d55-476c-9612-53b03e92ccd8)的双语 What to Test，加入已有 Developer Beta 和 Private Beta，勾选审核通过自动通知，提交 Beta App Review。回读说明与本机 what-to-test.txt 文本一致，两个组的 Builds 页按 macOS 链接分别显示 Testing 和 Waiting for Review。旧（2）仍在测试。未增加测试者，未发布 App Store，未验证 Mac 通过外审、实际安装或真屏 HDR。还原报告不影响 Apple 端状态，已用构建号不可复用。此次未覆盖本机 Local 安装。
