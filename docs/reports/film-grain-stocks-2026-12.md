@@ -31,3 +31,11 @@ FG-01 独立清理旧颗粒。FG-ENC 负责仓库密文和构建恢复，FG-02 P
 本次重复生成两表逐字节一致。scripts/package-film-data.sh verify-inputs 核对 24 份。swift test --filter 的 FilmRenderTests、FilmSettingsTests、FilmMTFTests、FilmInspectorTests、FilmResourcePackTests 共 36 项通过，含 ISO 800 颗粒能量、中心系数和色块。xcodebuild test 的 iPad M5 胶片 4 项通过，含打包资源实际出图。
 
 原厂为复合染料曲线，按现有模型估算分层，最高实测频率以上沿用末值。未做扫描仪或实拍色度标定。后续片种更新整包摘要，回退需先还原与清单对应的摘要。
+
+## FG-03 至 FG-05 核实 Pro Image 与两款 Kodacolor 的可用数据
+
+FG-03 已有 Kodak Pro Image 100。FilmLab-Python 的数据目录、FilmStock.proImage100、ProImage100.pfp 一致，Mac FilmInspector 与 iPad MobileInspector 遍历同一清单。本轮 FG-02 eda975cf 的全片种色块和频响可用性测试均已通过。保留单一条目与现有无 MTF 提示。
+
+FG-04 [Kodacolor 100](https://www.kodak.com/en/still-film/product/consumer/kodacolor-100-film/) 与 FG-05 [Kodacolor 200](https://www.kodak.com/en/still-film/product/consumer/kodacolor-200-film/) 是现行独立商品。核对原厂产品页、公开技术资料和本地 FilmLab-Python 数据，尚未找到对应特性、光谱感度及染料密度曲线。按有资料才添加的要求暂不建条目，未借用其他片种响应。
+
+本次只更新资料核查记录，无功能依赖，未另跑应用测试，也没有外部代码移植、PR 或 issue。后续若得到原厂资料或可校准测量样本，可以重新评估。回退不影响构建。
