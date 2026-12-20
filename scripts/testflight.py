@@ -185,6 +185,7 @@ def prepare(args):
 def package():
     if not APP.is_dir():
         raise ValueError('Run prepare first')
+    run(ROOT / 'scripts/package-film-data.sh', 'verify', APP)
     info = read_plist(APP / 'Contents/Info.plist')
     identity, installer, profile_path, profile = signing_inputs(info['CFBundleIdentifier'])
     PKG.unlink(missing_ok=True)

@@ -19,3 +19,13 @@ FilmResources 为每个进程固定一份资源包，查找本机钥匙串，密
 本次 swift build --target PhotonsCoreTests 成功。xcrun xctest 的 FilmResourcePackTests、FilmSettingsTests、FilmRenderTests 和 FilmMTFTests 共 32 项通过，内存替身覆盖首次启用、无票据重开、钥匙轮换、损坏及新校准拒绝自动授权。
 
 此步未在设备上实测钥匙串。写入失败时内测票据仅在内存启用，下次重试。仅自动启用已公开且像素相同的表，不改变渲染缓存版本。回退须先停止加密打包。
+
+## ENC-03 在 Mac 与 iPad 签名前封装胶片并检查测试插件
+
+scripts/bundle-app.sh 与 iPad 工程在签名前只替换暂存资源，Mac 的 testflight.py 重新检查待签名包。Xcode 额外嵌入的集成测试插件同步使用宿主的加密数据，确保测试也走同一路径。
+
+依赖 ENC-01 cdb32588、ENC-02 7ff77ad7。本仓库原创，未移植其他 PR 或 issue。
+
+本次模拟 Mac 目录执行 beta 及 verify 通过，bash -n、Python AST 和 plutil -lint 通过。iPad Pro 11 英寸 M5 模拟器 testInterfaceLanguageRespectsPreferenceAndDeviceOrder 通过。首次整包扫描发现测试插件含额外明文，增加同步阶段后重跑，通过全包 22 项逐字节校验和插件 cmp，无明文表。
+
+正式 Release 包和发行签名在 REL 步骤另验。内测引导票据随应用分发，仅限历史公开数据，避免常规资源直接取用。可先撤销本项恢复开发版资源读取。
