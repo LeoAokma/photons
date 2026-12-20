@@ -5,8 +5,8 @@
 | 编号 | 验收内容 | 依赖 | 提交定位 |
 | --- | --- | --- | --- |
 | FS-01 | 增大胶片曝光基准时保留亮部层次，中灰不随等档补偿明显变暗 | 基线 | `441c42bf` |
-| FS-02 | 恢复原图高光和“明暗”曝光带来的 HDR 余量 | FS-01 的线性补偿路径 | 按标题 `FS-02` 查找 |
-| FS-03 | 从片种响应核对 Provia、给出各片种参考范围 | 基线色表 |
+| FS-02 | 恢复原图高光和“明暗”曝光带来的 HDR 余量 | FS-01 的线性补偿路径 | `51249aba` |
+| FS-03 | 从片种响应核对 Provia、给出各片种参考范围 | 基线色表 | 按标题 `FS-03` 查找 |
 | FS-04 | 采集胶片前的相对 EV 分布 | FS-02 |
 | FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 |
 | FS-06 | iPad 胶片面板复用同一窗口 | FS-05 |
@@ -50,3 +50,41 @@ PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans s
 PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'FilmRenderTests|FilmSettingsTests|FilmMTFTests|FilmComparisonTests|FilmInspectorTests|ThumbFingerprintScope405Tests/test(EveryStage|TheBaseline|FilmExposure)|CacheVersionTests|HighlightCeilingTests/test(The|AnExposureZero)|HistogramTests|HDRGainMapTests/test(LightExposure|ISOR|JPEGISO|LinearExit)|HDRColorSpaceTests'
 xcodebuild -project Apps/iPad/PhotonsIPad.xcodeproj -scheme 'Photons iPad Preview' -configuration Debug -derivedDataPath .build/ipad -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' -only-testing:PhotonsIPadTests/IPadEngineTests/testFilmSimulationRendersAndRoundTripsThroughTheIPadLibrary -only-testing:PhotonsIPadTests/IPadEngineTests/testHDRPreviewPreservesHighlightsAndDeclaresHeadroom -only-testing:PhotonsIPadTests/IPadEngineTests/testAdditionalKodakStocksUseThePackagedTables test CODE_SIGNING_ALLOWED=NO
 ```
+
+## FS-03　以曝光基准为零点的片种参考窗口
+
+原来的显色 LUT 是受扫描、透射转换和 SDR 输出约束的结果。有效曝光窗口应看显色前的特性曲线。`FilmStock.swift` 添加片种范围、依据和负片开放亮端，供 FS-05 与 FS-06 读取。这里的范围只用于标记，不参与像素剪切、编辑文档或缓存指纹。
+
+[富士 Provia 100F AF3-036E 第 6 页第 18 节](https://asset.fujifilm.com/www/us/files/2020-03/dc6e1c21c643f82b7fb393cef94d524a/Provia100FAF3-036E.pdf#page=6) 给出日光、1/50 秒、E-6 或 CR-56、Status A 的三色特性曲线。横轴是 log₁₀ H，纵轴是光学密度 D = −log₁₀ T，T 为透射率。[柯达感光测定手册第 2 页](https://www.kodak.com/content/products-brochures/Film/Basic-Photographic-Sensitometry-Workbook.pdf#page=2) 给出密度定义。曝光相差一档对应横轴相差 log₁₀ 2，纵向变化取决于局部斜率。
+
+下表基于项目制表来源 FilmLab-Python 1.0 的 RDPIII/hd.csv。该目录无 Git 元数据。`tools/digitize.py` 中 reversal 按相对最低密度高 0.745 的平均密度确定中灰，约对应 18% 相对透光。0 EV 是本项目胶片曝光基准，非厂家在图上给出的零点。RGB 一栏按本地 RDPIII.film 中性轴的三线性插值列出 8 位等效码值，不含 FS-02 的 HDR 扩展或任何补偿。
+
+| 相对曝光 | R 密度 | G 密度 | B 密度 | 色表 RGB |
+| ---: | ---: | ---: | ---: | --- |
+| −4 | 2.94 | 3.08 | 2.94 | 4、4、5 |
+| −3.5 | 2.71 | 2.82 | 2.71 | 7、7、8 |
+| −3 | 2.41 | 2.52 | 2.41 | 14、14、16 |
+| 0 | 0.84 | 0.84 | 0.84 | 118、118、118 |
+| +2 | 0.22 | 0.22 | 0.22 | 223、223、223 |
+| +2.5 | 0.16 | 0.16 | 0.16 | 238、238、238 |
+| +3 | 0.12 | 0.12 | 0.12 | 248、248、248 |
+| +3.5 | 0.09 | 0.09 | 0.09 | 255、255、255 |
+
+Provia 采用用户实测 −3 至 +2.5 EV。亮端已经接近最低密度，暗端透过的光很少，范围外仍有响应。资料没有规定所有画面在这两点变成纯黑和纯白。其他两款反转片按 Provia 两端相对片基的平均净密度作对应估算。负片采取独立估算，暗端取三色各自净密度均达到 0.10 的位置，亮端记录三通道仍上升的末个采样位置。0.10 是这里选择的估算阈值，并非厂家保证的可用界限。部分曲线在数据边界仍明显上升，例如 [Portra 400 技术图第 4 页](https://www.kodakprofessional.com/sites/default/files/2025-07/e4050.pdf#page=4) 对应的项目密度样本在 +6 至 +6.5 仍增加约 0.08 到 0.10。负片高端标为开放，不据此推测实际饱和点。Pro Image 的灰点和尾端读图尤其有限。
+
+本轮 `python3.11 scripts/measure-film-latitude.py ~/Downloads/FilmLab-Python/filmlab/data local/film-extend-1219/portra local/film-extend-1219/gold` 在 14 组原始密度表上复核读数。后两组为 FG-02 和 FG-06 的制表输入。这些本地制表目录不在 Git 中，仅复算需要。数值均为近似，保留一位小数供绘制。
+
+| 片种 | 暗端 EV | 亮端参考 EV |
+| --- | ---: | ---: |
+| Provia 100F | −3 | +2.5 |
+| E100 | −2.8 | +2.5 |
+| Velvia 50 | −2.7 | +2.4 |
+| Portra 160、800 | −3.5 | +6.5 开放 |
+| Portra 400、Ektar 100、Gold 200 | −3.7 | +6.5 开放 |
+| 5203 | −4.5 | +6.5 开放 |
+| 5207、5219 | −4.7 | +6.5 开放 |
+| 5213 | −4.2 | +6.5 开放 |
+| Pro Image 100 | −5 | +5.7 开放 |
+| UltraMax 400 | −4 | +6.5 开放 |
+
+本轮 `swift test --disable-automatic-resolution --filter 'FilmSettingsTests|FilmRenderTests/testReversalStocksMatchFilmLabTransmissionWithAndWithoutMTF'` 在 Mac 通过 14 项，零跳过。`git diff --cached --check` 通过。未重拍色卡、实测其他胶卷或运行全套。回退前先撤销 FS-06、FS-05。

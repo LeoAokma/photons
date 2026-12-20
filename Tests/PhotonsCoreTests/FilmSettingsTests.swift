@@ -275,3 +275,23 @@ final class FilmSettingsTests: XCTestCase {
         XCTAssertEqual(try roundTrip(clear).apply(to: target).film, .identity)
     }
 }
+
+extension FilmSettingsTests {
+    func testLatitudeIsRelativeToFilmZeroAndKeepsNegativeDataLimitsOpen() {
+        XCTAssertEqual(FilmStock.rdpIII.latitude.stops, -3 ... 2.5)
+        XCTAssertEqual(FilmStock.portra400.latitude.stops, -3.7 ... 6.5)
+        for stock in FilmStock.allCases {
+            let guide = stock.latitude
+            XCTAssertTrue(guide.stops.contains(0))
+            XCTAssertEqual(guide.source == .measured, stock == .rdpIII)
+            let slide = [FilmStock.rdpIII, .rvp50, .e100].contains(stock)
+            XCTAssertEqual(guide.openHighlights, !slide)
+            let span = guide.stops.upperBound - guide.stops.lowerBound
+            if slide {
+                XCTAssertLessThan(span, 6)
+            } else {
+                XCTAssertGreaterThanOrEqual(span, 10)
+            }
+        }
+    }
+}

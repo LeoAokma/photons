@@ -59,3 +59,34 @@ public enum FilmStock: String, Codable, CaseIterable, Sendable {
 
     static let inventory = Set(allCases.flatMap(\.tableNames))
 }
+
+/// A guide in stops relative to the film exposure reference. Neither end
+/// clamps the rendered image. See scripts/measure-film-latitude.py.
+public struct FilmLatitude: Equatable, Sendable {
+    public enum Source: Sendable {
+        case measured, slideEstimate, negativeEstimate
+    }
+
+    public let stops: ClosedRange<Double>
+    public let source: Source
+
+    /// The negative density tables end while the response is still rising.
+    public var openHighlights: Bool { source == .negativeEstimate }
+}
+
+extension FilmStock {
+    public var latitude: FilmLatitude {
+        switch self {
+        case .rdpIII: return .init(stops: -3 ... 2.5, source: .measured)
+        case .e100: return .init(stops: -2.8 ... 2.5, source: .slideEstimate)
+        case .rvp50: return .init(stops: -2.7 ... 2.4, source: .slideEstimate)
+        case .portra160, .portra800: return .init(stops: -3.5 ... 6.5, source: .negativeEstimate)
+        case .portra400, .ektar100, .gold200: return .init(stops: -3.7 ... 6.5, source: .negativeEstimate)
+        case .vision5203: return .init(stops: -4.5 ... 6.5, source: .negativeEstimate)
+        case .vision5207, .vision5219: return .init(stops: -4.7 ... 6.5, source: .negativeEstimate)
+        case .vision5213: return .init(stops: -4.2 ... 6.5, source: .negativeEstimate)
+        case .proImage100: return .init(stops: -5 ... 5.7, source: .negativeEstimate)
+        case .ultraMax400: return .init(stops: -4 ... 6.5, source: .negativeEstimate)
+        }
+    }
+}
