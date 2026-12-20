@@ -855,6 +855,57 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: staged), try Data(contentsOf: originals[2]))
     }
 
+    func testFilmSimulationRendersAndRoundTripsThroughTheIPadLibrary() async throws {
+        let worker = engine()
+        let urls = try MobileSamples.create(in: folder.appendingPathComponent("film"))
+        _ = try await worker.importPhotos([urls[0]], skipDuplicates: true, progress: { _, _ in })
+        let photos = try await worker.photos()
+        let photo = try XCTUnwrap(photos.first)
+        var source = EditModel.neutral
+        source.light.blackOffset = LightGroup.blackOffset(fromSlider: 1.2)
+        source.light.exposure = -0.25
+        var edited = source
+        // At 512 px this format exercises the MTF bank as well as the colour grid.
+        edited.film = FilmSettings(stock: .portra400, exposure: 0.75, mtf: true, grain: true, format: .aps)
+        XCTAssertFalse(edited.decodesDifferently(from: source))
+        let before = try await worker.frame(photo, edit: source, hdr: false, edge: 512)
+        let after = try await worker.frame(photo, edit: edited, hdr: false, edge: 512)
+        XCTAssertNotEqual(try XCTUnwrap(before.histogram).binsDigest(), try XCTUnwrap(after.histogram).binsDigest())
+
+        var history = EditHistory(baseline: source)
+        history.commit(edited, label: L10n.tr("film.title"), coalesce: false)
+        try await worker.save(edited, history: history, id: photo.id)
+        let reopened = engine()
+        let saved = try await reopened.edit(photo.id)
+        XCTAssertEqual(saved.film, edited.film)
+        XCTAssertEqual(saved.light, source.light)
+        var restored = try await reopened.history(photo.id)
+        XCTAssertEqual(restored.undo()?.film, .identity)
+        XCTAssertEqual(restored.redo()?.film, edited.film)
+        let cached = try await reopened.frame(photo, edit: saved, hdr: false, edge: 512)
+        XCTAssertEqual(cached.histogram?.binsDigest(), after.histogram?.binsDigest())
+    }
+
+    func testFilmStockCapabilitiesAndCopyingKeepLightIndependent() throws {
+        let unavailable = Set(FilmStock.allCases.filter { !$0.supportsMTF })
+        XCTAssertEqual(unavailable, [.proImage100, .ultraMax400])
+        var edit = EditModel(film: .init(stock: .vision5207, exposure: -0.5, mtf: true, grain: true, format: .fourByFive))
+        edit.film.stock = .ultraMax400
+        XCTAssertFalse(edit.film.mtf)
+        XCTAssertTrue(edit.film.grain)
+        XCTAssertEqual(edit.film.format, .fourByFive)
+        var target = EditModel.neutral
+        target.light.exposure = 1.25
+        let copy = EditSnapshot.capture(edit).filtered(to: [.film])
+        let preset = Preset(name: "Film", fromSections: [.film], of: edit)
+        for value in [copy.applied(to: target), preset.apply(to: target)] {
+            XCTAssertEqual(value.film, edit.film)
+            XCTAssertEqual(value.light, target.light)
+        }
+        edit.film.stock = nil
+        XCTAssertEqual(edit.film, .identity)
+    }
+
     func testImportDuplicatesRenderAndPersistentHistory() async throws {
         let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("samples"))
         let first = try await engine.importPhotos(urls, skipDuplicates: true, progress: { _,_ in })

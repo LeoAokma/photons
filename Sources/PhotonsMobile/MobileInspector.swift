@@ -107,7 +107,7 @@ struct MobileInspector: View {
                 }.formStyle(.grouped).scrollContentBackground(.hidden)
                 HStack {
                     Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!model.history.canUndo).accessibilityIdentifier("undo-edit")
-                    Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!model.history.canRedo)
+                    Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!model.history.canRedo).accessibilityIdentifier("redo-edit")
                     Spacer()
                     Menu {
                         Button(L10n.tr("ipad.25e71bb4b25e")) { copiedEdit = model.edit }
@@ -141,6 +141,8 @@ struct MobileInspector: View {
                              reset: { model.mutate(L10n.tr("5bddf6a1c0f5")) { $0.light.tint = nil } }) { model.commit(L10n.tr("5bddf6a1c0f5")) }
                 Button(L10n.tr("ipad.fcc834176527")) { model.mutate(L10n.tr("ipad.fcc834176527")) { $0.light.temperature = nil; $0.light.tint = nil } }
             }
+            blackLevel
+            film
             rows(L10n.tr("ipad.lightAdjustments"), DevelopControls.lightRows)
             Button(L10n.tr("187f2e7d1e49")) {
                 Task { await model.automaticEdit(L10n.tr("187f2e7d1e49")) { try await $0.autoLight($1, edit: $2) } }
@@ -168,6 +170,92 @@ struct MobileInspector: View {
             }
         }
     }
+    private var blackLevel: some View {
+        let title = L10n.tr("5454c06bc55f")
+        let reset = { model.mutate(L10n.tr("87a894ed1aec", title)) { $0.light.blackOffset = 0 } }
+        return Section(title) {
+            MobileSlider(title: L10n.tr("f905e85ff3b2"), value: Binding(
+                get: { LightGroup.blackOffsetSliderPosition(of: model.edit.light) },
+                set: { model.update(\.light.blackOffset, LightGroup.blackOffset(fromSlider: $0)) }
+            ), range: LightGroup.blackOffsetSliderRange, step: 0.1, reset: reset) {
+                model.commit(title)
+            }
+            .contextMenu { Button(L10n.tr("panorama.tone.reset"), action: reset) }
+            .accessibilityIdentifier("adjust-light.blackOffset")
+        }
+    }
+
+    private func filmSetting<Value>(_ key: WritableKeyPath<FilmSettings, Value>,
+                                    label: String) -> Binding<Value> {
+        Binding(get: { model.edit.film[keyPath: key] }, set: { value in
+            model.mutate(L10n.tr(label)) { $0.film[keyPath: key] = value }
+        })
+    }
+
+    private var film: some View {
+        let stock = model.edit.film.stock
+        let title = L10n.tr("film.title")
+        let exposure = L10n.tr("film.exposure")
+        let resetExposure = { model.mutate(L10n.tr("87a894ed1aec", exposure)) { $0.film.exposure = 0 } }
+        return Section {
+            // Give long stock names their own line in the side inspector.
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L10n.tr("film.stock")).font(.caption).foregroundStyle(.secondary)
+                Picker(L10n.tr("film.stock"), selection: filmSetting(\.stock, label: "film.title")) {
+                    Text(L10n.tr("film.none")).tag(FilmStock?.none)
+                    ForEach(FilmStock.allCases, id: \.self) { item in
+                        Text(item.displayName).tag(Optional(item))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("adjust-film.stock")
+            }
+            MobileSlider(title: exposure + " (EV)", value: Binding(
+                get: { model.edit.film.exposure },
+                set: { model.update(\.film.exposure, ($0 * 100).rounded() / 100) }
+            ), range: FilmSettings.exposureRange, step: 0.01, reset: resetExposure) {
+                model.commit(exposure)
+            }
+            .contextMenu { Button(L10n.tr("panorama.tone.reset"), action: resetExposure) }
+            .disabled(stock == nil)
+            .accessibilityHint(L10n.tr("film.exposure.help"))
+            .accessibilityIdentifier("adjust-film.exposure")
+
+            Picker(L10n.tr("film.format"), selection: filmSetting(\.format, label: "film.format")) {
+                ForEach(FilmFormat.allCases, id: \.self) { format in
+                    Text("\(format.displayName) · \(format.longEdgeMM.formatted()) mm").tag(format)
+                }
+            }
+            .pickerStyle(.menu)
+            .disabled(stock == nil)
+            .accessibilityHint(L10n.tr("film.format.help"))
+            .accessibilityIdentifier("adjust-film.format")
+
+            Toggle(L10n.tr("film.mtf"), isOn: filmSetting(\.mtf, label: "film.mtf"))
+                .disabled(stock?.supportsMTF != true)
+                .accessibilityHint(L10n.tr("film.mtf.help"))
+                .accessibilityIdentifier("adjust-film.mtf")
+            if let stock, !stock.supportsMTF {
+                Text(L10n.tr("film.mtf.missing")).font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle(L10n.tr("film.grain"), isOn: filmSetting(\.grain, label: "film.grain"))
+                .disabled(stock == nil)
+                .accessibilityHint(L10n.tr("film.grain.help"))
+                .accessibilityIdentifier("adjust-film.grain")
+        } header: {
+            HStack {
+                Text(title)
+                Spacer()
+                Button(L10n.tr("panorama.tone.reset")) {
+                    model.mutate(L10n.tr("87a894ed1aec", title)) { $0.film = .identity }
+                }
+                .disabled(stock == nil)
+                .accessibilityIdentifier("adjust-film.reset")
+            }.textCase(nil)
+        }
+    }
+
     private func rawDetail(_ raw: MobileRAWControls) -> some View {
         Section(L10n.tr("adjust.rawDetail")) {
             if let versions = raw.decoderVersions, !versions.isEmpty {

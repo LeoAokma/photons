@@ -669,6 +669,72 @@ final class IPadUITests: XCTestCase {
         XCTAssertEqual(first.value as? String,"Not selected")
     }
     @MainActor
+    private func revealAdjustment(_ element: XCUIElement, in app: XCUIApplication,
+                                  towardTop: Bool = false, alsoShowing companion: XCUIElement? = nil) {
+        let inspector = app.otherElements["workspace-inspector"]
+        XCTAssertTrue(inspector.waitForExistence(timeout: 10))
+        // Scroll in the form gutter so the drag cannot change the slider underneath.
+        let high = inspector.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.48))
+        let low = inspector.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.78))
+        for _ in 0..<8 {
+            if element.exists && element.isHittable && (companion?.exists ?? true) { return }
+            (towardTop ? high : low).press(forDuration: 0.05, thenDragTo: towardTop ? low : high,
+                                          withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        XCTAssertTrue(element.isHittable, "Cannot reach \(element) in the adjustment form")
+    }
+
+    @MainActor
+    func testFilmInspectorEnablesStockControlsAndResetsInOneUndoStep() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        let photo = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 60))
+        photo.doubleTap()
+        let stock = app.buttons["adjust-film.stock"].firstMatch
+        let reset = app.buttons["adjust-film.reset"]
+        let exposure = app.sliders["adjust-film.exposure"]
+        let field = app.textFields["adjust-film.exposure"]
+        let mtf = app.switches["adjust-film.mtf"].firstMatch
+        let grain = app.switches["adjust-film.grain"].firstMatch
+        revealAdjustment(stock, in: app, alsoShowing: exposure)
+        XCTAssertTrue(stock.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        XCTAssertTrue(exposure.exists)
+        XCTAssertFalse(exposure.isEnabled)
+        stock.tap()
+        let portra = app.buttons["Kodak Portra 400"].firstMatch
+        XCTAssertTrue(portra.waitForExistence(timeout: 5))
+        portra.tap()
+        revealAdjustment(exposure, in: app)
+        XCTAssertTrue(exposure.isEnabled)
+        exposure.adjust(toNormalizedSliderPosition: 0.75)
+        let value = try XCTUnwrap(field.value as? String)
+        XCTAssertNotEqual(value, "0")
+        revealAdjustment(mtf, in: app)
+        mtf.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(mtf.value as? String, "1")
+        revealAdjustment(grain, in: app)
+        grain.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(grain.value as? String, "1")
+
+        revealAdjustment(reset, in: app, towardTop: true)
+        reset.tap()
+        XCTAssertFalse(exposure.isEnabled)
+        app.buttons["undo-edit"].tap()
+        XCTAssertEqual(field.value as? String, value)
+        revealAdjustment(grain, in: app)
+        XCTAssertEqual(grain.value as? String, "1")
+        XCTAssertEqual(mtf.value as? String, "1")
+        app.buttons["redo-edit"].tap()
+        XCTAssertFalse(grain.isEnabled)
+        XCTAssertFalse(mtf.isEnabled)
+    }
+
+    @MainActor
     func testDoubleTapExposureTrackAndTitleResetOnlyExposureAndUndoRestoresIt() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -682,25 +748,29 @@ final class IPadUITests: XCTestCase {
         let slider = app.sliders["adjust-light.exposure"]
         let title = app.staticTexts["adjust-light.exposure"].firstMatch
         let field = app.textFields["adjust-light.exposure"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 10))
-        let initial = try XCTUnwrap(field.value as? String)
         let temperature = app.sliders["Temperature"]
+        XCTAssertTrue(temperature.waitForExistence(timeout: 10))
         temperature.adjust(toNormalizedSliderPosition: 0.3)
         let temperatureField = app.textFields["Temperature"]
         let displayed = try XCTUnwrap(temperatureField.value as? String).replacingOccurrences(of: ",", with: "")
         XCTAssertEqual(try XCTUnwrap(Double(displayed)), 3000, accuracy: 350, "30% of travel should land around 3000 K")
         let whiteBalance = temperature.value as? String
+        revealAdjustment(slider, in: app)
+        let initial = try XCTUnwrap(field.value as? String)
         slider.adjust(toNormalizedSliderPosition: 0.65)
         let edited = try XCTUnwrap(field.value as? String)
         XCTAssertNotEqual(initial, edited)
         // Tap away from the thumb so a spurious first-click edit would also appear in Undo.
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.5)).doubleTap()
         XCTAssertEqual(field.value as? String, initial)
+        revealAdjustment(temperature, in: app, towardTop: true)
         XCTAssertEqual(temperature.value as? String, whiteBalance)
         app.buttons["undo-edit"].tap()
+        revealAdjustment(slider, in: app)
         XCTAssertEqual(field.value as? String, edited)
         title.doubleTap()
         XCTAssertEqual(field.value as? String, initial)
+        revealAdjustment(temperature, in: app, towardTop: true)
         XCTAssertEqual(temperature.value as? String, whiteBalance)
     }
 
@@ -876,11 +946,11 @@ final class IPadUITests: XCTestCase {
         app.buttons["settings-button"].tap(); app.buttons["interface-language"].tap(); app.buttons["English"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Language changes apply immediately."].waitForExistence(timeout: 5))
         app.buttons["close-settings"].tap(); app.buttons["photo-Sample-01.tiff"].tap()
-        XCTAssertTrue(app.sliders["adjust-light.exposure"].waitForExistence(timeout: 30))
+        revealAdjustment(app.sliders["adjust-light.exposure"], in: app)
         app.buttons["settings-button"].tap(); app.buttons["interface-language"].tap(); app.buttons["简体中文"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["语言更改立即生效。"].waitForExistence(timeout: 5))
         app.buttons["close-settings"].tap()
-        XCTAssertTrue(app.sliders["adjust-light.exposure"].exists,"Changing language must retain the inspector tab")
+        revealAdjustment(app.sliders["adjust-light.exposure"], in: app)
         XCTAssertTrue(app.staticTexts["曝光"].exists,"Cached adjustment titles must change too")
         app.buttons["workspace-guide"].tap(); XCTAssertEqual(app.staticTexts["guide-step-title"].label,"浏览与多选照片")
         app.buttons["guide-close"].tap(); app.buttons["settings-button"].tap()

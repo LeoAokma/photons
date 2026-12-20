@@ -29,3 +29,13 @@ scripts/bundle-app.sh 与 iPad 工程在签名前只替换暂存资源，Mac 的
 本次模拟 Mac 目录执行 beta 及 verify 通过，bash -n、Python AST 和 plutil -lint 通过。iPad Pro 11 英寸 M5 模拟器 testInterfaceLanguageRespectsPreferenceAndDeviceOrder 通过。首次整包扫描发现测试插件含额外明文，增加同步阶段后重跑，通过全包 22 项逐字节校验和插件 cmp，无明文表。
 
 正式 Release 包和发行签名在 REL 步骤另验。内测引导票据随应用分发，仅限历史公开数据，避免常规资源直接取用。可先撤销本项恢复开发版资源读取。
+
+## PAD-01 在 iPad 上编辑胶片、黑电平及曝光基准并恢复编辑历史
+
+MobileInspector 原先缺少胶片入口。新增胶片卡和其前置黑电平调节，接入全部片种、五种画幅、曝光基准、空间频率与颗粒、整卡重置及重做。IPadEngineTests 和 IPadUITests 覆盖调节与重开。
+
+依赖 ENC-03 6b086fc7 和已有共享胶片内核。本仓库原创，未移植其他 PR 或 issue。
+
+本次 iPad Pro 11 英寸 M5 模拟器 xcodebuild test 的 testFilmSimulationRendersAndRoundTripsThroughTheIPadLibrary、testFilmStockCapabilitiesAndCopyingKeepLightIndependent、testFilmInspectorEnablesStockControlsAndResetsInOneUndoStep 共 3 项通过。首次界面测试点在行中间未触发开关，改点开关后复跑通过。
+
+模拟器验证，未测试物理设备。回退后已有胶片文档仍可通过共享内核渲染。
