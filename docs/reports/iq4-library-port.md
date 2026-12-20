@@ -45,3 +45,11 @@
 本次初跑发现旧分支没有测试用的 catalogForTransfer，改用 captureAnnotationCatalog 取得当前库。swift test --filter 'ThumbnailServiceTests|MissingFilesUITests|PlaceholderZoomTests|PreviewCacheManagementTests' 复跑 52 项通过。
 
 无旧预览时显示占位。未实际拔盘，需在 PR-04c 及后续预览升级项之后回退。
+
+## PR-04c 响应 Finder 卸载并在文件夹旁提供单独重连入口
+
+来源为个人分支 955458df，依赖 PR-04b 2edb6bf0。旧侧栏无法反映卷卸载。SourceVolumeMonitor 和 CatalogSession 监听卸载与唤醒，BrowserPaneController 为受影响的根显示重连按钮。重挂载不会擅自更换来源，失败时保留原引用和选择。
+
+本次 swift build --target PhotonsUITests 构建成功，xcrun xctest 运行 FolderTreeTests、SourceVolumeMonitorTests、MissingFilesUITests 共 41 项通过。测试通过旧分支现有的 captureAnnotationCatalog 取库。
+
+以临时目录和模拟通知覆盖，未实测外置硬盘热插拔。请先回退 PR-04d 和后续重连续做逻辑。

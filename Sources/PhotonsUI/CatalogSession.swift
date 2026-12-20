@@ -428,6 +428,28 @@ public final class CatalogSession {
     }
 
     private var catalog: Catalog?
+    @ObservationIgnored private var sourceMonitor: SourceVolumeMonitor?
+
+    func reconnectSourceRoot(id: String, completion: @escaping @MainActor (Error?) -> Void) {
+        guard let sourceMonitor else { completion(SourceConnectionError.unavailable); return }
+        sourceMonitor.reconnect(id, completion: completion)
+    }
+
+    private func sourceConnectionsChanged(_ error: Error?) {
+        guard let catalog else { return }
+        do {
+            let next = try catalog.roots()
+            if next != roots {
+                updateSourceRoots(next)
+                lastAvailability?.offlineRoots = offlineSourceIDs.count
+            }
+            if let error { lastAvailabilityError = error.localizedDescription }
+            else { lastAvailabilityError = nil }
+        } catch {
+            lastAvailabilityError = error.localizedDescription
+        }
+    }
+
 
     /// Where the filter bar's state is remembered (043). Injectable so a test runs against its own
     /// domain and can count writes; production gets `UserDefaults.standard`.
@@ -485,6 +507,10 @@ public final class CatalogSession {
         IIQImageCache.shared.activate(library: c.layout.packageURL)
         #endif
         catalog = c
+        sourceMonitor = SourceVolumeMonitor(catalog: c) { [weak self, weak c] error in
+            guard let self, let c, self.catalog === c else { return }
+            self.sourceConnectionsChanged(error)
+        }
         libraryURL = c.layout.packageURL
         // A missing cache directory is created by the initialiser; a failure here only means the
         // grid falls back to placeholders, which must not stop the library from opening.
