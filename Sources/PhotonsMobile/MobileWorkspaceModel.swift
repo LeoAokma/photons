@@ -223,6 +223,7 @@ final class MobileWorkspaceModel: ObservableObject {
                     ? Set(folderPhotos.prefix(12).map(\.id)) : visibleThumbnailIDs
                 guard let photo = photos.first(where: {
                     needed.contains($0.id) && !failed.contains($0.id)
+                        && pendingThumbnails[$0.id] == nil
                         && (thumbnails[$0.id] == nil || thumbnails[$0.id]?.offlinePlaceholder == true
                             || staleThumbnailIDs.contains($0.id))
                 }) else { break }
@@ -322,13 +323,37 @@ final class MobileWorkspaceModel: ObservableObject {
     func commit(_ label: String) {
         guard !selectionLoading, let photo = active else { return }
         history.commit(edit, label: label, coalesce: false)
-        let values = edit, stack = history
+        persistEdit(for: photo)
+    }
+    private var pendingThumbnails: [String: UUID] = [:]
+
+    private func persistEdit(for photo: MobilePhoto) {
+        let id = photo.id, values = edit, stack = history, ticket = UUID()
+        pendingThumbnails[id] = ticket
+        stopThumbnailLoading()
         Task {
+            defer {
+                if pendingThumbnails[id] == ticket {
+                    pendingThumbnails.removeValue(forKey: id)
+                    warmThumbnails()
+                }
+            }
             do {
-                try await engine.save(values, history: stack, id: photo.id)
-                let thumb = try await engine.thumbnail(photo, hdr: hdr)
-                thumbnails[photo.id] = thumb
-            } catch { self.error = error.localizedDescription }
+                try await engine.save(values, history: stack, id: id)
+                guard pendingThumbnails[id] == ticket else { return }
+                staleThumbnailIDs.insert(id)
+                let mode = hdr
+                let thumb = try await engine.thumbnail(photo, hdr: mode)
+                guard pendingThumbnails[id] == ticket, mode == hdr else { return }
+                thumbnails[id] = thumb
+                staleThumbnailIDs.remove(id)
+                previewErrors.removeValue(forKey: id)
+            } catch {
+                guard pendingThumbnails[id] == ticket else { return }
+                thumbnails.removeValue(forKey: id)
+                previewErrors[id] = error.localizedDescription
+                self.error = error.localizedDescription
+            }
         }
     }
     func undo() { if let value = history.undo() { restore(value) } }
@@ -336,14 +361,7 @@ final class MobileWorkspaceModel: ObservableObject {
     func jump(_ seq: Int) { if let value = history.jump(to: seq) { restore(value) } }
     private func restore(_ value: EditModel) {
         edit = value; render()
-        guard let id = active?.id else { return }
-        let stack = history
-        Task {
-            do {
-                try await engine.save(value, history: stack, id: id)
-                if let photo = photos.first(where: { $0.id == id }) { thumbnails[id] = try await engine.thumbnail(photo, hdr: hdr) }
-            } catch { self.error = error.localizedDescription }
-        }
+        if let photo = active { persistEdit(for: photo) }
     }
     func reset() {
         guard let id = active?.id else { return }

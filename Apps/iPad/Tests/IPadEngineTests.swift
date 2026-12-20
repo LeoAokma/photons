@@ -861,6 +861,29 @@ final class IPadEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testOfflineEditCannotKeepPreviousGridPixels() async throws {
+        let worker = engine()
+        let files = try MobileSamples.create(in: folder.appendingPathComponent("offline-edit"))
+        _ = try await worker.importPhotos([files[0]], skipDuplicates: true, progress: { _, _ in })
+        let photos = try await worker.photos()
+        let photo = try XCTUnwrap(photos.first)
+        let model = MobileWorkspaceModel(engine: worker)
+        model.active = photo
+        model.showGrid = false
+        model.thumbnails[photo.id] = try await worker.thumbnail(photo, hdr: true)
+        try FileManager.default.moveItem(at: photo.url, to: folder.appendingPathComponent("parked.tiff"))
+        model.edit.film = .init(stock: .portra400)
+        model.commit("Film")
+        for _ in 0..<100 where model.thumbnails[photo.id] != nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertNil(model.thumbnails[photo.id])
+        let saved = try await worker.edit(photo.id)
+        XCTAssertEqual(saved.film.stock, .portra400)
+        XCTAssertNotNil(model.previewErrors[photo.id])
+    }
+
+    @MainActor
     func testMultiSelectionDoesNotLoadOrReplaceTheActiveEditor() async throws {
         let model = MobileWorkspaceModel()
         let first = MobilePhoto(id: "first",name: "first",url: folder.appendingPathComponent("missing-first.tiff"),rating: 0,width: 768,height: 512)
