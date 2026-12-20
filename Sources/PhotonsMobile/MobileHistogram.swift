@@ -64,13 +64,14 @@ struct MobileHistogram: View {
     @Environment(\.locale) private var interfaceLocale
     let histogram: Histogram
     var hdr = true
+    var compact = false
     @Environment(\.displayScale) private var displayScale
     @State private var headroom = 1.0
     @State private var pointer: Double?
     private var measured: Histogram { histogram.withDisplayHeadroom(hdr ? headroom : 1) }
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
-        VStack(alignment: .leading,spacing: 7) {
+        VStack(alignment: .leading,spacing: compact ? 2 : 7) {
             HStack {
                 Text(hdr ? "HDR · Rec.2020" : "SDR · Display P3").font(.caption.weight(.semibold))
                 Spacer()
@@ -121,7 +122,10 @@ struct MobileHistogram: View {
                 }.clipShape(RoundedRectangle(cornerRadius: 5))
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { pointer = min(1,max(0,$0.location.x/max(1,geometry.size.width))) })
-            }.frame(height: 88).accessibilityIdentifier("histogram-plot")
+            }.frame(height: compact ? 44 : 88)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n.tr("ipad.6b98e8e09447"))
+                .accessibilityIdentifier("histogram-plot")
             HStack(spacing: 0) {
                 HStack { Text("0"); Spacer(); Text("128"); Spacer(); Text("255") }
                 HStack { Spacer(); Text("+1"); Spacer(); Text("+2"); Spacer(); Text("+3"); Spacer(); Text("+4") }
@@ -142,12 +146,15 @@ struct MobileHistogram: View {
                     }
                 }.font(.system(size: 10).monospacedDigit()).accessibilityIdentifier("histogram-readout")
             } else { Text(L10n.tr("ipad.c3f0710b2a57")).font(.caption2).foregroundStyle(.secondary) }
-            HStack {
-                Text(L10n.tr("ipad.ad4d56d9f46a", String(describing: (histogram.sampleCount))))
-                Spacer()
-                Text(String(format: L10n.tr("ipad.2d872cd6dc23"),log2(max(1,hdr ? headroom : 1))))
-            }.font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary)
-        }.accessibilityElement(children: .contain).accessibilityLabel(L10n.tr("ipad.6b98e8e09447"))
+            if !compact {
+                HStack {
+                    Text(L10n.tr("ipad.ad4d56d9f46a", String(describing: (histogram.sampleCount))))
+                    Spacer()
+                    Text(String(format: L10n.tr("ipad.2d872cd6dc23"),log2(max(1,hdr ? headroom : 1))))
+                }.font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }.lineLimit(compact ? 1 : nil).minimumScaleFactor(compact ? 0.75 : 1)
+            .accessibilityElement(children: .contain).accessibilityLabel(L10n.tr("ipad.6b98e8e09447"))
             .onAppear { updateHeadroom() }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in updateHeadroom() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in updateHeadroom() }

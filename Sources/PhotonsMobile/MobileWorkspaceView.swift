@@ -44,7 +44,9 @@ public struct MobileWorkspaceView: View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         NavigationStack {
             GeometryReader { geometry in
-                let wide = geometry.size.width >= 950
+                let inspector = MobileInspectorLayout(workspace: geometry.size,
+                    film: model.active != nil && model.plan == nil ? model.edit.film.stock : nil)
+                let wide = !inspector.bottomBar
                 let inspectorVisible = inspectorVisibility ?? wide
                 let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 VStack(spacing: 0) {
@@ -58,8 +60,8 @@ public struct MobileWorkspaceView: View {
                             else { canvas.tourTarget("workspace.canvas",in: guide) }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity)
                         if inspectorVisible {
-                            MobileInspector(model: model, bottomBar: !wide)
-                                .frame(width: wide ? 310 : nil, height: wide ? nil : min(400, geometry.size.height * 0.36))
+                            MobileInspector(model: model, placement: inspector)
+                                .frame(width: wide ? 310 : nil, height: inspector.bottomHeight)
                                 .frame(maxWidth: wide ? nil : .infinity, maxHeight: wide ? .infinity : nil)
                                 .overlay(alignment: wide ? .leading : .top) {
                                     Rectangle().fill(.separator).frame(width: wide ? 1 : nil, height: wide ? nil : 1)

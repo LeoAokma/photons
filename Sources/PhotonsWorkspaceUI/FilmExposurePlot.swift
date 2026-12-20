@@ -6,10 +6,12 @@ import PhotonsLocalization
 public struct FilmExposurePlot: View {
     private let guide: FilmLatitude
     private let counts: [Int]
+    private let compact: Bool
     @State private var showInfo = false
     @Environment(\.locale) private var locale
 
-    public init(stock: FilmStock, exposure: Double, input: FilmExposureHistogram?) {
+    public init(stock: FilmStock, exposure: Double, input: FilmExposureHistogram?, compact: Bool = false) {
+        self.compact = compact
         guide = stock.latitude
         counts = input?.bins(exposure: exposure) ?? []
     }
@@ -36,7 +38,7 @@ public struct FilmExposurePlot: View {
                         Image(systemName: "info.circle").padding(.vertical, 2)
                     }
                     #if os(iOS)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: compact ? 26 : 36)
                     #endif
                     .contentShape(Rectangle())
                 }
@@ -62,7 +64,7 @@ public struct FilmExposurePlot: View {
             Canvas { context, size in
                 draw(&context, size: size)
             }
-            .frame(height: 72)
+            .frame(height: compact ? 52 : 72)
             .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 4))
             .overlay {
                 if empty {

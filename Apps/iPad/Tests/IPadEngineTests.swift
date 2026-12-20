@@ -16,6 +16,33 @@ import PhotonsPanorama
 @testable import PhotonsExtensions
 
 final class IPadEngineTests: XCTestCase {
+    func testFilmHistogramsStayOutsideScrollingControlsAcrossWindowSizes() throws {
+        let short = MobileInspectorLayout(workspace: CGSize(width: 500, height: 400), film: .portra400)
+        XCTAssertTrue(short.sideBySide)
+        XCTAssertEqual(short.columnWidth, 210)
+        XCTAssertEqual(short.bottomHeight, 244)
+        for width: CGFloat in [320, 599, 600, 744, 949, 950, 1024] {
+            let size = CGSize(width: width, height: 720)
+            let film = MobileInspectorLayout(workspace: size, film: .rdpIII)
+            let off = MobileInspectorLayout(workspace: size, film: nil)
+            XCTAssertFalse(film.inlineHistogram)
+            XCTAssertEqual(off.inlineHistogram, width < 600)
+            XCTAssertEqual(film.bottomBar, width < 950)
+            XCTAssertEqual(film.sideBySide, (600..<950).contains(width))
+            if width < 600 {
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(film.bottomHeight), 380)
+                XCTAssertNil(film.columnWidth)
+            } else if width < 950 {
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(film.columnWidth), 244)
+                XCTAssertGreaterThanOrEqual(width - (film.columnWidth ?? 0), 350)
+                XCTAssertEqual(film.bottomHeight, off.bottomHeight)
+            } else {
+                XCTAssertNil(film.bottomHeight)
+                XCTAssertNil(film.columnWidth)
+            }
+        }
+    }
+
     @MainActor
     func testPhotonsSubscriptions() async throws {
         continueAfterFailure = false

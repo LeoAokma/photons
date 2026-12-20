@@ -671,16 +671,15 @@ final class IPadUITests: XCTestCase {
     @MainActor
     private func revealAdjustment(_ element: XCUIElement, in app: XCUIApplication,
                                   towardTop: Bool = false, alsoShowing companion: XCUIElement? = nil) {
-        let inspector = app.otherElements["workspace-inspector"]
-        XCTAssertTrue(inspector.waitForExistence(timeout: 10))
-        // Scroll in the form gutter so the drag cannot change the slider underneath.
-        let high = inspector.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.48))
-        let low = inspector.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.78))
-        // A partially visible switch can be hittable while its centre lies
-        // under the fixed undo bar. Reveal the whole row before interacting.
-        let bottom = app.buttons["undo-edit"].frame.minY
-        for _ in 0..<12 {
-            if element.exists && element.isHittable && element.frame.maxY <= bottom
+        // The charts sit above the form in the side inspector and beside it
+        // in portrait. Drag only in the form gutter, clear of chart and slider gestures.
+        let form = app.descendants(matching: .any)["inspector-form"].firstMatch
+        XCTAssertTrue(form.waitForExistence(timeout: 10))
+        let high = form.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.22))
+        let low = form.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.76))
+        let bounds = form.frame.insetBy(dx: -1, dy: -1)
+        for _ in 0..<16 {
+            if element.exists && element.isHittable && bounds.contains(element.frame)
                 && (companion?.exists ?? true) { return }
             (towardTop ? high : low).press(forDuration: 0.05, thenDragTo: towardTop ? low : high,
                                           withVelocity: .slow, thenHoldForDuration: 0.15)
@@ -703,7 +702,20 @@ final class IPadUITests: XCTestCase {
         let reset = app.buttons["adjust-film.reset"]
         let exposure = app.sliders["adjust-film.exposure"]
         let field = app.textFields["adjust-film.exposure"]
-        let meter = app.descendants(matching: .any)["film.exposure.histogram"].firstMatch
+        let inspector = app.otherElements["workspace-inspector"]
+        let output = inspector.descendants(matching: .any)["histogram-plot"].firstMatch
+        let meters = inspector.descendants(matching: .any).matching(identifier: "film.exposure.histogram")
+        let meter = meters.firstMatch
+        func assertStackedPlots() {
+            XCTAssertTrue(output.waitForExistence(timeout: 5))
+            XCTAssertTrue(meter.waitForExistence(timeout: 5))
+            XCTAssertEqual(meters.count, 1)
+            let top = output.frame, bottom = meter.frame
+            XCTAssertFalse(top.isEmpty || bottom.isEmpty)
+            XCTAssertGreaterThanOrEqual(bottom.minY, top.maxY)
+            XCTAssertEqual(top.midX, bottom.midX, accuracy: 2)
+            XCTAssertTrue(inspector.frame.insetBy(dx: -1, dy: -1).contains(top.union(bottom)))
+        }
         let mtf = app.switches["adjust-film.mtf"].firstMatch
         let grain = app.switches["adjust-film.grain"].firstMatch
         revealAdjustment(stock, in: app, alsoShowing: exposure)
@@ -715,18 +727,28 @@ final class IPadUITests: XCTestCase {
         let portra = app.buttons["Kodak Portra 400"].firstMatch
         XCTAssertTrue(portra.waitForExistence(timeout: 5))
         portra.tap()
-        revealAdjustment(meter, in: app, alsoShowing: exposure)
-        XCTAssertTrue(exposure.isEnabled)
+        assertStackedPlots()
         let measured = NSPredicate(format: "value CONTAINS 'Estimated' AND value CONTAINS '+6.5' AND NOT (value CONTAINS 'No exposure data')")
         let meterReady = XCTNSPredicateExpectation(predicate: measured, object: meter)
         XCTAssertEqual(XCTWaiter.wait(for: [meterReady], timeout: 15), .completed)
-        let plot = XCTAttachment(screenshot: app.otherElements["workspace-inspector"].screenshot())
+        revealAdjustment(exposure, in: app)
+        XCTAssertTrue(exposure.isEnabled)
+        let plot = XCTAttachment(screenshot: inspector.screenshot())
         plot.name = "Film input and Portra 400 latitude"
         plot.lifetime = .keepAlways
         add(plot)
         exposure.adjust(toNormalizedSliderPosition: 0.75)
         let value = try XCTUnwrap(field.value as? String)
         XCTAssertNotEqual(value, "0")
+        let outputY = output.frame.minY, inputY = meter.frame.minY
+        let light = app.sliders["adjust-light.exposure"]
+        revealAdjustment(light, in: app, towardTop: true)
+        let originalLight = try XCTUnwrap(light.value as? String)
+        light.adjust(toNormalizedSliderPosition: 0.45)
+        XCTAssertNotEqual(light.value as? String, originalLight)
+        assertStackedPlots()
+        XCTAssertEqual(output.frame.minY, outputY, accuracy: 1)
+        XCTAssertEqual(meter.frame.minY, inputY, accuracy: 1)
         revealAdjustment(mtf, in: app)
         mtf.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         XCTAssertEqual(mtf.value as? String, "1")
@@ -737,16 +759,25 @@ final class IPadUITests: XCTestCase {
         revealAdjustment(reset, in: app, towardTop: true)
         reset.tap()
         XCTAssertFalse(exposure.isEnabled)
-        XCTAssertFalse(meter.exists)
+        XCTAssertTrue(meter.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(output.exists)
         app.buttons["undo-edit"].tap()
         XCTAssertEqual(field.value as? String, value)
-        XCTAssertTrue(meter.waitForExistence(timeout: 5))
+        assertStackedPlots()
         revealAdjustment(grain, in: app)
         XCTAssertEqual(grain.value as? String, "1")
         XCTAssertEqual(mtf.value as? String, "1")
         app.buttons["redo-edit"].tap()
         XCTAssertFalse(grain.isEnabled)
         XCTAssertFalse(mtf.isEnabled)
+        XCTAssertTrue(meter.waitForNonExistence(timeout: 5))
+
+        app.buttons["undo-edit"].tap()
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .landscapeLeft }
+        // Compact windows start with the bottom inspector closed.
+        if app.frame.width < 950 && !inspector.exists { app.buttons["toggle-inspector"].tap() }
+        assertStackedPlots()
     }
 
     @MainActor
@@ -813,10 +844,13 @@ final class IPadUITests: XCTestCase {
         XCTAssertGreaterThan(canvas.frame.height, fullHeight * 0.5)
         XCTAssertLessThan(canvas.frame.height, fullHeight - 100)
         let temperature = app.sliders["Temperature"]
+        // Capture annotations precede white balance and fill the first page in portrait.
+        revealAdjustment(temperature, in: app)
         XCTAssertTrue(temperature.isHittable)
         temperature.adjust(toNormalizedSliderPosition: 0.17)
         app.buttons["Transform"].tap()
         let rotate = app.buttons["Rotate clockwise"]
+        revealAdjustment(rotate, in: app, towardTop: true)
         rotate.tap()
         XCTAssertTrue(app.staticTexts["zoom-state"].wait(for: \.label, toEqual: "Fit", timeout: 10))
         let preview = XCTAttachment(screenshot: app.screenshot())

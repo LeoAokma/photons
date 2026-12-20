@@ -5,28 +5,60 @@ import PhotonsWorkspaceUI
 import PhotonsCore
 import PhotonsPanorama
 
+struct MobileInspectorLayout {
+    let workspace: CGSize
+    let film: FilmStock?
+
+    var bottomBar: Bool { workspace.width < 950 }
+    var sideBySide: Bool {
+        // In a short multitasking window stacking the plots above the form
+        // would leave less than one row between the tabs and the undo bar.
+        let short = film != nil && workspace.height < 510
+        return bottomBar && workspace.width >= (short ? 480 : 600)
+    }
+    var inlineHistogram: Bool { bottomBar && !sideBySide && film == nil }
+    var bottomHeight: CGFloat? {
+        guard bottomBar else { return nil }
+        let normal = min(400, workspace.height * 0.36)
+        guard film != nil else { return normal }
+        // A narrow split needs both plots above the picker, a slider and the undo bar.
+        return max(normal, min(sideBySide ? 244 : 380, workspace.height * 0.75))
+    }
+    var columnWidth: CGFloat? {
+        guard sideBySide else { return nil }
+        let minimum: CGFloat = workspace.width < 600 ? 210 : 244
+        return min(260, max(film == nil ? 0 : minimum, workspace.width * 0.32))
+    }
+}
+
 struct MobileInspector: View {
     @Environment(\.locale) private var interfaceLocale
     @ObservedObject var model: MobileWorkspaceModel
-    var bottomBar = false
+    let placement: MobileInspectorLayout
     @State private var tab = "ipad.fd8a7d7b3e7b"
     @State private var copiedEdit: EditModel?
     var body: some View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         GeometryReader { geometry in
-            // In a bottom bar, keep room to scroll the editing controls beside the histogram.
-            // In narrow multitasking windows the histogram scrolls with the controls.
-            let sideBySide = bottomBar && geometry.size.width >= 600
-            let inlineHistogram = bottomBar && !sideBySide
+            let sideBySide = placement.sideBySide
+            let compact = placement.film != nil && geometry.size.height < (sideBySide ? 380 : 610)
             let layout = sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 0))
                                     : AnyLayout(VStackLayout(spacing: 0))
             layout {
-                if !inlineHistogram, let histogram = model.frame?.histogram {
-                    MobileHistogram(histogram: histogram, hdr: model.hdr)
-                        .padding(14)
-                        .frame(width: sideBySide ? min(260, geometry.size.width * 0.32) : nil)
+                if !placement.inlineHistogram, let histogram = model.frame?.histogram {
+                    VStack(spacing: compact ? 3 : 8) {
+                        MobileHistogram(histogram: histogram, hdr: model.hdr, compact: compact)
+                        if let stock = placement.film {
+                            FilmExposurePlot(stock: stock, exposure: model.edit.film.exposure,
+                                             input: histogram.filmInput, compact: compact)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, compact ? 6 : 14)
+                    .frame(width: placement.columnWidth)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                inspectorContent(inlineHistogram: inlineHistogram)
+                inspectorContent(inlineHistogram: placement.inlineHistogram)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.background(Color(white: 0.105)).disabled(model.busy || model.selectionLoading)
@@ -105,6 +137,7 @@ struct MobileInspector: View {
                         MobileHistogram(histogram: histogram, hdr: model.hdr)
                     }
                 }.formStyle(.grouped).scrollContentBackground(.hidden)
+                    .accessibilityIdentifier("inspector-form")
                 HStack {
                     Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!model.history.canUndo).accessibilityIdentifier("undo-edit")
                     Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!model.history.canRedo).accessibilityIdentifier("redo-edit")
@@ -220,11 +253,6 @@ struct MobileInspector: View {
             .disabled(stock == nil)
             .accessibilityHint(L10n.tr("film.exposure.help"))
             .accessibilityIdentifier("adjust-film.exposure")
-
-            if let stock {
-                FilmExposurePlot(stock: stock, exposure: model.edit.film.exposure,
-                                 input: model.frame?.histogram?.filmInput)
-            }
 
             Picker(L10n.tr("film.format"), selection: filmSetting(\.format, label: "film.format")) {
                 ForEach(FilmFormat.allCases, id: \.self) { format in
