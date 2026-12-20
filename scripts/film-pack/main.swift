@@ -105,6 +105,10 @@ func run() throws {
         try require(pack.revision == FilmResourcePack.betaRevision, "Calibration does not match this build")
         try pack.serialized().write(to: packURL, options: .atomic)
         try key.withUnsafeBytes { try Data($0).write(to: ticket, options: .atomic) }
+        // Atomic replacement can retain the previous mode on incremental Xcode builds.
+        for url in [packURL, ticket] {
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        }
         for name in names {
             let file = target.appendingPathComponent(name)
             if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
