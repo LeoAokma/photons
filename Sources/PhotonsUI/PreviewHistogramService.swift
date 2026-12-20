@@ -4,8 +4,16 @@ import PhotonsCore
 import PhotonsCatalog
 import PhotonsFileAccess
 
-/// Reuses preview production. A legacy cache is backfilled from its tiny PQ preview; a missing
-/// preview joins the existing thumbnail queue, so selecting a photo never starts a second decode.
+extension HistogramSnapshot {
+    /// A finished PQ preview can backfill display counts only. Empty pictures
+    /// have no film input to recover.
+    var lacksFilmInput: Bool {
+        hdr.sampleCount > 0 && (hdr.filmInput == nil || sdr.filmInput == nil)
+    }
+}
+
+/// Reuses preview production. A missing preview joins the existing thumbnail queue.
+/// Film input is measured from the original only when a selected photo needs it.
 public final class PreviewHistogramService: @unchecked Sendable {
     public let cache: HistogramCache
     weak var provider: ThumbnailProvider?
@@ -30,20 +38,21 @@ public final class PreviewHistogramService: @unchecked Sendable {
         let thumb = ThumbnailProvider.browserKey(for: asset, document: document)
         let key = HistogramCacheKey(thumbnail: thumb)
         let requestKey = RequestKey(histogram: key, generation: generation)
-        if let hit = cache.cached(key) {
+        let needsFilmInput = document.hasFilm && source != nil
+        if let hit = cache.cached(key), !needsFilmInput || !hit.lacksFilmInput {
             DispatchQueue.main.async { completion(self.cache.generation == generation ? hit : nil) }; return
         }
         queue.async { [weak self] in
             guard let self, self.cache.generation == generation else {
                 DispatchQueue.main.async { completion(nil) }; return
             }
-            if let hit = self.cache.load(key) {
+            if let hit = self.cache.load(key), !needsFilmInput || !hit.lacksFilmInput {
                 DispatchQueue.main.async { completion(self.cache.generation == generation ? hit : nil) }; return
             }
             if self.pending[requestKey] != nil { self.pending[requestKey]?.append(completion); return }
             self.pending[requestKey] = [completion]
             // Reading an existing preview does not require the original file to be online.
-            if let data = self.thumbnails.data(for: thumb) {
+            if !needsFilmInput, let data = self.thumbnails.data(for: thumb) {
                 self.complete(requestKey, value: self.measurePreview(data, thumb: thumb, generation: generation)); return
             }
             guard let provider = self.provider, let source else { self.complete(requestKey, value: nil); return }
@@ -52,13 +61,23 @@ public final class PreviewHistogramService: @unchecked Sendable {
             let access = FileAccessStore.shared.access(to: source)
             _ = provider.service.request(ThumbRequestSpec(key: thumb, source: access.url, asset: asset, isBackgroundWarm: true),
                                          priority: .onScreen) { [weak self] result in
-                withExtendedLifetime(access) {}
                 guard let self else { return }
                 self.queue.async {
+                    defer { withExtendedLifetime(access) {} }
                     guard self.cache.generation == generation else { self.complete(requestKey, value: nil); return }
-                    let value = self.cache.load(key)
-                        ?? result.data.flatMap { self.measurePreview($0, thumb: thumb, generation: generation) }
-                    self.complete(requestKey, value: value)
+                    var value = self.cache.load(key)
+                    // A newly produced preview already metered its film input.
+                    // Only an existing JPEG with missing counts needs a render.
+                    // Keep the JPEG and share this request across all subscribers.
+                    if needsFilmInput, result.origin == .hit, value?.lacksFilmInput != false,
+                       let provider = self.provider, FileManager.default.isReadableFile(atPath: access.url.path) {
+                        _ = try? provider.renderHD(key: thumb, source: access.url, document: document,
+                                                  cacheGeneration: generation)
+                        value = self.cache.load(key) ?? value
+                    }
+                    self.complete(requestKey, value: value ?? result.data.flatMap {
+                        self.measurePreview($0, thumb: thumb, generation: generation)
+                    })
                 }
             }
         }

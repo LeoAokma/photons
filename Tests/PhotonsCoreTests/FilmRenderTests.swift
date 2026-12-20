@@ -362,3 +362,62 @@ extension FilmRenderTests {
         XCTAssertLessThan(try energy(.portra400, 2), normal)
     }
 }
+
+extension FilmRenderTests {
+    func testFilmMeterUsesInputEVBeforeTheStockOrHDRSplitEvenOnCacheHits() throws {
+        let stops = [-4, -3, 0, 3, 5, 6]
+        let g = try graph(96, 32) { x, _ in RGB(repeating: 0.18 * exp2(Float(stops[x / 16]))) }
+        var edit = EditModel.neutral
+        edit.sharpen.amount = 0
+        XCTAssertNil(try g.measureHistogram(edit).filmInput)
+        edit.film = .init(stock: .rdpIII, exposure: 1)
+        let plain = try pixels(g, edit)
+        let options = RenderOptions(collectHistogram: true, histogramSampleLongEdge: 128)
+        let hit = try g.render(edit, options: options)
+        XCTAssertEqual(hit.display?.rgba, plain)
+        XCTAssertTrue(hit.trace.skipped.contains(.film))
+        let meter = try XCTUnwrap(hit.histogram?.filmInput)
+        XCTAssertEqual(meter.sampleCount, 96 * 32)
+        for f in [-3.0, 0, 0.5, 1, 3] {
+            let bins = meter.bins(exposure: f)
+            XCTAssertEqual(bins.reduce(0, +), meter.sampleCount)
+            for ev in stops where Double(ev) + f < 8 {
+                XCTAssertEqual(bins[128 + 16 * ev + Int(16 * f)], 16 * 32)
+            }
+        }
+        // Changing output exposure, the stock, and proof mode cannot move the
+        // incoming meter. A scene operation upstream of film must move it.
+        edit.light.exposure = 2
+        edit.film = .init(stock: .portra400, exposure: -2, grain: true)
+        let proof = try g.measureHistogram(edit, ceiling: 1, sdrProof: true)
+        XCTAssertEqual(proof.filmInput, meter)
+        XCTAssertEqual(proof.luma.hdrTotal, 0)
+        edit.light.blackOffset = 0.01
+        XCTAssertNotEqual(try g.measureHistogram(edit).filmInput, meter)
+        let boxed = try g.render(edit, options: .init(canvas: .init(width: 96, height: 96),
+                                                       collectHistogram: true))
+        XCTAssertEqual(boxed.histogram?.filmInput?.sampleCount, meter.sampleCount)
+    }
+
+    func testFilmMeterPreservesTrueBlackButSkipsInvalidAndTransparentSamples() throws {
+        let sample = LinearSample(width: 6, height: 1, rgba: [
+            0,0,0,1, 0,0,0,0, .nan,0,0,1, HistogramSnapshot.excludedSample,0,0,1,
+            0.18,0.18,0.18,1, 92,92,92,1
+        ])
+        let meter = FilmExposureHistogram(sample: sample, lightGain: 1)
+        XCTAssertEqual(meter.sampleCount, 3)
+        XCTAssertEqual(meter.bins(exposure: 3)[0], 1)
+        XCTAssertEqual(meter.bins(exposure: 0)[128], 1)
+        XCTAssertEqual(meter.bins(exposure: 0).last, 1)
+        XCTAssertEqual(meter.bins(exposure: -2)[240], 1)
+        let snapshot = HistogramSnapshot(sample: sample, canvas: sample.size, filmInput: meter)
+        let data = try JSONEncoder().encode(snapshot)
+        let restored = try JSONDecoder().decode(HistogramSnapshot.self, from: data)
+        XCTAssertEqual(restored.histogram(hdr: true, headroom: 4).filmInput, meter)
+        XCTAssertEqual(restored.histogram(hdr: false, headroom: 1).filmInput, meter)
+        let legacy = HistogramSnapshot(sample: sample, canvas: sample.size)
+        let old = try JSONEncoder().encode(legacy)
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("filmInput"))
+        XCTAssertNil(try JSONDecoder().decode(HistogramSnapshot.self, from: old).hdr.filmInput)
+    }
+}

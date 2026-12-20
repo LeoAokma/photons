@@ -6,8 +6,8 @@
 | --- | --- | --- | --- |
 | FS-01 | 增大胶片曝光基准时保留亮部层次，中灰不随等档补偿明显变暗 | 基线 | `441c42bf` |
 | FS-02 | 恢复原图高光和“明暗”曝光带来的 HDR 余量 | FS-01 的线性补偿路径 | `51249aba` |
-| FS-03 | 从片种响应核对 Provia、给出各片种参考范围 | 基线色表 | 按标题 `FS-03` 查找 |
-| FS-04 | 采集胶片前的相对 EV 分布 | FS-02 |
+| FS-03 | 从片种响应核对 Provia、给出各片种参考范围 | 基线色表 | `97b99eed` |
+| FS-04 | 采集胶片前的相对 EV 分布 | FS-02 | 按标题 `FS-04` 查找 |
 | FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 |
 | FS-06 | iPad 胶片面板复用同一窗口 | FS-05 |
 
@@ -88,3 +88,13 @@ Provia 采用用户实测 −3 至 +2.5 EV。亮端已经接近最低密度，�
 | UltraMax 400 | −4 | +6.5 开放 |
 
 本轮 `swift test --disable-automatic-resolution --filter 'FilmSettingsTests|FilmRenderTests/testReversalStocksMatchFilmLabTransmissionWithAndWithoutMTF'` 在 Mac 通过 14 项，零跳过。`git diff --cached --check` 通过。未重拍色卡、实测其他胶卷或运行全套。回退前先撤销 FS-06、FS-05。
+
+## FS-04　单独测量胶片收到的光
+
+依赖 FS-02。成片直方图包含显色、扫描、明暗和显示处理，无法倒推底片曝光分布。`RenderGraph.swift` 和 `histogram_sample.metal` 在胶片查表和 HDR 分离之前，以最长边 256 像素的等距网格读取当前画面，覆盖区域以外及透明像素不计。仅在启用胶片且请求直方图时运行，原始解码、无胶片、导出常规出图和探针不增加读回。命中成片缓存时逐级走已有缓存，确保能取得胶片前的画面。
+
+`FilmExposureHistogram.swift` 按胶片一致的原色矩阵和亮度权重计算。令 Y 为去掉“明暗”全局增益后、尚未做 HDR 分离的非负线性 sRGB 亮度，F 是胶片面板中的曝光基准，横轴为 log₂(Y / 0.18) + F。图上 0 EV 对应的原始亮度为 0.18 × 2^−F。增加一档基准后，同一像素向右移动一档，窗口相对零点不变。每档 16 格，可见范围 −8 到 +8，内部两侧各留 3 档，超出坐标的计数落在两端。纯黑归第一格。范围只影响读图，不裁切照片或主直方图。
+
+`Histogram.swift`、`HistogramSnapshot.swift` 随现有测量保存可选计数。iPad 的 MobileEngine 及 Mac 的 ThumbnailProvider、GridHistogramController、PreviewHistogramService 透传并按需补测。新渲染只读一轮原片，旧成片预览已有 JPEG 但没有胶片输入计数时，选中后需要从可读原片重新取样。离线预览仍可使用，不能从已有成片推算的计数留空。旧缓存可解码。只保存分箱，不另存图像。
+
+本次 Mac 以 FS-01 环境运行 `swift test --disable-automatic-resolution --filter 'FilmRenderTests|HistogramSnapshotTests|HistogramLetterboxTests|HistogramSampleTests|HistogramTests|HistogramCacheTests|GridHistogramCacheTests|HistogramMatte372Tests|HistogramHeadroomRefreshTests|ThumbnailHDRCacheTests/testFilmMeter|FilmSettingsTests'`，界面 21、核心 70、图库 2 共 93 项通过，零跳过。含 FilmRenderTests 的六档灰阶、缓存命中和无缓存、黑色与透明像素、SDR/HDR、介入曲线前的黑电平，以及 ThumbnailHDRCacheTests 的 small-rggb.dng 实际预览与旧缓存补测。FS-02 的 iPad 模拟器命令再次运行，IPadEngineTests 3 项通过，含重开库后读数一致。`git diff --cached --check` 通过。未测全量或真机。等距取样可能遗漏极小的亮点，密集纹理可能有采样误差。回退本项前先撤销 FS-06、FS-05。

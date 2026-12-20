@@ -109,6 +109,28 @@ final class ThumbnailHDRCacheTests: XCTestCase {
 
     // MARK: - 1. key
 
+    func testFilmMeterSurvivesThumbnailSnapshotAndLegacyPreviewBackfill() throws {
+        let cache = try ThumbnailCache(root: root.appendingPathComponent("thumbs"))
+        let provider = ThumbnailProvider(cache: cache)
+        let edit = EditModel(film: .init(stock: .rdpIII, exposure: 1))
+        let generated = try generateHD(document: edit, provider: provider)
+        let key = HistogramCacheKey(thumbnail: generated.key)
+        let snapshot = try XCTUnwrap(provider.histograms.cache.load(key))
+        let meter = try XCTUnwrap(snapshot.hdr.filmInput)
+        XCTAssertGreaterThan(meter.sampleCount, 0)
+        XCTAssertEqual(snapshot.sdr.filmInput, meter)
+
+        let sample = LinearSample(width: 1, height: 1, rgba: [0.5, 0.5, 0.5, 1])
+        provider.histograms.cache.store(HistogramSnapshot(sample: sample, canvas: sample.size), for: key)
+        let done = expectation(description: "Re-meter existing film edit from source")
+        provider.histograms.request(asset: asset(), source: try rawURL(), document: edit) { refreshed in
+            XCTAssertEqual(refreshed?.hdr.filmInput, meter)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 30)
+        XCTAssertEqual(provider.histograms.cache.cached(key)?.sdr.filmInput, meter)
+    }
+
     func testHDKeyNamesThePinnedSpecAndMovesWithTheDocument() {
         let base = ThumbKey.hd(contentHash: "abc", document: .neutral)
         let same = ThumbKey.hd(contentHash: "abc", document: .neutral)

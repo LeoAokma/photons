@@ -1192,7 +1192,7 @@ private struct HealStatU {
 private struct HistSampleParams {
     var a: SIMD4<Float>   // origin.xy, size.xy
     var b: SIMD4<Float>   // step.xy, dstSize.xy
-    var c: SIMD4<Float>   // canvasSize.xy, coverage enabled, 0
+    var c: SIMD4<Float>   // canvasSize.xy, coverage enabled, preserve source alpha
     var p0: SIMD4<Float>  // nx, ny, offset, 0 — canvas-normalised half-plane
     var p1: SIMD4<Float>
     var p2: SIMD4<Float>
@@ -2788,8 +2788,16 @@ public final class RenderGraph {
             compositeKey(edit, plan, stage: $0, tilingSuffix: tilingSuffix, semanticSuffix: semanticSuffix)
                 + gmwKeySuffix
         }
+        let histogramCoverage = HistogramCoverage(quad: plan.photoQuad, canvas: plan.canvas)
+        var histogramCost = HistogramCost.zero
+        var filmGrid: (texture: MTLTexture, size: ImageSize)?
+        defer { if let filmGrid { pool.recycle(filmGrid.texture) } }
+        // A composite hit only exposes the finished image. When metering film,
+        // walk the ordinary stage hits so we can sample its actual input.
+        let meterFilm = options.collectHistogram && edit.hasFilm && !isProbe && !decodeOnly
+            && !plan.drawnRect.isEmpty
         var firstStage = 0
-        if usesStageCache, let compositeStage, let compositeKey,
+        if !meterFilm, usesStageCache, let compositeStage, let compositeKey,
            let entry = cache[compositeStage], entry.resumeKey == compositeKey,
            entry.texture.width == plan.canvas.width, entry.texture.height == plan.canvas.height,
            // `showMask` draws from the atlas S1.5 built; a resume would start after it.
@@ -2988,6 +2996,16 @@ public final class RenderGraph {
                 // deferred restore puts the frame's entry back on the way out.
                 atlasCache = AtlasEntry(key: key, texture: atlas, ids: table.ids)
                 continue
+            }
+
+            // Sample before a possible film cache hit and before a transient
+            // input can be recycled. No second render or full-frame readback.
+            if stage == .film, meterFilm {
+                let start = DispatchTime.now().uptimeNanoseconds
+                filmGrid = try encodeHistogramGrid(cb, from: current, picture: plan.drawnRect,
+                                                   longEdge: Histogram.frameSampleLongEdge,
+                                                   coverage: histogramCoverage, preserveAlpha: true)
+                histogramCost.encodeNanoseconds += Int(DispatchTime.now().uptimeNanoseconds - start)
             }
 
             // S4 is never cached: its output is handed to the caller (or read back), so it must not
@@ -3284,40 +3302,13 @@ public final class RenderGraph {
         // dispatch of 36 k threads and 0.29 MB of readback, which is what the card can afford on every
         // frame that changes the picture.
         var sampleGrid: (texture: MTLTexture, size: ImageSize)?
-        var histogramCost = HistogramCost.zero
-        // 372 — the photograph's coverage, computed once for this frame: the same quad both the
-        // sampling dispatch below and the CPU's sentinel subtraction use.
-        let histogramCoverage = HistogramCoverage(quad: plan.photoQuad, canvas: plan.canvas)
-        let gridEncodeStart = DispatchTime.now().uptimeNanoseconds
         if options.histogramSampleLongEdge > 0,
            let source = histogramSource, !plan.drawnRect.isEmpty {
-            let picture = plan.drawnRect
-            let grid = Histogram.frameSampleSize(for: picture,
-                                                 longEdge: options.histogramSampleLongEdge)
-            let texture = try pool.obtain(grid)
-            let pipeline = try kernels.pipeline(file: "histogram_sample",
-                                                function: "histogram_sample_linear")
-            guard let enc = cb.makeComputeCommandEncoder() else {
-                pool.recycle(texture)
-                throw RenderError.commandBufferFailed
-            }
-            enc.setComputePipelineState(pipeline)
-            enc.setTexture(source, index: 0)
-            enc.setTexture(texture, index: 1)
-            // The same arithmetic `measureFrameHistogram` uses for its grid, so the two sample the
-            // same texel of the same rect: `(i + 0.5) · step`, origin added once.
-            let origin = SIMD4<Float>(Float(picture.x), Float(picture.y),
-                                      Float(picture.width), Float(picture.height))
-            let step = SIMD4<Float>(Float(Double(picture.width) / Double(grid.width)),
-                                    Float(Double(picture.height) / Double(grid.height)),
-                                    Float(grid.width), Float(grid.height))
-            var params = histogramCoverage?.params(origin: origin, step: step)
-                ?? uncoveredSampleParams(origin: origin, step: step)
-            enc.setBytes(&params, length: MemoryLayout<HistSampleParams>.stride, index: 0)
-            dispatch(enc, pipeline, grid)
-            enc.endEncoding()
-            sampleGrid = (texture, grid)
-            histogramCost.encodeNanoseconds = Int(DispatchTime.now().uptimeNanoseconds - gridEncodeStart)
+            let start = DispatchTime.now().uptimeNanoseconds
+            sampleGrid = try encodeHistogramGrid(cb, from: source, picture: plan.drawnRect,
+                                                 longEdge: options.histogramSampleLongEdge,
+                                                 coverage: histogramCoverage)
+            histogramCost.encodeNanoseconds += Int(DispatchTime.now().uptimeNanoseconds - start)
         }
 
         let t0 = CFAbsoluteTimeGetCurrent()
@@ -3415,6 +3406,16 @@ public final class RenderGraph {
                     : Histogram.compute(sample, bins: bins, rect: picture, headroom: options.display.headroom))
                     .relabelled(canvas: plan.canvas, roi: picture)
             }
+        }
+
+        if let filmGrid {
+            let start = DispatchTime.now().uptimeNanoseconds
+            let sample = readSample(filmGrid.texture)
+            let binStart = DispatchTime.now().uptimeNanoseconds
+            histogramPayload?.filmInput = FilmExposureHistogram(sample: sample, lightGain: edit.light.exposureGain)
+            histogramCost.readbackNanoseconds += Int(binStart - start)
+            histogramCost.binningNanoseconds += Int(DispatchTime.now().uptimeNanoseconds - binStart)
+            histogramMilliseconds = histogramCost.totalMilliseconds
         }
 
         // A stopped probe's output is the stage before the cutoff — a transient in the usual walk,
@@ -3564,6 +3565,37 @@ public final class RenderGraph {
             pool.recycle(out)
             throw error
         }
+    }
+
+    private func encodeHistogramGrid(_ cb: MTLCommandBuffer, from source: MTLTexture,
+                                     picture: ImageRect, longEdge: Int, coverage: HistogramCoverage?,
+                                     preserveAlpha: Bool = false) throws -> (texture: MTLTexture, size: ImageSize) {
+        let grid = Histogram.frameSampleSize(for: picture,
+                                             longEdge: longEdge)
+        let texture = try pool.obtain(grid)
+        let pipeline = try kernels.pipeline(file: "histogram_sample",
+                                            function: "histogram_sample_linear")
+        guard let enc = cb.makeComputeCommandEncoder() else {
+            pool.recycle(texture)
+            throw RenderError.commandBufferFailed
+        }
+        enc.setComputePipelineState(pipeline)
+        enc.setTexture(source, index: 0)
+        enc.setTexture(texture, index: 1)
+        // The same arithmetic `measureFrameHistogram` uses for its grid, so the two sample the
+        // same texel of the same rect: `(i + 0.5) · step`, origin added once.
+        let origin = SIMD4<Float>(Float(picture.x), Float(picture.y),
+                                  Float(picture.width), Float(picture.height))
+        let step = SIMD4<Float>(Float(Double(picture.width) / Double(grid.width)),
+                                Float(Double(picture.height) / Double(grid.height)),
+                                Float(grid.width), Float(grid.height))
+        var params = coverage?.params(origin: origin, step: step)
+            ?? uncoveredSampleParams(origin: origin, step: step)
+        params.c.w = preserveAlpha ? 1 : 0
+        enc.setBytes(&params, length: MemoryLayout<HistSampleParams>.stride, index: 0)
+        dispatch(enc, pipeline, grid)
+        enc.endEncoding()
+        return (texture, grid)
     }
 
     /// The histogram of the **whole picture**, independent of the camera and of the panel.

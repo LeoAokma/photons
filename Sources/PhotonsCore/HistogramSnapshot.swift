@@ -7,7 +7,7 @@ public struct HistogramSnapshot: Codable, Sendable, Equatable {
     public let sdr: Histogram
     public static let excludedSample = Float16(-65504)
 
-    public init(sample: LinearSample, canvas: ImageSize) {
+    public init(sample: LinearSample, canvas: ImageSize, filmInput: FilmExposureHistogram? = nil) {
         var rgba: [Float16] = []
         rgba.reserveCapacity(sample.rgba.count)
         for i in stride(from: 0, to: sample.rgba.count - sample.rgba.count % 4, by: 4) {
@@ -20,7 +20,7 @@ public struct HistogramSnapshot: Codable, Sendable, Equatable {
             Histogram(binCount: h.binCount, sampleCount: h.sampleCount, canvas: canvas,
                       roi: ImageRect(x: 0, y: 0, width: canvas.width, height: canvas.height),
                       sampleSize: sample.size, primaries: h.primaries, headroom: h.headroom,
-                      red: h.red, green: h.green, blue: h.blue, luma: h.luma)
+                      red: h.red, green: h.green, blue: h.blue, luma: h.luma, filmInput: filmInput)
         }
         hdr = labelled(Histogram.compute(valid))
         sdr = labelled(SDRProjection.histogram(valid, bins: 256, rect: nil, primaries: .displayP3))
@@ -63,6 +63,7 @@ extension Histogram {
         }
         return Histogram(binCount: binCount, sampleCount: sampleCount, canvas: canvas, roi: roi,
                          sampleSize: sampleSize, primaries: primaries, headroom: ceiling,
-                         red: channel(red), green: channel(green), blue: channel(blue), luma: channel(luma))
+                         red: channel(red), green: channel(green), blue: channel(blue), luma: channel(luma),
+                         filmInput: filmInput)
     }
 }

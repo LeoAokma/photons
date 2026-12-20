@@ -27,7 +27,7 @@ struct HistSampleParams {
     float4 a;   // origin.xy, size.xy — the rect of the source texture to sample, in texels
     float4 b;   // step.xy, dstSize.xy — source texels per output texel, and the grid to fill
     // 372 — the photograph's coverage, as four half-planes on **canvas-normalised** coordinates:
-    // `dot(pN.xy, q) <= pN.z` for q in [0,1]². `c = (canvasSize.xy, enabled, 0)`; the planes are
+    // `dot(pN.xy, q) <= pN.z` for q in [0,1]². `c = (canvasSize.xy, enabled, preserveAlpha)`; the planes are
     // skipped entirely when `enabled < 0.5`, which is every document whose quad contains the canvas
     // (so a neutral render executes the same arithmetic as before 372, bit for bit).
     float4 c;
@@ -77,7 +77,7 @@ static inline float srgb_decode_f(float v) {
 //
 // No encode, no luma: the CPU's `Histogram.compute(LinearSample)` takes linear RGB and derives both
 // the code axis (`srgbEncode`) and the luma series with Rec.709 weights applied to **linear** light,
-// so the alpha channel is simply 1. The extra `pow`s the display-referred sample had to compute here
+// so alpha is 1 except when metering the input to film. The extra `pow`s the display-referred sample had to compute here
 // (four per texel, in `histogram_sample`) do not exist on this path at all.
 kernel void histogram_sample_linear(texture2d<float, access::read> src [[texture(0)]],
                                     texture2d<float, access::write> dst [[texture(1)]],
@@ -94,7 +94,7 @@ kernel void histogram_sample_linear(texture2d<float, access::read> src [[texture
         return;
     }
     float4 c = src.read(texel);
-    dst.write(float4(c.rgb, 1.0), gid);
+    dst.write(float4(c.rgb, p.c.w > 0.5 ? c.a : 1.0), gid);
 }
 
 kernel void histogram_sample(texture2d<float, access::read> src [[texture(0)]],

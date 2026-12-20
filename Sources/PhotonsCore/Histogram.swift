@@ -222,11 +222,13 @@ public struct Histogram: Sendable, Equatable, Codable {
     public let green: HistogramChannel
     public let blue: HistogramChannel
     public let luma: HistogramChannel
+    /// Optional scene exposure distribution sampled upstream of the selected stock.
+    public var filmInput: FilmExposureHistogram?
 
     public init(binCount: Int, sampleCount: Int, canvas: ImageSize, roi: ImageRect,
                 sampleSize: ImageSize, primaries: OutputPrimaries, headroom: Double = 1,
                 red: HistogramChannel, green: HistogramChannel, blue: HistogramChannel,
-                luma: HistogramChannel) {
+                luma: HistogramChannel, filmInput: FilmExposureHistogram? = nil) {
         self.binCount = binCount
         self.sampleCount = sampleCount
         self.canvas = canvas
@@ -238,6 +240,7 @@ public struct Histogram: Sendable, Equatable, Codable {
         self.green = green
         self.blue = blue
         self.luma = luma
+        self.filmInput = filmInput
     }
 
     /// Stops above white this measurement can hold — **4**, the same range 005 had.
@@ -483,7 +486,7 @@ extension Histogram {
                          sampleSize: measured.sampleSize, primaries: image.primaries,
                          headroom: measured.headroom,
                          red: measured.red, green: measured.green,
-                         blue: measured.blue, luma: measured.luma)
+                         blue: measured.blue, luma: measured.luma, filmInput: measured.filmInput)
     }
 
     /// The one counting loop. `encoded` says whether the samples are codes (the axis itself) or scene
@@ -726,7 +729,7 @@ extension Histogram {
     public func relabelled(canvas: ImageSize, roi: ImageRect) -> Histogram {
         Histogram(binCount: binCount, sampleCount: sampleCount, canvas: canvas, roi: roi,
                   sampleSize: sampleSize, primaries: primaries, headroom: headroom,
-                  red: red, green: green, blue: blue, luma: luma)
+                  red: red, green: green, blue: blue, luma: luma, filmInput: filmInput)
     }
 
     /// Nothing measured: an empty region, or a render that could not produce a sample. Ratios are 0,

@@ -1091,13 +1091,15 @@ public final class ThumbnailProvider: @unchecked Sendable {
                                           display: DisplayOptions(primaries: .displayP3, bitDepth: 16,
                                                                   headroom: 1, linearOutput: true),
                                           useCache: false, wantsPixels: true,
+                                          collectHistogram: document.hasFilm,
                                           histogramSampleLongEdge: 256)
         let frameStart = CACurrentMediaTime()
         let result = try graph.render(document, options: linearOptions)
         let frame = result.display
         if let sample = result.histogramSample {
-            histograms.cache.store(HistogramSnapshot(sample: sample, canvas: result.canvas),
-                                   for: HistogramCacheKey(thumbnail: key), generation: generation)
+            let snapshot = HistogramSnapshot(sample: sample, canvas: result.canvas,
+                                             filmInput: result.histogram?.filmInput)
+            histograms.cache.store(snapshot, for: HistogramCacheKey(thumbnail: key), generation: generation)
         }
         let frameMs = (CACurrentMediaTime() - frameStart) * 1000
         lock.lock()

@@ -1075,6 +1075,11 @@ final class IPadEngineTests: XCTestCase {
         let before = try await worker.frame(photo, edit: source, hdr: false, edge: 512)
         let after = try await worker.frame(photo, edit: edited, hdr: false, edge: 512)
         XCTAssertNotEqual(try XCTUnwrap(before.histogram).binsDigest(), try XCTUnwrap(after.histogram).binsDigest())
+        XCTAssertNil(before.histogram?.filmInput)
+        let meter = try XCTUnwrap(after.histogram?.filmInput)
+        XCTAssertGreaterThan(meter.sampleCount, 0)
+        let hdr = try await worker.frame(photo, edit: edited, hdr: true, edge: 512)
+        XCTAssertEqual(hdr.histogram?.filmInput, meter)
 
         var history = EditHistory(baseline: source)
         history.commit(edited, label: L10n.tr("film.title"), coalesce: false)
@@ -1088,6 +1093,7 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(restored.redo()?.film, edited.film)
         let cached = try await reopened.frame(photo, edit: saved, hdr: false, edge: 512)
         XCTAssertEqual(cached.histogram?.binsDigest(), after.histogram?.binsDigest())
+        XCTAssertEqual(cached.histogram?.filmInput, meter)
     }
 
     func testAdditionalKodakStocksUseThePackagedTables() async throws {

@@ -79,7 +79,7 @@ public final class GridHistogramController {
         if requested != nil && requested != key { requested = nil; generation += 1 }
         if let hit = provider.histograms.cache.cached(key) {
             session.recordHistogram(hit.histogram(hdr: ProcessingPreferences.hdrPreview, headroom: headroom()))
-            return
+            if !document.hasFilm || asset.isMissing || !hit.lacksFilmInput { return }
         }
         guard allowRequest, requested != key else { return }
         requested = key; generation += 1
@@ -90,7 +90,10 @@ public final class GridHistogramController {
             [weak self, weak session] snapshot in
             guard let self, let session, ticket == self.generation,
                   revision == session.sourceConnectionRevision else { return }
-            self.requested = nil
+            // A missing or unreadable original may leave us with display counts
+            // alone. Retry film metering after a selection, edit or reconnect,
+            // never on each cache notification for the same photo.
+            if !document.hasFilm || snapshot?.lacksFilmInput == false { self.requested = nil }
             guard
                   session.mode == .grid, session.anchorID == asset.id,
                   self.provider === provider,

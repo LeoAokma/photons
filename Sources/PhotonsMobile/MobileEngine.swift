@@ -224,7 +224,8 @@ actor MobileEngine {
         let thumbnail = edge > 0 && edge <= 320
         let slot = edge == 320 ? gridSlot(photo.id) : key
         if !requireDisk, let hit = thumbnail ? thumbnailCache.get(key) : photoCache.get(key) { return hit.frame(hdr: hdr) }
-        if edge > 0 && edge <= 2048, let pair = readPreview(slot, matching: edge == 320 ? key : nil) {
+        if edge > 0 && edge <= 2048,
+           let pair = readPreview(slot, matching: edge == 320 ? key : nil, needsFilmInput: edit.hasFilm) {
             if !requireDisk {
                 if thumbnail { thumbnailCache.put(pair,key: key) } else { photoCache.put(pair,key: key) }
             }
@@ -239,7 +240,9 @@ actor MobileEngine {
         let pixels = try render(photo.url, edit: edit, edge: edge, hdr: true, histogram: true, linear: true)
         guard let display = pixels.display else { throw MobileError.message(L10n.tr("ipad.fa4fb4d75cac")) }
         let fullSize = CropGeometry(geometry: edit.geometry,source: try sourceSizes[photo.url] ?? ImageSourceDecoder.size(at: photo.url)).canvas
-        let snapshot = pixels.histogramSample.map { HistogramSnapshot(sample: $0,canvas: fullSize) }
+        let snapshot = pixels.histogramSample.map {
+            HistogramSnapshot(sample: $0, canvas: fullSize, filmInput: pixels.histogram?.filmInput)
+        }
         var pair = try makePair(display,snapshot: snapshot,fullSize: fullSize)
         pair.sdr.rawControls = graphRAWControls
         pair.hdr.rawControls = graphRAWControls
@@ -275,12 +278,18 @@ actor MobileEngine {
             return value
         }
     }
-    private func readPreview(_ key: String, matching gridKey: String? = nil, savedEdit: String? = nil) -> MobilePreviewPair? {
+    private func readPreview(_ key: String, matching gridKey: String? = nil, savedEdit: String? = nil,
+                             needsFilmInput: Bool = false) -> MobilePreviewPair? {
         let url = previewDirectory.appendingPathComponent(key + ".pair")
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 80*1024*1024,
               let data = try? Data(contentsOf: url), let record = try? PropertyListDecoder().decode(MobileCachedPair.self,from: data),
               gridKey == nil || gridKey == record.gridKey,
-              savedEdit == nil || savedEdit == record.gridEdit, let pair = try? record.pair() else { return nil }
+              savedEdit == nil || savedEdit == record.gridEdit else { return nil }
+        // Refresh legacy film pairs on demand. The offline grid can still show
+        // its saved edit even when there is no original to meter.
+        if needsFilmInput, let histogram = record.hdr.histogram, histogram.sampleCount > 0,
+           histogram.filmInput == nil || record.sdr.histogram?.filmInput == nil { return nil }
+        guard let pair = try? record.pair() else { return nil }
         diskCache.touch(url)
         return pair
     }
