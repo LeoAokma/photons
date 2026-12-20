@@ -24,6 +24,15 @@ static inline float3 film_read(texture3d<float, access::read> grid, float3 rgb) 
     return film_linear(mix(lo, hi, w.z));
 }
 
+// Approximate the stock shoulder with R(Y) = Y / (1 + Y) solely to estimate
+// the exposure correction R(Y) / R(gain * Y). Near black this tends to the
+// reciprocal gain. Near white it backs off, leaving more highlight separation.
+// Use one scalar for all channels so the stock still sets the colour.
+static inline float film_compensation(float3 scene, float gain) {
+    float y = saturate(dot(scene, kDisplayRec709LumaWeights));
+    return (1.0 / gain + y) / (1.0 + y);
+}
+
 // Three centred random channels from a fixed lattice. Its coordinates are
 // in the photograph, so a pan, a new frame and a same-size export agree.
 static inline float3 film_lattice(int2 i) {
@@ -68,15 +77,18 @@ kernel void film_color(texture2d<float, access::read> src [[texture(0)]],
     if (px.a == 0.0) { dst.write(px, gid); return; }
     float3 scene = max((toRGB * float4(px.rgb, 0)).rgb, 0.0);
     // FilmLab exposes the incoming scene before the nonlinear stock response.
-    // Both paths apply the opposite gain once, in the final fromRGB transform.
     float3 result = film_read(grid, scene * controls.x);
-    // MTF is measured on the rendered image. Keep display codes for the
-    // spatial pass and postpone the return to working primaries until then.
-    if (controls.y < 0.5 && grain.w > 0.0) {
+    float gain = film_compensation(scene, controls.x);
+    if (controls.y > 0.5) {
+        // MTF operates on display codes. Carry the unfiltered return gain
+        // in the scratch texture's fourth channel (zero still means matte).
+        dst.write(float4(film_encode(result), gain), gid);
+        return;
+    }
+    if (grain.w > 0.0) {
         result = film_linear(film_grain(film_encode(result), gid, grain));
     }
-    float3 output = controls.y > 0.5 ? film_encode(result) : (fromRGB * float4(result, 0)).rgb;
-    dst.write(float4(output, px.a), gid);
+    dst.write(float4((fromRGB * float4(result * gain, 0)).rgb, px.a), gid);
 }
 
 // Reflect without repeating an end pixel (OpenCV BORDER_REFLECT_101).
@@ -121,6 +133,7 @@ kernel void film_blur(texture2d<float, access::read> src [[texture(0)]],
 kernel void film_mtf(texture2d<float, access::read> src [[texture(0)]],
                      texture2d<float, access::write> dst [[texture(1)]],
                      texture2d<float, access::sample> low [[texture(2)]],
+                     texture2d<float, access::read> original [[texture(3)]],
                      constant float4 *taps [[buffer(0)]],
                      constant int4 &rect [[buffer(1)]],
                      constant float4 &wide [[buffer(2)]],
@@ -158,5 +171,6 @@ kernel void film_mtf(texture2d<float, access::read> src [[texture(0)]],
     float4 blurred = low.sample(linear, (float2(gid) - float2(rect.xy) + 0.5) / 4.0);
     float3 lo = blurred.a > 1e-5 ? blurred.rgb / blurred.a : px.rgb;
     float3 result = film_linear(film_grain(saturate(hi + wide.rgb * lo), gid, grain));
-    dst.write(float4((fromRGB * float4(result, 0)).rgb, px.a), gid);
+    // The fourth component is the centre pixel's gain, not its coverage.
+    dst.write(float4((fromRGB * float4(result * px.w, 0)).rgb, original.read(gid).a), gid);
 }

@@ -4622,12 +4622,10 @@ public final class RenderGraph {
             let lut = try filmTables.texture(for: stock, device: device)
             let p = try kernels.pipeline(file: "film", function: "film_color")
             var toRGB = Self.primariesMatrix(from: .working, to: .sRGB)
-            // The user exposure has already been applied at S1. Expose the stock
-            // like FilmLab, then fold the inverse exposure into the return to
-            // linear working RGB, after the optional MTF and grain operations.
+            // The shader compensates the stock exposure according to scene
+            // luminance after any spatial processing, in linear light.
             let filmGain = LightGroup.exposureGain(for: edit.film.exposure)
-            let compensation = LightGroup.exposureGain(for: -edit.film.exposure)
-            var fromRGB = Self.primariesMatrix(from: .sRGB, to: .working) * compensation
+            var fromRGB = Self.primariesMatrix(from: .sRGB, to: .working)
             let spatial = FilmSpatialScale(frameSize: plan.frameSize, format: edit.film.format,
                                            exposure: edit.film.exposure)
             let edge = spatial.equivalentEdge
@@ -4654,7 +4652,7 @@ public final class RenderGraph {
             enc.endEncoding()
             if useMTF {
                 try encodeFilmMTF(cb, stock: stock, edge: edge, grain: &grain, fromRGB: &fromRGB,
-                                  plan: plan, from: color, into: out)
+                                  plan: plan, original: src, from: color, into: out)
             }
 
         case .toneMap:
@@ -4954,7 +4952,8 @@ public final class RenderGraph {
 
     private func encodeFilmMTF(_ cb: MTLCommandBuffer, stock: FilmStock, edge: Float,
                                grain: inout SIMD4<Float>, fromRGB: inout simd_float4x4,
-                               plan: Plan, from color: MTLTexture, into out: MTLTexture) throws {
+                               plan: Plan, original: MTLTexture, from color: MTLTexture,
+                               into out: MTLTexture) throws {
         let filter = try FilmMTF.load(stock: stock, edge: edge)
         // The fitted low-frequency term and centre tap become ill-conditioned
         // on thumbnails. Crossfade the combined operator from identity.
@@ -5006,6 +5005,7 @@ public final class RenderGraph {
         var wide = filter.wide * strength
         wide.w = Float(filter.radius)
         enc.setTexture(low, index: 2)
+        enc.setTexture(original, index: 3)
         enc.setBuffer(taps, offset: 0, index: 0)
         enc.setBytes(&bounds, length: MemoryLayout<SIMD4<Int32>>.stride, index: 1)
         enc.setBytes(&wide, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)

@@ -36,8 +36,8 @@ public struct FilmSettings: Equatable, Codable, Sendable {
         }
     }
 
-    /// Expose the film by this many stops, then compensate by the opposite
-    /// amount in linear light. The user's Light exposure remains independent.
+    /// Expose the film by this many stops. Compensation decreases towards
+    /// the highlights. The user's Light exposure remains independent.
     public var exposure: Double {
         didSet { exposure = stock == nil ? 0 : Self.clamped(exposure) }
     }

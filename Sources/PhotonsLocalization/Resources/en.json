@@ -10,7 +10,7 @@
   "source.differentVolume": "A different volume is mounted here. Connect the original drive and try again.",
   "comparison.label": "Compare original and edited photo",
   "comparison.help": "Compare original and edited photo (Y). Drag the divider or press ⇧Y to switch direction.",
-  "film.exposure.help": "Expose the film, then compensate by the opposite number of stops. Tone, color, detail and grain respond to the film exposure. Exposure under Light stays independent.",
+  "film.exposure.help": "Film exposure changes tone, color, detail and grain. Automatic compensation decreases toward the highlights. Exposure under Light stays independent.",
   "film.format.help": "Map the long edge of the finished photo to the selected film length to scale the spatial frequency response and grain size.",
   "film.mtf.help": "Apply the spatial frequency response of this stock.",
   "film.mtf.missing": "No MTF data for this stock",
