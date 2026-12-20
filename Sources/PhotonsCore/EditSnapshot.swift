@@ -110,7 +110,7 @@ public enum EditSnapshotSection: String, CaseIterable, Sendable, Hashable, Codab
     case masks
 
     /// The checklist order — `InspectorView.Section.allCases`' render order, not a second list.
-    /// 白平衡 → 黑电平 → 胶片模拟 → Light → Color → 黑白 → HSL → 色彩分级 → 曲线 → 开发 → 校正 → 细节 → 效果
+    /// 白平衡 → 黑电平 → 显影 → 胶片模拟 → 色彩 → 黑白 → HSL → 色彩分级 → 曲线 → 开发 → 校正 → 细节 → 效果
     /// → 裁切 → 蒙版.
     /// (曲线 above 开发 since 2026-10-28 — the user's own panel order; 校正 between 开发 and 细节
     /// since 096/164, and 164's new 细节 card carries 纹理/清晰度 + the two denoises.)
@@ -119,7 +119,7 @@ public enum EditSnapshotSection: String, CaseIterable, Sendable, Hashable, Codab
     /// the two cards that live in other workspaces, so a card that moves in the panel moves here or
     /// the test goes red.
     public static let panelOrder: [EditSnapshotSection] = [
-        .whiteBalance, .blackLevel, .film, .light, .color, .blackAndWhite, .hsl, .colorGrading,
+        .whiteBalance, .blackLevel, .light, .film, .color, .blackAndWhite, .hsl, .colorGrading,
         .calibration, .curve, .detail, .correction, .detailFX, .effects, .geometry, .masks,
     ]
 

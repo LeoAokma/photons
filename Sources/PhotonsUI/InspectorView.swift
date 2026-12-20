@@ -107,8 +107,8 @@ public struct InspectorView: View {
         /// class, so a card of its own is what lets it carry the red accent without pretending the six
         /// tone sliders changed colour.
         case blackLevel
-        case film
         case light
+        case film
         case color
         /// 派单 076: **HSL** — the eight colour bands, on OKLCh, in the 色彩 workspace.
         ///
@@ -234,7 +234,7 @@ public struct InspectorView: View {
         }
     }
 
-    /// `["直方图", "白平衡", "明暗", …]` — the order the cards appear in, from the one list above.
+    /// `["直方图", "白平衡", "黑电平", "显影", "胶片模拟", …]` — the order the cards appear in, from the one list above.
     public static var sectionTitles: [String] { Section.allCases.map(\.title) }
 
     /// The cards that live **inside** the scroll view: everything except the pinned histogram.

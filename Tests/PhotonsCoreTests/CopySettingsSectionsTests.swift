@@ -296,7 +296,7 @@ final class CopySettingsSectionsTests: XCTestCase {
         // 等价改写：仍然逐个钉住这 16 个组与它们的顺序，只是名字和前缀从资源表取 ——
         // 组的集合、顺序、分隔符、模板都在，产品改任何一处照样红；不再把「语言」也钉进去。
         let expected: [EditSnapshotSection] = [
-            .whiteBalance, .blackLevel, .film, .light, .color, .blackAndWhite, .hsl, .colorGrading,
+            .whiteBalance, .blackLevel, .light, .film, .color, .blackAndWhite, .hsl, .colorGrading,
             .calibration, .curve, .detail, .correction, .detailFX, .effects, .geometry, .masks,
         ]
         XCTAssertEqual(EditSnapshotSection.panelOrder.filter { selection.contains($0) }, expected)

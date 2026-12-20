@@ -13,8 +13,8 @@
 | FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | `487d93b3` |
 | FS-08 | Mac Local 构建号改为 0.4.5（4），沿用本地测试设置 | FS-01 至 FS-07 | `e7779970` |
 | FS-LOCAL | 替换并启动本机 Mac 测试包 | FS-08 | `2610ed14` |
-| FS-09 | 在显影后采集胶片输入，再做胶片模拟及成片统计 | FS-02、FS-04、FS-07 | 按标题 `FS-09` 查找 |
-| FS-10 | 将显影面板排到胶片模拟前并同步复制设置 | FS-09 | 待实现 |
+| FS-09 | 在显影后采集胶片输入，再做胶片模拟及成片统计 | FS-02、FS-04、FS-07 | `55cacb12` |
+| FS-10 | 将显影面板排到胶片模拟前并同步复制设置 | FS-09 | 按标题 `FS-10` 查找 |
 | FS-LOCAL2 | 更新 Mac 0.4.5（4）Local | FS-08、FS-10 | 待安装 |
 
 **现行流程见 FS-09。** 用户后续确定先显影再做胶片模拟。FS-02、FS-04、FS-07 关于剥离显影曝光、等比提亮成片和输入图不随显影曝光变化的描述仅适用于当时的版本。
@@ -155,3 +155,11 @@ PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans s
 `Stage.swift` 和 `RenderGraph.swift` 将胶片移至色调和对比度之后、色彩之前，保留存储标识。启用胶片的 S2 和锐化先保留半精度范围，`s1_8_contrast.metal` 防止极端增益溢出，`film.metal` 两条输出路径在还原 HDR 亮度后应用最高亮度。无胶片路径不变。`FilmExposureHistogram.swift` 去掉对显影曝光的抵消，更新 `FilmSettings.swift` 和中英文说明。分阶段缓存与实际顺序一致，S2 区分是否保留胶片输入，成片限幅属于胶片键。胶片算法版本从 6 升到 7。已有编辑无需迁移，有显影调整的胶片照片将按新顺序显色。
 
 本轮按 FS-07 的 Mac 命令，选择集追加 `|StageChainShapeTests|DehazeLinearTests/testNeutralHasNoDehazeStage|HDRCurveTests/testMountPointAndKeyChain|GlobalContrastTests`，共 163 项通过（界面 37、导出 8、核心 105、图库 13）。FilmRenderTests 用预先加曝光的参考输入对照显影曝光，验证其余 6 个滑杆、切换片种、缓存、极端对比度、+8 EV、MTF、颗粒、HDR 和校样。FilmSettingsTests、ThumbFingerprintScope405Tests 等检查链及指纹。FS-02 的 iPad 模拟器命令运行 3 项引擎测试通过，含调曝光与切换片种时的双图对照。零跳过，`git diff --cached --check` 通过。未测全量和实机 HDR。回退先撤销 FS-10 的提示和界面位置，已装应用需另行替换。
+
+## FS-10　显影面板放到胶片之前
+
+依赖 FS-09。Mac 和 iPad 中文将“明暗”改名为“显影”，调整顺序为白平衡、黑电平、显影、胶片模拟、色彩。自动调整、帮助及复制清单同步。英文沿用 Light，原有“开发”面板仍为 Develop，保留编辑字段、预设和历史存储标识。涉及 InspectorView、InspectorWorkspaceTabs、MobileInspector、EditSnapshot、中文资源、UISmokeRunner 及相应测试。
+
+本轮使用 FS-01 的 Mac 环境，`swift test --disable-automatic-resolution --filter 'FilmInspectorTests|InspectorWorkspaceTests|BlackLevelCardTests|LightCardTests|CurvePanelTests/testTheCurveCardSits|CopySettingsSectionsTests|CopySheetCardTests|CopySheetCoverageTests|CopyPasteSettingsTests|PhotonsSubscriptionTests'` 共 85 项通过，1 项 BlackLevelCardTests 的自动黑电平测试因缺少 L1030415.dng 跳过。另运行 `swift build -c release --disable-automatic-resolution` 通过。iPad 模拟器按 FS-06 命令追加 testDoubleTapExposureTrackAndTitleResetOnlyExposureAndUndoRestoresIt。3 项引擎通过，初次 2 项 UI 在温度滑杆和颗粒开关只露出一部分时拖动或点击到工具栏区域。调整 IPadUITests 的滚动判断，等待控件可用并完全滚入工具栏上方。重跑该项及 testFilmInspectorEnablesStockControlsAndResetsInOneUndoStep，2 项均通过，断言保持原样。`git diff --cached --check` 通过。
+
+未跑全量或真机。可单独回退界面顺序和名称，渲染顺序仍由 FS-09 决定。本项无移植、PR 或 issue。

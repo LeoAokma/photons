@@ -676,8 +676,12 @@ final class IPadUITests: XCTestCase {
         // Scroll in the form gutter so the drag cannot change the slider underneath.
         let high = inspector.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.48))
         let low = inspector.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.78))
-        for _ in 0..<8 {
-            if element.exists && element.isHittable && (companion?.exists ?? true) { return }
+        // A partially visible switch can be hittable while its centre lies
+        // under the fixed undo bar. Reveal the whole row before interacting.
+        let bottom = app.buttons["undo-edit"].frame.minY
+        for _ in 0..<12 {
+            if element.exists && element.isHittable && element.frame.maxY <= bottom
+                && (companion?.exists ?? true) { return }
             (towardTop ? high : low).press(forDuration: 0.05, thenDragTo: towardTop ? low : high,
                                           withVelocity: .slow, thenHoldForDuration: 0.15)
         }
@@ -760,7 +764,8 @@ final class IPadUITests: XCTestCase {
         let title = app.staticTexts["adjust-light.exposure"].firstMatch
         let field = app.textFields["adjust-light.exposure"]
         let temperature = app.sliders["Temperature"]
-        XCTAssertTrue(temperature.waitForExistence(timeout: 10))
+        revealAdjustment(temperature, in: app)
+        XCTAssertTrue(temperature.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         temperature.adjust(toNormalizedSliderPosition: 0.3)
         let temperatureField = app.textFields["Temperature"]
         let displayed = try XCTUnwrap(temperatureField.value as? String).replacingOccurrences(of: ",", with: "")

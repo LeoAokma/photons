@@ -413,7 +413,7 @@ final class CopyPasteSettingsTests: XCTestCase {
         // 换顺序、改分隔符或改模板，这条断言照样红。原来钉死中文字面量只是把「语言」也钉进去了，
         // 那部分不是这条测试要管的事（`LocalizationTests` 管）。
         let expectedSections: [EditSnapshotSection] = [
-            .whiteBalance, .blackLevel, .film, .light, .color, .blackAndWhite, .hsl, .colorGrading,
+            .whiteBalance, .blackLevel, .light, .film, .color, .blackAndWhite, .hsl, .colorGrading,
             .calibration, .curve, .detail, .correction, .detailFX, .effects, .geometry, .masks,
         ]
         let actualInPanelOrder = EditSnapshotSection.panelOrder.filter { view.selection.sections.contains($0) }

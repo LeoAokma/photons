@@ -66,7 +66,7 @@ final class InspectorWorkspaceTests: XCTestCase {
         // (user: 「黑白移动到色彩栏，不放在调整中」). 081 (2026-10-28): 预设 left the panel entirely —
         // 「预设卡片删掉，系统顶部菜单栏出现预设」 — so 调整 ends at 效果.
         XCTAssertEqual(titles[.adjust],
-                       ["白平衡", "黑电平", "胶片模拟", "明暗", "色彩", "曲线", "开发", "校正", "细节", "效果"])
+                       ["白平衡", "黑电平", "显影", "胶片模拟", "色彩", "曲线", "开发", "校正", "细节", "效果"])
         XCTAssertEqual(titles[.masks], ["蒙版"])
         // 变换 有卡片了（裁切），色彩 有卡片了（HSL + 2026-10-28 的色彩分级），历史记录有卡片了（077）。
         // 334: 「现在有三个卡片：裁切，校正，变换」.
@@ -222,9 +222,9 @@ final class InspectorWorkspaceTests: XCTestCase {
 
         XCTAssertEqual(panel.cards.workspace, "adjust", "首次打开必须是调整")
         XCTAssertEqual(panel.cards.cardIDs, InspectorView.sections(in: .adjust).map(\.rawValue))
-        // FL-04: 胶片模拟在黑电平和明暗之间，效果仍排最后。
+        // FS-10: 胶片模拟在显影和色彩之间，效果仍排最后。
         XCTAssertEqual(panel.cards.cardTitles,
-                       ["白平衡", "黑电平", "胶片模拟", "明暗", "色彩", "曲线", "开发", "校正", "细节", "效果"])
+                       ["白平衡", "黑电平", "显影", "胶片模拟", "色彩", "曲线", "开发", "校正", "细节", "效果"])
         // 真的渲染出来了，不只是表里有：调整工作区里蒙版卡不在树上，白平衡的数值框在。
         XCTAssertTrue(panel.numberFields > 0, "调整工作区里应该有真的控件（数值框），实际 \(panel.numberFields)")
         XCTAssertEqual(panel.maskCards, 0, "调整工作区里不该有蒙版卡")

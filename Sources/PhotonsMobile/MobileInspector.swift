@@ -142,11 +142,11 @@ struct MobileInspector: View {
                 Button(L10n.tr("ipad.fcc834176527")) { model.mutate(L10n.tr("ipad.fcc834176527")) { $0.light.temperature = nil; $0.light.tint = nil } }
             }
             blackLevel
-            film
             rows(L10n.tr("ipad.lightAdjustments"), DevelopControls.lightRows)
             Button(L10n.tr("187f2e7d1e49")) {
                 Task { await model.automaticEdit(L10n.tr("187f2e7d1e49")) { try await $0.autoLight($1, edit: $2) } }
             }.disabled(model.measuringAdjustment)
+            film
             rows(L10n.tr("e40fffdb9798"), DevelopControls.colorRows)
             Button(L10n.tr("adjust.autoColor")) {
                 Task { await model.automaticEdit(L10n.tr("adjust.autoColor")) { try await $0.autoColor($1, edit: $2) } }

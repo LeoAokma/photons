@@ -321,16 +321,15 @@ public final class UISmokeRunner {
         // 白平衡下面之后就已经对不上了 —— 它红在黑电平上，不是红在工作区上。
         let scrollTitles = InspectorView.scrollingSections.map(\.title)
         log("  scroll cards        \(scrollTitles.joined(separator: " → "))")
-        check("滚动区段顺序是 白平衡 → 黑电平 → Light → Color → 曲线 → 细节 → 效果 → 裁切 → 蒙版 → 历史记录（直方图钉在顶上，不在滚动区里；081 删掉预设卡）",
-              Array(scrollTitles.prefix(3)) == ["白平衡", "黑电平", "明暗"]
-              && !scrollTitles.contains(InspectorView.Section.histogram.title)
+        let start: [InspectorView.Section] = [.whiteBalance, .blackLevel, .light, .film, .color]
+        check("滚动区依次显示白平衡、黑电平、显影、胶片模拟和色彩",
+              InspectorView.scrollingSections.starts(with: start)
+              && !InspectorView.scrollingSections.contains(.histogram)
               && !scrollTitles.contains("预设"))
-        let adjustTitles = InspectorView.cardTitles(in: .adjust)
-        log("  adjust workspace    \(adjustTitles.joined(separator: " → "))")
-        // 116 起校正卡（暗角）属于调整工作区：`InspectorWorkspaceTabs.adjust` 把 `.correction` 放在
-        // 细节与效果之间，期望值跟着它，而不是回到 081 的七张卡。
-        check("调整工作区（默认）的卡片 = 白平衡 / 黑电平 / Light / Color / 曲线 / 细节 / 校正 / 效果，直方图与裁切都不在其中（081 删预设卡，116 起校正卡属于调整工作区）",
-              adjustTitles == ["白平衡", "黑电平", "明暗", "色彩", "曲线", "细节", "校正", "效果"])
+        let adjust = InspectorView.sections(in: .adjust)
+        log("  adjust workspace    \(adjust.map(\.title).joined(separator: " → "))")
+        check("调整工作区的显影在胶片模拟之前，直方图与裁切在工作区外",
+              adjust == start + [.curve, .detail, .correction, .detailFX, .effects])
 
         let commands = WhiteBalanceCommands(session: session, asShot: loupe.asShotWhiteBalance)
         let asShotBefore = session.edit.light.whiteBalance

@@ -84,8 +84,8 @@ final class FilmInspectorTests: XCTestCase {
         let panel = InspectorView(session: session)
         let sections = InspectorView.sections(in: .adjust)
         let i = try XCTUnwrap(sections.firstIndex(of: .film))
-        XCTAssertEqual(sections[i-1], .blackLevel)
-        XCTAssertEqual(sections[i+1], .light)
+        XCTAssertEqual(sections[i-1], .light)
+        XCTAssertEqual(sections[i+1], .color)
         let histogram: Histogram
         if let path = ProcessInfo.processInfo.environment["PHOTONS_TEST_RAW"] {
             let image = try RAWDecoder().decode(URL(fileURLWithPath: path), options: .init(scale: 0.25))
