@@ -139,7 +139,7 @@ final class FilmRenderTests: XCTestCase {
             let filtered = try pixels(g, edit, linear: true)
             // On a constant field MTF has unity DC gain at every scale.
             for c in 0..<3 {
-                XCTAssertGreaterThan(plain[c], base[c])
+                XCTAssertEqual(Float(plain[c]), Float(base[c]) * sqrt(2), accuracy: 0.003, "EV \(ev)")
                 XCTAssertEqual(Float(filtered[c]), Float(plain[c]), accuracy: 0.003, "EV \(ev)")
             }
             XCTAssertEqual(edit.light.exposure, 0.5)
@@ -151,10 +151,73 @@ final class FilmRenderTests: XCTestCase {
         var edit = EditModel.neutral
         _ = try pixels(g, edit)
         edit.film.stock = .portra400
-        let data = try pixels(g, edit)
+        let options = RenderOptions(display: .init(linearOutput: true, highlightCeiling: 16))
+        let data = try XCTUnwrap(g.render(edit, options: options).display).rgba
         XCTAssertGreaterThan(Float(data[4*72]), Float(data[4*24]) + 0.004)
         let boxed = try XCTUnwrap(g.render(edit, options: .init(canvas: ImageSize(width: 96, height: 96))).display)
         XCTAssertEqual(Array(boxed.rgba.prefix(3)), [0,0,0])
+    }
+
+    func testAllStocksPreserveSceneHeadroomAcrossTheFilmExposureRange() throws {
+        let g = try graph { x, _ in RGB(repeating: Float(1 << (x / 24))) }
+        for stock in FilmStock.allCases {
+            var edit = EditModel(film: .init(stock: stock))
+            edit.sharpen.amount = 0
+            for ev in [-3.0, 0, 3.0] {
+                edit.film.exposure = ev
+                let options = RenderOptions(display: .init(linearOutput: true, highlightCeiling: 16))
+                let data = try XCTUnwrap(g.render(edit, options: options).display).rgba
+                let label = "\(stock.rawValue) at \(ev) EV"
+                for c in 0..<3 {
+                    let white = Float(data[4 * 12 + c])
+                    for step in 1...3 {
+                        let v = Float(data[4 * (24 * step + 12) + c])
+                        XCTAssertEqual(v, white * Float(1 << step), accuracy: 0.01, label)
+                    }
+                    XCTAssertGreaterThan(Float(data[4 * 60 + c]), 1, label)
+                }
+            }
+        }
+    }
+
+    func testLightMovesTheHistogramPastWhiteWhileSDRAndThePictureCeilingStillApply() throws {
+        let g = try graph(1024, 16) { x, _ in RGB(repeating: x < 512 ? 0.18 : 0.72) }
+        var edit = EditModel(film: .init(stock: .rdpIII, exposure: 1, mtf: true, grain: true))
+        XCTAssertEqual(try g.measureHistogram(edit).luma.hdrTotal, 0)
+        let base = try pixels(g, edit, linear: true)
+        edit.light.exposure = 2
+        let bright = try pixels(g, edit, linear: true)
+        for x in [256, 768] {
+            XCTAssertEqual(Float(bright[4*x]), 4 * Float(base[4*x]), accuracy: 0.005)
+        }
+        XCTAssertGreaterThan(bright[4*768], 1)
+        let hist = try g.measureHistogram(edit, headroom: 1)
+        XCTAssertGreaterThan(hist.luma.hdrTotal, hist.sampleCount / 3)
+        XCTAssertEqual(hist.luma.hdrBins, try g.measureHistogram(edit, headroom: 4).luma.hdrBins)
+        XCTAssertEqual(try g.measureHistogram(edit, ceiling: 1).luma.hdrTotal, 0)
+        XCTAssertEqual(try g.measureHistogram(edit, sdrProof: true).luma.hdrTotal, 0)
+        let sdr = try pixels(g, edit)
+        XCTAssertLessThanOrEqual(sdr[4*768], 1)
+        XCTAssertEqual(Float(sdr[4*768]), 1, accuracy: 0.001)
+        let hdr = try XCTUnwrap(g.render(edit, options: .init(display: .init(headroom: 4))).display)
+        XCTAssertGreaterThan(hdr.rgba[4*768], 1)
+    }
+
+    func testColouredHighlightsKeepRatiosThroughMTFAndGrain() throws {
+        let g = try graph(1024, 16) { _, _ in RGB(4, 1.6, 0.7) }
+        for mtf in [false, true] {
+            var edit = EditModel(film: .init(stock: .portra400, exposure: 1, mtf: mtf, grain: true))
+            edit.sharpen.amount = 0
+            let full = try pixels(g, edit, linear: true)
+            XCTAssertGreaterThan(full[0], 1)
+            XCTAssertGreaterThan(full[0], full[1])
+            XCTAssertGreaterThan(full[1], full[2])
+            edit.light.exposure = -2
+            let dark = try pixels(g, edit, linear: true)
+            for i in 0..<3 {
+                XCTAssertEqual(Float(full[i]), 4 * Float(dark[i]), accuracy: 0.005)
+            }
+        }
     }
 }
 

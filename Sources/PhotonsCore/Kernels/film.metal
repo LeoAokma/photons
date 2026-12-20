@@ -76,13 +76,18 @@ kernel void film_color(texture2d<float, access::read> src [[texture(0)]],
     float4 px = src.read(gid);
     if (px.a == 0.0) { dst.write(px, gid); return; }
     float3 scene = max((toRGB * float4(px.rgb, 0)).rgb, 0.0);
-    // FilmLab exposes the incoming scene before the nonlinear stock response.
-    float3 result = film_read(grid, scene * controls.x);
-    float gain = film_compensation(scene, controls.x);
+    // A bounded stock cannot represent scene headroom. Split off the peak
+    // before exposing the stock, scaling all channels together. Even at
+    // +3 EV the base fits the grid's 0...8 range. Keep the excess out of
+    // the SDR grain and MTF clamps and restore it in linear light.
+    float headroom = max(1.0, max(scene.r, max(scene.g, scene.b)));
+    float3 base = scene / headroom;
+    float3 result = film_read(grid, base * controls.x);
+    float gain = headroom * film_compensation(base, controls.x);
     if (controls.y > 0.5) {
         // MTF operates on display codes. Carry the unfiltered return gain
         // in the scratch texture's fourth channel (zero still means matte).
-        dst.write(float4(film_encode(result), gain), gid);
+        dst.write(float4(film_encode(result), min(gain, 65504.0)), gid);
         return;
     }
     if (grain.w > 0.0) {

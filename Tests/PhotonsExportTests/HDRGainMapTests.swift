@@ -65,14 +65,15 @@ final class HDRGainMapTests: XCTestCase {
 
     /// The same document rendered the way the exporter does it: SDR base (headroom 1) plus the
     /// linear exit.
-    private func renderPair(value: Float = 4, w: Int = 96, h: Int = 64, gray: Bool = false)
+    private func renderPair(value: Float = 4, w: Int = 96, h: Int = 64, gray: Bool = false,
+                            edit: EditModel = .neutral)
         throws -> (sdr: DisplayImage, linear: LinearPixels) {
         let graph = try makeGraph(value, w: w, h: h, gray: gray)
         defer { graph.releaseAllTextures() }
-        let sdr = try XCTUnwrap(try graph.render(.neutral, options: RenderOptions(
+        let sdr = try XCTUnwrap(try graph.render(edit, options: RenderOptions(
             scale: 1, display: DisplayOptions(primaries: .sRGB, bitDepth: 8, headroom: 1),
             useCache: false)).display)
-        let linear = try XCTUnwrap(try graph.render(.neutral, options: RenderOptions(
+        let linear = try XCTUnwrap(try graph.render(edit, options: RenderOptions(
             scale: 1, display: DisplayOptions(primaries: .sRGB, bitDepth: 16, headroom: 1,
                                              linearOutput: true),
             useCache: false)).display)
@@ -180,6 +181,28 @@ final class HDRGainMapTests: XCTestCase {
     }
 
     // MARK: - 3. ISO RGB gain map
+
+    @available(macOS 15.0, *)
+    func testLightExposureWithFilmProducesAnISOGainMapFromAnSDRRamp() throws {
+        var edit = EditModel(film: .init(stock: .portra400, exposure: 1))
+        let baseline = try renderPair(value: 0.72, gray: true, edit: edit)
+        XCTAssertLessThan(GainMapHEIC.peak(of: baseline.linear), GainMapHEIC.sdrThreshold)
+
+        edit.light.exposure = 2
+        let (sdr, linear) = try renderPair(value: 0.72, gray: true, edit: edit)
+        XCTAssertLessThanOrEqual(GainMapHEIC.peak(of: LinearPixels(sdr)), 1)
+        let expected = GainMapHEIC.resolvedHeadroom(linear: linear, manual: .auto).used
+        XCTAssertGreaterThan(expected, 1.5)
+
+        let url = tempURL("film.heic")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try Exporter.write(sdr.withLinear(linear), to: url,
+                           options: ExportOptions(format: .heic, quality: 1, bitDepth: 8,
+                                                  hdr: HDRExport(kind: .gainMap, gainMap: .iso)))
+        _ = try auxInfo(url, type: kCGImageAuxiliaryDataTypeISOGainMap)
+        let read = try XCTUnwrap(GainMapHEIC.readHeadroom(at: url))
+        XCTAssertEqual(read, expected, accuracy: expected * 0.05)
+    }
 
     @available(macOS 15.0, *)
     func testISORGainMapIsWrittenAndReconstructsTheHDRPicture() throws {

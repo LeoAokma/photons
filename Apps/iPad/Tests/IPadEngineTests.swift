@@ -1619,6 +1619,14 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertLessThanOrEqual(maximum(sdr.image),1.001)
         XCTAssertNotEqual(hdr.histogram?.binsDigest(),sdr.histogram?.binsDigest())
         XCTAssertGreaterThan(hdr.image.contentHeadroom,1,"UIKit needs declared headroom for HDR presentation")
+        var film = edit
+        film.film = .init(stock: .rdpIII, exposure: 1, mtf: true, grain: true, format: .aps)
+        let filmHDR = try await engine.frame(photo, edit: film, hdr: true, edge: 512)
+        let filmSDR = try await engine.frame(photo, edit: film, hdr: false, edge: 512)
+        XCTAssertGreaterThan(maximum(filmHDR.image), 1.2)
+        XCTAssertGreaterThan(filmHDR.image.contentHeadroom, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(filmHDR.histogram).luma.hdrTotal, 0)
+        XCTAssertLessThanOrEqual(maximum(filmSDR.image), 1.001)
         await MainActor.run {
             print("SCREEN EDR",UIScreen.main.currentEDRHeadroom,UIScreen.main.potentialEDRHeadroom)
             let view = MobilePreviewSurface(); view.present(hdr.image,hdr: true)

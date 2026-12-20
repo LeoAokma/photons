@@ -4621,11 +4621,14 @@ public final class RenderGraph {
             }
             let lut = try filmTables.texture(for: stock, device: device)
             let p = try kernels.pipeline(file: "film", function: "film_color")
-            var toRGB = Self.primariesMatrix(from: .working, to: .sRGB)
+            // S1 already applied Light. Factor it out for the stock lookup
+            // and return it once in linear light, outside the SDR emulsion.
+            let lightGain = edit.light.exposureGain
+            var toRGB = Self.primariesMatrix(from: .working, to: .sRGB) * (1 / lightGain)
             // The shader compensates the stock exposure according to scene
             // luminance after any spatial processing, in linear light.
             let filmGain = LightGroup.exposureGain(for: edit.film.exposure)
-            var fromRGB = Self.primariesMatrix(from: .sRGB, to: .working)
+            var fromRGB = Self.primariesMatrix(from: .sRGB, to: .working) * lightGain
             let spatial = FilmSpatialScale(frameSize: plan.frameSize, format: edit.film.format,
                                            exposure: edit.film.exposure)
             let edge = spatial.equivalentEdge
@@ -4880,8 +4883,8 @@ public final class RenderGraph {
             // S3.10 — 自研锐化 (185). Encoded **only** when `sharpAmount > 0`
             // (`RenderStage.pipeline(hasSharpen:)`), so a document at 0 has no pass to be neutral in
             // and its frame, trace and key chain are the pre-185 ones byte for byte.
-            // The film grid reaches 8, and a −3 stop shift can sample scene values up to 64.
-            // The display ceiling still applies in S2, after the emulsion response.
+            // Keep the film path's scene headroom through sharpening. The
+            // picture ceiling applies in S2, after the emulsion response.
             try encodeSharpen(cb: cb, into: out, from: src, edit: edit, plan: plan,
                               ceiling: edit.hasFilm ? 64 : options.display.highlightCeiling)
 

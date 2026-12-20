@@ -385,7 +385,8 @@ public enum StageAlgorithmVersion {
     /// 2 — FL-07 replaces the per-pixel luminance lock with inverse EV after development.
     /// 3 — FL-09 maps the rendered frame onto a virtual format and extends the MTF bank.
     /// 4 — FS-01 reduces exposure compensation towards the highlights.
-    public static let film = 4
+    /// 5 — FS-02 preserves scene headroom and Light gain outside the stock.
+    public static let film = 5
     /// Unchanged (the OETF/encode).
     public static let display = 1
 
