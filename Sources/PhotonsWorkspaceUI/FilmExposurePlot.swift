@@ -30,9 +30,15 @@ public struct FilmExposurePlot: View {
         let empty = !counts.contains { $0 > 0 }
         VStack(spacing: 3) {
             HStack(spacing: 4) {
-                Text(title).fontWeight(.medium)
                 Button { showInfo.toggle() } label: {
-                    Image(systemName: "info.circle").padding(.vertical, 2)
+                    HStack(spacing: 4) {
+                        Text(title).fontWeight(.medium)
+                        Image(systemName: "info.circle").padding(.vertical, 2)
+                    }
+                    #if os(iOS)
+                    .frame(minHeight: 36)
+                    #endif
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.tr("film.plot.info"))
@@ -45,7 +51,11 @@ public struct FilmExposurePlot: View {
                 Spacer(minLength: 0)
                 Text(reference).monospacedDigit()
             }
+            #if os(iOS)
+            .font(.caption)
+            #else
             .font(.system(size: 10))
+            #endif
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .foregroundStyle(.secondary)

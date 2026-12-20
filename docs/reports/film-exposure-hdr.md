@@ -8,8 +8,8 @@
 | FS-02 | 恢复原图高光和“明暗”曝光带来的 HDR 余量 | FS-01 的线性补偿路径 | `51249aba` |
 | FS-03 | 从片种响应核对 Provia、给出各片种参考范围 | 基线色表 | `97b99eed` |
 | FS-04 | 采集胶片前的相对 EV 分布 | FS-02 | `1fe68d4b` |
-| FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 | 按标题 `FS-05` 查找 |
-| FS-06 | iPad 胶片面板复用同一窗口 | FS-05 | 待实现 |
+| FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 | `325afcd8` |
+| FS-06 | iPad 胶片面板复用同一窗口 | FS-05 | 按标题 `FS-06` 查找 |
 | FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | 待实现 |
 
 ## FS-01　按亮度补偿胶片曝光
@@ -105,3 +105,9 @@ Provia 采用用户实测 −3 至 +2.5 EV。亮端已经接近最低密度，�
 依赖 FS-03、FS-04。`FilmInspector.swift` 在选中片种时将当前直方图的 filmInput 和胶片基准传入 `PhotonsWorkspaceUI/FilmExposurePlot.swift`。由 `Package.swift` 声明共用面板对 PhotonsCore 的依赖。灰色表示当前照片在胶片变换前的像素分布。白虚线固定在 0 EV，金色窗口按片种变化，负片亮端开放。拖动基准直接重排计数，不必等待新渲染。没有输入数据时显示中英文提示，不填示例数据。中英文帮助分别解释读图、扫描和显示条件。主直方图仍表示成片。
 
 本轮在 276 点宽的 Mac 面板中以 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/hdr-bracket-a.dng"`、`PHOTONS_FILM_SNAPSHOTS="$PWD/.build/fs05zh"`、`PHOTONS_LANGUAGE=zh-Hans` 运行 `swift test --disable-automatic-resolution --filter 'FilmInspectorTests|FilmSettingsTests|FilmRenderTests/testFilmMeter|InspectorWorkspaceTests|GridHistogramCacheTests'`。32 项通过。英文环境下 InspectorWorkspaceTests 有 11 个断言写死中文标题，改以英文重跑其余 20 项全部通过，零跳过。已检查中英文实图、无读数、关闭状态及片种长名的截图。早期布局预览的三角分布仅来自测试，已改用 RAW 预览。测试未指定 RAW 时使用三个灰阶。`git diff --cached --check` 通过。未测全量、真屏 HDR 和 iPad。回退前先撤销 FS-06。
+
+## FS-06　iPad 胶片面板
+
+依赖 FS-05。`MobileInspector.swift` 取当前预览帧的 filmInput 和编辑中的基准，将同一张图置于胶片基准下方。`FilmExposurePlot.swift` 允许点击标题查看说明，在 iPad 采用说明文字大小和较大的触控范围。`IPadUITests.swift` 检查关闭时隐藏、Portra 400 的估算范围和实际计数已到达、修改曝光、空间频率和颗粒、重置后隐藏及撤销后恢复。保留检查器截图供核对成片与胶片输入两处读数。
+
+本轮使用 FS-02 的 xcodebuild 命令，去除 CODE_SIGNING_ALLOWED=NO，增加 `-disableAutomaticPackageResolution -parallel-testing-enabled NO -only-testing:PhotonsIPadUITests/IPadUITests/testFilmInspectorEnablesStockControlsAndResetsInOneUndoStep`。iPad Pro 11 英寸 M5 模拟器两轮各通过 3 项引擎测试和 1 项 UI 测试。第二轮确认滚动后画面同时包含灰色输入分布和金色参考窗口。Mac 复跑 FS-05 的中文选择集 32 项通过，零跳过。`git diff --cached --check` 通过。模拟器 EDR 为 1，验证的是数值与界面，未测真机屏幕或所有旋转及字号组合。可单独回退本项。

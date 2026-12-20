@@ -699,18 +699,27 @@ final class IPadUITests: XCTestCase {
         let reset = app.buttons["adjust-film.reset"]
         let exposure = app.sliders["adjust-film.exposure"]
         let field = app.textFields["adjust-film.exposure"]
+        let meter = app.descendants(matching: .any)["film.exposure.histogram"].firstMatch
         let mtf = app.switches["adjust-film.mtf"].firstMatch
         let grain = app.switches["adjust-film.grain"].firstMatch
         revealAdjustment(stock, in: app, alsoShowing: exposure)
         XCTAssertTrue(stock.wait(for: \.isEnabled, toEqual: true, timeout: 30))
         XCTAssertTrue(exposure.exists)
         XCTAssertFalse(exposure.isEnabled)
+        XCTAssertFalse(meter.exists)
         stock.tap()
         let portra = app.buttons["Kodak Portra 400"].firstMatch
         XCTAssertTrue(portra.waitForExistence(timeout: 5))
         portra.tap()
-        revealAdjustment(exposure, in: app)
+        revealAdjustment(meter, in: app, alsoShowing: exposure)
         XCTAssertTrue(exposure.isEnabled)
+        let measured = NSPredicate(format: "value CONTAINS 'Estimated' AND value CONTAINS '+6.5' AND NOT (value CONTAINS 'No exposure data')")
+        let meterReady = XCTNSPredicateExpectation(predicate: measured, object: meter)
+        XCTAssertEqual(XCTWaiter.wait(for: [meterReady], timeout: 15), .completed)
+        let plot = XCTAttachment(screenshot: app.otherElements["workspace-inspector"].screenshot())
+        plot.name = "Film input and Portra 400 latitude"
+        plot.lifetime = .keepAlways
+        add(plot)
         exposure.adjust(toNormalizedSliderPosition: 0.75)
         let value = try XCTUnwrap(field.value as? String)
         XCTAssertNotEqual(value, "0")
@@ -724,8 +733,10 @@ final class IPadUITests: XCTestCase {
         revealAdjustment(reset, in: app, towardTop: true)
         reset.tap()
         XCTAssertFalse(exposure.isEnabled)
+        XCTAssertFalse(meter.exists)
         app.buttons["undo-edit"].tap()
         XCTAssertEqual(field.value as? String, value)
+        XCTAssertTrue(meter.waitForExistence(timeout: 5))
         revealAdjustment(grain, in: app)
         XCTAssertEqual(grain.value as? String, "1")
         XCTAssertEqual(mtf.value as? String, "1")

@@ -221,6 +221,11 @@ struct MobileInspector: View {
             .accessibilityHint(L10n.tr("film.exposure.help"))
             .accessibilityIdentifier("adjust-film.exposure")
 
+            if let stock {
+                FilmExposurePlot(stock: stock, exposure: model.edit.film.exposure,
+                                 input: model.frame?.histogram?.filmInput)
+            }
+
             Picker(L10n.tr("film.format"), selection: filmSetting(\.format, label: "film.format")) {
                 ForEach(FilmFormat.allCases, id: \.self) { format in
                     Text("\(format.displayName) · \(format.longEdgeMM.formatted()) mm").tag(format)
