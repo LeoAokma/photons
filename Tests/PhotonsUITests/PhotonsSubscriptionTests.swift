@@ -29,6 +29,25 @@ final class PhotonsSubscriptionTests: XCTestCase {
         XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
     }
 
+    func testMac045BuildFourIsLimitedToTheMarkedLocalApp() {
+        var info: [String: Any] = ["CFBundleIdentifier": "com.nousresearch.photons",
+                                   "CFBundleShortVersionString": "0.4.5", "CFBundleVersion": "4"]
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["PhotonsOpenTestFlight"] = "0.4.5-3"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["PhotonsOpenTestFlight"] = "0.4.5-4"
+        #if os(macOS)
+        XCTAssertFalse(PhotonsBilling.subscriptionsEnabled(in: info))
+        #else
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        #endif
+        info["CFBundleIdentifier"] = "com.leoaokma.photons"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["CFBundleIdentifier"] = "com.nousresearch.photons"
+        info["CFBundleVersion"] = "5"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+    }
+
     func testMacIIQBetaRequiresMatchingBuildTwoMarker() {
         var info: [String: Any] = ["CFBundleShortVersionString": "0.4.4", "CFBundleVersion": "2"]
         XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))

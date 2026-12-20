@@ -10,7 +10,9 @@
 | FS-04 | 采集胶片前的相对 EV 分布 | FS-02 | `1fe68d4b` |
 | FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 | `325afcd8` |
 | FS-06 | iPad 胶片面板复用同一窗口 | FS-05 | `6439bea7` |
-| FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | `git log -1 --oneline --grep="^FS-07 "` |
+| FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | `487d93b3` |
+| FS-08 | Mac Local 构建号改为 0.4.5（4），沿用本地测试设置 | FS-01 至 FS-07 | 按标题 `FS-08` 查找 |
+| FS-LOCAL | 替换并启动本机 Mac 测试包 | FS-08 | 待安装 |
 
 ## FS-01　按亮度补偿胶片曝光
 
@@ -125,3 +127,9 @@ PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans s
 ```
 
 本次选择集不含 FS-02 记录的非胶片增益图精度失败和缺外部照片的跳过项，未跑全量或实机 HDR。超出中间格式精度、原始读入时已经丢失的信息仍无法复原。可单独回退本项，回退后上述极端曝光会再次合并。
+
+## FS-08　Mac 0.4.5（4）Local 版本
+
+依赖 FS-01 至 FS-07。用户在构建过程中将本机测试版本指定为 0.4.5（4）。原构建 3 的任务完成了编译，工作树检测在打包前中止了该任务，未用该产物替换。`scripts/App-Info.plist` 仅更新 Mac 构建号。旧 Local 包有明确的开放测试导出标记，沿用该设置时，`PhotonsSubscriptions.swift` 对 0.4.5（4）限定 macOS、本地包标识 com.nousresearch.photons 和显式匹配的测试标记。普通构建仍按原流程检查订阅。iPad 版本、对外分发脚本和商店包策略不变。
+
+本次 `plutil -lint scripts/App-Info.plist` 通过，读回构建号为 4。以 FS-01 的环境运行 `swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|FilmInspectorTests|LibraryPreviewUpgradeTests|SourceVolumeMonitorTests'`，19 项通过，零跳过。检查本地包、对外包、无标记和错号。单独调用 testflight.py 的 open_testflight_build 确认对外分发仍拒绝 0.4.5-4 标记。`git diff --cached --check` 通过。本项未安装或分发，未跑全量。回退源码不会替换已安装应用。无外部移植、PR 或 issue。
