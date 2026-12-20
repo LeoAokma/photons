@@ -2,6 +2,7 @@ import PhotonsLocalization
 import AppKit
 import SwiftUI
 import PhotonsCore
+import PhotonsWorkspaceUI
 
 // MARK: - the histogram card
 //
@@ -1705,11 +1706,18 @@ public struct HistogramCard: View {
     }
 
     public var body: some View {
-        HistogramCardHost(histogram: session.lastHistogram,
-                          showsHighlightWarning: session.highlightWarning,
-                          loupe: loupe,
-                          onToggle: { session.toggleHighlightWarning() })
-            .frame(height: HistogramCardView.contentHeight)
+        let histogram = session.lastHistogram
+        VStack(spacing: 8) {
+            HistogramCardHost(histogram: histogram,
+                              showsHighlightWarning: session.highlightWarning,
+                              loupe: loupe,
+                              onToggle: { session.toggleHighlightWarning() })
+                .frame(height: HistogramCardView.contentHeight)
+            if let stock = session.edit.film.stock {
+                FilmExposurePlot(stock: stock, exposure: session.edit.film.exposure,
+                                 input: histogram?.filmInput)
+            }
+        }
     }
 }
 

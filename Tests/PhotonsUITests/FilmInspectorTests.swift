@@ -97,22 +97,22 @@ final class FilmInspectorTests: XCTestCase {
             let input = FilmExposureHistogram(sample: sample)
             histogram = HistogramSnapshot(sample: sample, canvas: sample.size, filmInput: input).hdr
         }
-        var closedHeight = CGFloat.zero
         for stock: FilmStock? in [nil, .rdpIII, .vision5207, .ultraMax400, .e100] {
             panel.selectFilm(stock)
             session.recordHistogram(stock == .e100 ? nil : histogram)
             if stock == .vision5207 { panel.filmFormat.wrappedValue = .fourByFive }
-            let root = panel.filmCard.frame(width: 276).fixedSize(horizontal: false, vertical: true)
+            let controls = NSHostingView(rootView: panel.filmCard.frame(width: 276))
+            XCTAssertLessThan(controls.fittingSize.height, 200, "The scrolling card contains controls only")
+            let root = HistogramCard(session: session).frame(width: 276).fixedSize(horizontal: false, vertical: true)
             let view = NSHostingView(rootView: root)
             let size = view.fittingSize
             XCTAssertEqual(size.width, 276, accuracy: 1)
-            XCTAssertGreaterThan(size.height, 78)
+            let mainHeight = HistogramCardView.contentHeight
             if stock == nil {
-                closedHeight = size.height
-                XCTAssertLessThan(size.height, 200)
+                XCTAssertEqual(size.height, mainHeight, accuracy: 1)
             } else {
-                XCTAssertGreaterThan(size.height, closedHeight + 72)
-                XCTAssertLessThan(size.height, 310)
+                XCTAssertGreaterThan(size.height, mainHeight + 72)
+                XCTAssertLessThan(size.height, mainHeight + 120)
             }
             view.frame.size = size
             view.appearance = NSAppearance(named: .darkAqua)

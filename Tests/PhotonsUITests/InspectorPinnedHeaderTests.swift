@@ -63,9 +63,11 @@ final class InspectorPinnedHeaderTests: XCTestCase {
         var infoBlockBottom: CGFloat { infoRows.map(\.maxY).max() ?? 0 }
     }
 
-    private func host(height: CGFloat) throws -> Panel {
+    private func host(height: CGFloat, film: Bool = false) throws -> Panel {
         _ = NSApplication.shared
-        let host = NSHostingView(rootView: InspectorView(session: CatalogSession()))
+        let inspector = InspectorView(session: CatalogSession())
+        if film { inspector.selectFilm(.rdpIII) }
+        let host = NSHostingView(rootView: inspector)
         host.frame = NSRect(x: 0, y: 0, width: Self.inspectorWidth, height: height)
         let window = TestWindows.make(contentRect: host.frame, styleMask: [.borderless],
                               backing: .buffered, defer: false)
@@ -209,6 +211,17 @@ final class InspectorPinnedHeaderTests: XCTestCase {
     }
 
     // MARK: - (d) the settings below are the scrollable half
+
+    func testFilmMeterTakesSpaceBelowOutputAndOutsideTheScrollView() throws {
+        let regular = try host(height: 700)
+        let film = try host(height: 700, film: true)
+        defer { regular.window.contentView = nil; film.window.contentView = nil }
+        XCTAssertEqual(film.histogramCards, 1)
+        XCTAssertEqual(film.histogramPlot, regular.histogramPlot)
+        XCTAssertGreaterThan(film.scrollViewport.minY - regular.scrollViewport.minY, 72)
+        XCTAssertGreaterThan(film.scrollViewport.height, 240)
+        XCTAssertLessThan(film.scrollDocument.height - regular.scrollDocument.height, 72)
+    }
 
     func testTheScrollRegionTakesTheRemainingHeightAndMovesWhenScrolled() throws {
         let tall = try host(height: 800)
