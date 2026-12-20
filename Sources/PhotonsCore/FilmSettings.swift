@@ -1,53 +1,5 @@
 import Foundation
 
-/// Stable FilmLab identifiers shared by the asset names, edit documents and presets.
-public enum FilmStock: String, Codable, CaseIterable, Sendable {
-    case portra160 = "Portra160"
-    case portra400 = "Portra400"
-    case ektar100 = "Ektar100"
-    case vision5203 = "5203"
-    case vision5207 = "5207"
-    case vision5213 = "5213"
-    case vision5219 = "5219"
-    case e100 = "E100"
-    case rvp50 = "RVP50"
-    case rdpIII = "RDPIII"
-    case proImage100 = "ProImage100"
-    case ultraMax400 = "UltraMax400"
-
-    /// FilmLab includes spatial response curves for ten of the twelve stocks.
-    public var supportsMTF: Bool { self != .proImage100 && self != .ultraMax400 }
-
-    public var displayName: String {
-        switch self {
-        case .portra160: return "Kodak Portra 160"
-        case .portra400: return "Kodak Portra 400"
-        case .ektar100: return "Kodak Ektar 100"
-        case .vision5203: return "Kodak VISION3 50D (5203)"
-        case .vision5207: return "Kodak VISION3 250D (5207)"
-        case .vision5213: return "Kodak VISION3 200T (5213)"
-        case .vision5219: return "Kodak VISION3 500T (5219)"
-        case .e100: return "Kodak Ektachrome E100"
-        case .rvp50: return "Fujifilm Velvia 50"
-        case .rdpIII: return "Fujifilm Provia 100F"
-        case .proImage100: return "Kodak Pro Image 100"
-        case .ultraMax400: return "Kodak UltraMax 400"
-        }
-    }
-
-    public var iso: Int {
-        switch self {
-        case .rvp50, .vision5203: return 50
-        case .ektar100, .e100, .rdpIII, .proImage100: return 100
-        case .portra160: return 160
-        case .vision5213: return 200
-        case .vision5207: return 250
-        case .portra400, .ultraMax400: return 400
-        case .vision5219: return 500
-        }
-    }
-}
-
 /// The long edge of the finished picture maps to this virtual film size.
 public enum FilmFormat: String, Codable, CaseIterable, Sendable {
     case aps = "APS"

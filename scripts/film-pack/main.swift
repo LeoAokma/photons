@@ -1,18 +1,82 @@
 import Foundation
 import CryptoKit
 
-// Operates only on a disposable app copy, before signing. Never accepts keys on
-// the command line or mutates the original resources in the Swift package.
-let stocks = ["5203", "5207", "5213", "5219", "E100", "Ektar100", "Portra160",
-              "Portra400", "ProImage100", "RDPIII", "RVP50", "UltraMax400"]
-let names = Set(stocks.map { $0 + ".film" } +
-                stocks.filter { !["ProImage100", "UltraMax400"].contains($0) }.map { $0 + ".mtf" })
+// Repository encryption and per-build activation use independent keys.
+let names = FilmStock.inventory
 let fm = FileManager.default
 func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw NSError(domain: "FilmPack", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
 }
+
+// Store one authenticated archive per stock. Adding a stock does not rewrite
+// unrelated ciphertext or require storing the calibration key in the app.
+func vault(_ action: String, directory: URL, source: URL) throws {
+    let seal = action == "seal-inputs"
+    let restore = action == "restore-inputs"
+    let keyDir = fm.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Photons Studio/BuildKeys")
+    let keyURL = keyDir.appendingPathComponent("FilmVault.key")
+    if seal {
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: keyURL.path) {
+            let existing = try fm.contentsOfDirectory(atPath: directory.path)
+            try require(!existing.contains { $0.hasSuffix(".pfp") }, "Restore the existing FilmVault.key first")
+            try fm.createDirectory(at: keyDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try SymmetricKey(size: .bits256).withUnsafeBytes {
+                try Data($0).write(to: keyURL, options: .withoutOverwriting)
+            }
+        }
+    }
+    try require(fm.fileExists(atPath: keyURL.path), "Install the private FilmVault.key in the Studio BuildKeys directory")
+    let bytes = try Data(contentsOf: keyURL)
+    try require(bytes.count == 32, "Invalid FilmVault key length")
+    let key = SymmetricKey(data: bytes)
+    var recovered = [String: Data]()
+    var additions = [URL: Data]()
+    for stock in FilmStock.allCases {
+        let archive = directory.appendingPathComponent(stock.rawValue + ".pfp")
+        if seal && !fm.fileExists(atPath: archive.path) {
+            let tables = try Dictionary(uniqueKeysWithValues: stock.tableNames.map { name in
+                (name, try Data(contentsOf: source.appendingPathComponent(name)))
+            })
+            additions[archive] = try FilmResourcePack(tables: tables, key: key).serialized()
+        }
+        let data = try additions[archive] ?? Data(contentsOf: archive)
+        let pack = try FilmResourcePack.read(data, expected: Set(stock.tableNames))
+        try require(pack.validKey(bytes), "Incorrect FilmVault.key for \(stock.rawValue)")
+        for name in stock.tableNames {
+            let table = try pack.open(name, using: key)
+            try require(table.starts(with: (name.hasSuffix(".mtf") ? "MTF1" : "FL01").utf8), "Invalid table \(name)")
+            let url = source.appendingPathComponent(name)
+            if !restore || fm.fileExists(atPath: url.path) {
+                try require(try Data(contentsOf: url) == table, "Local input differs from archive: \(name)")
+            }
+            recovered[name] = table
+        }
+    }
+    let revision = FilmResourcePack.contentRevision(recovered)
+    try require(revision == FilmResourcePack.originalRevision, "Unexpected calibration digest \(revision)")
+    // Authenticate the complete set before writing anything. Never overwrite local work.
+    for (url, data) in additions {
+        try data.write(to: url, options: .withoutOverwriting)
+    }
+    if restore {
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        for (name, table) in recovered {
+            let url = source.appendingPathComponent(name)
+            if !fm.fileExists(atPath: url.path) {
+                try table.write(to: url, options: .withoutOverwriting)
+            }
+        }
+    }
+    print("Verified \(recovered.count) source tables, revision \(revision.prefix(12))")
+}
+
 func run() throws {
     let args = CommandLine.arguments
+    if args.count == 4 && ["seal-inputs", "restore-inputs", "verify-inputs"].contains(args[1]) {
+        return try vault(args[1], directory: URL(fileURLWithPath: args[2]), source: URL(fileURLWithPath: args[3]))
+    }
     try require(args.count == 4 && ["beta", "verify"].contains(args[1]),
                 "Usage: film-pack beta|verify APP ORIGINAL_FILM_DIRECTORY")
     let app = URL(fileURLWithPath: args[2], isDirectory: true).standardizedFileURL
@@ -56,7 +120,7 @@ func run() throws {
     let files = try fm.subpathsOfDirectory(atPath: app.path)
     try require(!files.contains { ["film", "mtf"].contains(($0 as NSString).pathExtension.lowercased()) },
                 "Unencrypted film tables found in app")
-    print("Verified 12 colour tables and 10 MTF tables, revision \(pack.revision.prefix(12))")
+    print("Verified \(FilmStock.allCases.count) colour tables and \(names.count - FilmStock.allCases.count) MTF tables, revision \(pack.revision.prefix(12))")
 }
 do { try run() } catch {
     FileHandle.standardError.write(Data("Film packaging failed: \(error.localizedDescription)\n".utf8))

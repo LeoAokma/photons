@@ -80,6 +80,9 @@ iPad 与本 fork 的 Mac 拼接预览均提供曝光和 HDR 高光亮度控制�
 
 ## 构建与运行
 
+**Studio 分支的胶片资源**　首次在新目录构建前，用本机的私有构建密钥运行 `scripts/package-film-data.sh restore-inputs`，再用 `scripts/package-film-data.sh verify-inputs` 核对。密钥放在 `~/Library/Application Support/Photons Studio/BuildKeys/FilmVault.key`，请在仓库之外安全备份。没有密钥时无法还原整套胶片或打包此分支的应用。仓库只跟踪 `Resources/FilmVault/` 下的分片种密文。签名前两端另行封装，内测包自动启用所需的材料与仓库密钥相互独立。
+
+
 ```sh
 make app
 open .build/Photons.app

@@ -64,3 +64,8 @@ Vendor/hdrmerge-swift/.build/
 # Per-build beta activation material must never be checked in.
 PhotonsFilm.pfp
 PhotonsFilm.beta
+
+# Studio calibration inputs are restored locally from Resources/FilmVault.
+*.film
+*.mtf
+FilmVault.key

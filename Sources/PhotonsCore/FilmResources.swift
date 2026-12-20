@@ -16,9 +16,7 @@ final class FilmResources: @unchecked Sendable {
     private var unlocked: (FilmResourcePack, SymmetricKey)?
     private var banks: [FilmStock: Data] = [:]
 
-    static let inventory = Set(FilmStock.allCases.flatMap { stock in
-        ([stock.rawValue + ".film"] + (stock.supportsMTF ? [stock.rawValue + ".mtf"] : []))
-    })
+    static let inventory = FilmStock.inventory
 
     private convenience init(bundle: Bundle, app: Bundle) {
         self.init(folder: (bundle.resourceURL ?? bundle.bundleURL).appendingPathComponent("FilmData"),

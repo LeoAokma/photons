@@ -11,3 +11,13 @@ FG-01 独立清理旧颗粒。FG-ENC 负责仓库密文和构建恢复，FG-02 P
 本轮用 small-rggb.dng 和中文运行 swift test --disable-automatic-resolution --filter 的 Effects、CopySheet、Panel、Film、Preset、XMP、缓存和兼容性等定向测试，界面 56、导出 22、核心 85、图库 13 共 176 项通过，含无缓存渲染及跨版本预设检查。xcodebuild test 在 iPad Pro 11 英寸 M5 模拟器通过 3 项，包括旧颗粒不渲染、胶片预设和图库往返。未测真机与全量套件。
 
 首轮发现旧颗粒仍参与缩略图键，已更正并验证。另有 ThumbFingerprintScope405Tests 的中性、裁切、去雾 3 条硬编码摘要断言失败。在变更前的 Release 测试产物上用 xcrun xctest 复查，三条均得到与本轮相同的实际值和失败结果。保留原断言，未计入以上通过数。
+
+## FG-ENC 将胶片源表改为分片种加密存储并隔离本机密钥
+
+原来的密文只在应用签名前生成。新增 scripts/package-film-data.sh 的 seal-inputs、restore-inputs 和 verify-inputs。Resources/FilmVault 逐片种保存认证密文，原表退出 Git 索引但保留在本机。FilmStock 统一声明构建及运行清单。密钥在仓库外按 0600 保存，打包独立产生应用密钥。README 记录新检出目录的恢复方法。
+
+基于 cdb32588、7ff77ad7、6b086fc7 的本仓库封装逻辑，与 FG-01 ffab8dc2 独立。无外部移植、PR 或 issue。后续片种依赖此步，回退前备份密钥及本地表，并先撤回依赖它的片种。
+
+本次三条命令分别验证 22 份源表，另在临时空目录还原并 diff -rq 对照一致。损坏包、已有不同内容均被拒绝。既有本地应用经 verify 核验。swift test --filter 的 FilmResourcePackTests 和全片种色块共 5 项通过，xcodebuild test 在 iPad M5 模拟器 3 项通过。未跑全量或物理设备。
+
+旧版 22 张表及历史版本已经在公开分支出现过，不能撤销既往公开。新密钥不随仓库或应用分发，丢失时须恢复备份或从原始数据重新生成。内测包沿用离线自动启用方式，应用持有读取自身数据所需的材料，不能保证拿到应用的人无法读取内容。

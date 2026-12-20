@@ -21,16 +21,20 @@ struct FilmResourcePack: Codable {
         Data("PhotonsFilm|\(version)|\(revision)|\(keyID)|\(name)".utf8)
     }
 
-    init(tables: [String: Data], key: SymmetricKey) throws {
-        guard key.bitCount == 256, !tables.isEmpty else { throw Failure.invalidPack }
+    static func contentRevision(_ tables: [String: Data]) -> String {
         var material = Data()
         for name in tables.keys.sorted() {
             material.append(contentsOf: name.utf8)
             material.append(0)
             material.append(contentsOf: SHA256.hash(data: tables[name]!))
         }
+        return digest(material)
+    }
+
+    init(tables: [String: Data], key: SymmetricKey) throws {
+        guard key.bitCount == 256, !tables.isEmpty else { throw Failure.invalidPack }
         version = 1
-        revision = Self.digest(material)
+        revision = Self.contentRevision(tables)
         keyID = key.withUnsafeBytes { Self.digest(Data($0)) }
         let identity = "PhotonsFilm|\(version)|\(revision)|\(keyID)|"
         entries = try Dictionary(uniqueKeysWithValues: tables.map { name, data in
