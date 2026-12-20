@@ -11,8 +11,8 @@
 | FS-05 | Mac 胶片面板显示直方图和相对基准的窗口 | FS-03、FS-04 | `325afcd8` |
 | FS-06 | iPad 胶片面板复用同一窗口 | FS-05 | `6439bea7` |
 | FS-07 | 避免默认锐化在大幅提亮后合并不同曝光 | FS-02、FS-04 | `487d93b3` |
-| FS-08 | Mac Local 构建号改为 0.4.5（4），沿用本地测试设置 | FS-01 至 FS-07 | 按标题 `FS-08` 查找 |
-| FS-LOCAL | 替换并启动本机 Mac 测试包 | FS-08 | 待安装 |
+| FS-08 | Mac Local 构建号改为 0.4.5（4），沿用本地测试设置 | FS-01 至 FS-07 | `e7779970` |
+| FS-LOCAL | 替换并启动本机 Mac 测试包 | FS-08 | 本节所在提交 `FS-LOCAL` |
 
 ## FS-01　按亮度补偿胶片曝光
 
@@ -133,3 +133,12 @@ PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans s
 依赖 FS-01 至 FS-07。用户在构建过程中将本机测试版本指定为 0.4.5（4）。原构建 3 的任务完成了编译，工作树检测在打包前中止了该任务，未用该产物替换。`scripts/App-Info.plist` 仅更新 Mac 构建号。旧 Local 包有明确的开放测试导出标记，沿用该设置时，`PhotonsSubscriptions.swift` 对 0.4.5（4）限定 macOS、本地包标识 com.nousresearch.photons 和显式匹配的测试标记。普通构建仍按原流程检查订阅。iPad 版本、对外分发脚本和商店包策略不变。
 
 本次 `plutil -lint scripts/App-Info.plist` 通过，读回构建号为 4。以 FS-01 的环境运行 `swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|FilmInspectorTests|LibraryPreviewUpgradeTests|SourceVolumeMonitorTests'`，19 项通过，零跳过。检查本地包、对外包、无标记和错号。单独调用 testflight.py 的 open_testflight_build 确认对外分发仍拒绝 0.4.5-4 标记。`git diff --cached --check` 通过。本项未安装或分发，未跑全量。回退源码不会替换已安装应用。无外部移植、PR 或 issue。
+
+## FS-LOCAL　安装并启动 0.4.5（4）Local
+
+依赖 FS-08（`e7779970`，包含 FS-01 至 FS-07）。按用户要求替换本地 Mac 版本。重新运行 `swift build -c release --disable-automatic-resolution` 成功。在独立的 PHOTONS_APP 路径用 `scripts/bundle-app.sh release` 打包，核对包标识和版本后沿用本机测试配置，写入对应 0.4.5-4 标记并重新 ad hoc 签名。安装包代码标记 `e777997`，本提交仅记录部署。
+
+- 正常退出正在运行的 0.4.5（3）Local，将旧包（577f350）完整移动到仓库的 `local/film-hdr-487d93b3/previous/Photons Studio 0.4.5 (3) Local.app`。该目录由 Git 忽略。
+- 安装并打开 `~/Applications/Photons Studio 0.4.5 (4) Local.app`，NSWorkspace 报告完成启动并核对实际进程路径。包内版本 0.4.5，构建号 4。arm64 UUID 为 A3BBBCBF-FD53-3613-9995-8A57E44639AF，与本轮 Release 一致。未改动其他安装包。
+- 本次两包均通过 `codesign --verify --deep --strict`。新包 4 个助手签名、模型、图标、11 个 LCC 均已核对。3 份 Metal 文件和双语资源与源码一致。安装前后 `scripts/package-film-data.sh verify` 均验证 14 份显色表、11 份空间频率表。Release 的 `photonsctl render` 对 hdr-bracket-a.dng 实际导出 17 张 JPEG，14 款片种、关闭状态、Provia 调基准和调明暗的像素摘要均不同。`plutil -lint` 和 `git diff --cached --check` 通过。
+- 本轮未重跑全量测试或测量实际显示屏亮度。定向回归分别见 FS-07、FS-08。未上传、发布或安装 iPad。若需回退，先退出（4），将备份的（3）移回 ~/Applications 后打开。回退报告提交本身不改变已装版本。无外部移植、PR 或 issue。
