@@ -61,3 +61,11 @@
 本次 swift build --target PhotonsUITests 成功。xcrun xctest 在中文环境跑 FolderTreeTests 通过 27 项，PHOTONS_LANGUAGE=en 单跑 testOfflineRootButtonReconnectsOnlyThatFolderWithoutSelectingIt 也通过。
 
 极窄宽度仍可仅显示图标和提示。未穷举各显示缩放比，可单独回退此文案和布局。
+
+## PR-04e 按应用版本和构建号隔离预览与直方图缓存
+
+来源为个人分支 5099dd0e，依赖 PR-03b fb478fc6、PR-04b 2edb6bf0。旧版预览可能在升级后复用。CatalogSession 传递包版本，ThumbnailCache、ThumbnailProvider、HistogramCache 和 PreviewHistogramService 对在线读取使用新版本。离线只允许同照片、同编辑和同方向版本的旧预览作临时占位。
+
+本次 swift test --filter 'ThumbnailCacheTests|ThumbnailServiceTests|HistogramCacheTests|PreviewCacheManagementTests|PlaceholderZoomTests' 通过 65 项。
+
+未打包的命令行环境不自动提供版本，测试注入版本号。回退前先撤销后台重建，否则任务完成标记失去版本隔离。

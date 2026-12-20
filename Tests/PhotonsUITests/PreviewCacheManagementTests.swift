@@ -7,6 +7,52 @@ import PhotonsCore
 
 @MainActor
 final class PreviewCacheManagementTests: XCTestCase {
+    func testVersionedPreviewsKeepOnlyCompatibleOfflinePixelsUntilReplacement() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = dir.appendingPathComponent("thumbs")
+        let asset = Asset(id: "photo", sourceRootId: "root", relPath: "a.IIQ", filename: "a.IIQ",
+                          ext: "IIQ", kind: .raw, size: 1, mtime: 0, contentHash: "1234-photo", width: 100, height: 80)
+        let old = try ThumbnailCache(root: root)
+        let key = ThumbnailProvider.browserKey(for: asset)
+        let hd = ThumbnailProvider.hdJPEGKey(for: asset)
+        let context = try XCTUnwrap(CGContext(data: nil, width: 6, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                               space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try XCTUnwrap(context.makeImage())
+        // This unversioned HD file uses the pre-orientation-fix key.
+        try old.store(image: image, for: .hdJPEG(contentHash: asset.contentHash, document: .neutral))
+        let next = try ThumbnailCache(root: root, previewBuild: "0.4.5-1")
+        let provider = ThumbnailProvider(cache: next)
+        XCTAssertNil(provider.cachedCanvasPlaceholder(for: asset, document: .neutral, offline: true))
+        try old.store(image: image, for: key)
+        XCTAssertFalse(next.exists(key))
+        XCTAssertNil(next.image(for: key))
+        XCTAssertEqual(provider.cachedCanvasPlaceholder(for: asset, document: .neutral, offline: true)?.width, 6)
+        XCTAssertNil(provider.cachedCanvasPlaceholder(for: asset, document: .neutral))
+        let done = expectation(description: "offline grid")
+        let ticket = provider.request(index: 0, asset: asset, fileURL: nil, tier: .t512, spec: .hdJPEG) { _, _, img in
+            XCTAssertEqual(img?.height, 8)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        withExtendedLifetime(ticket) {}
+        XCTAssertNil(provider.memoryImage(for: key))
+        try next.store(image: image, for: key)
+        XCTAssertFalse(old.exists(key))
+        try next.store(image: image, for: hd)
+        let reopened = try ThumbnailCache(root: root, previewBuild: "0.4.5-1")
+        XCTAssertTrue(reopened.exists(hd))
+        let later = try ThumbnailCache(root: root, previewBuild: "0.4.5-2")
+        XCTAssertFalse(later.exists(key))
+        XCTAssertFalse(later.exists(hd))
+        XCTAssertNotNil(later.offlineData(for: key))
+        XCTAssertNotNil(later.offlineData(for: hd))
+        _ = later.removeAll(contentHash: asset.contentHash)
+        XCTAssertNil(later.offlineData(for: key))
+        XCTAssertNil(later.offlineData(for: hd))
+    }
+
     func testQueuedPreparationStopsWhenUserClearsPreviews() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("preview-preparation-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }

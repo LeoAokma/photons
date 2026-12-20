@@ -21,7 +21,7 @@ public final class PreviewHistogramService: @unchecked Sendable {
     init(thumbnails: ThumbnailCache) {
         self.thumbnails = thumbnails
         self.cache = HistogramCache(root: thumbnails.root.deletingLastPathComponent()
-            .appendingPathComponent("histograms-v1", isDirectory: true))
+            .appendingPathComponent("histograms-v1", isDirectory: true), previewBuild: thumbnails.previewBuild)
     }
 
     public func request(asset: Asset, source: URL?, document: EditModel,

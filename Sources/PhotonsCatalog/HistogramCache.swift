@@ -21,7 +21,8 @@ public extension Notification.Name {
 /// Per-library, disposable disk cache. A file keeps only the latest edit of a content hash;
 /// the bounded memory LRU can also serve recent undo states. No SQLite/catalog migration.
 public final class HistogramCache: @unchecked Sendable {
-    private struct Entry: Codable { let key: HistogramCacheKey; let snapshot: HistogramSnapshot }
+    private struct Entry: Codable { let key: HistogramCacheKey; let snapshot: HistogramSnapshot; let build: String? }
+    private let previewBuild: String?
     private final class Box: NSObject {
         let snapshot: HistogramSnapshot
         init(_ value: HistogramSnapshot) { snapshot = value }
@@ -46,8 +47,9 @@ public final class HistogramCache: @unchecked Sendable {
     }
     public var stats: Stats { lock.lock(); defer { lock.unlock() }; return counters }
 
-    public init(root: URL) {
+    public init(root: URL, previewBuild: String? = nil) {
         self.root = root
+        self.previewBuild = previewBuild
         memory.countLimit = 512
     }
     public func cached(_ key: HistogramCacheKey) -> HistogramSnapshot? {
@@ -68,7 +70,7 @@ public final class HistogramCache: @unchecked Sendable {
             guard let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize,
                   size <= 128 * 1024, let data = try? Data(contentsOf: path),
                   let entry = try? PropertyListDecoder().decode(Entry.self, from: data),
-                  entry.key == key, entry.snapshot.isValid else { return nil }
+                  entry.build == previewBuild, entry.key == key, entry.snapshot.isValid else { return nil }
             counters.diskHits += 1
             memory.setObject(Box(entry.snapshot), forKey: key.recipe as NSString)
             return entry.snapshot
@@ -94,7 +96,7 @@ public final class HistogramCache: @unchecked Sendable {
         do {
             try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
-            try encoder.encode(Entry(key: key, snapshot: value)).write(to: path, options: .atomic)
+            try encoder.encode(Entry(key: key, snapshot: value, build: previewBuild)).write(to: path, options: .atomic)
             counters.writes += 1
         } catch { /* Optional cache: lack of disk space must not fail a photo render. */ }
         lock.unlock()
