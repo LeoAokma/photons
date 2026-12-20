@@ -89,3 +89,13 @@ iPad 上次分发仍为 0.4.4（1）。更新 iPad 工程和本地 Mac Info，Ph
 本次 M5 模拟器 xcodebuild test 的开放导出、接片导出、TIFF、DNG、RAW 白平衡控件和导入历史共 6 项通过。Mac PhotonsSubscriptionTests、FilmInspectorTests、LibraryPreviewUpgradeTests、SourceVolumeMonitorTests 共 18 项通过。plutil 及 Python 正确、错号与无标记检查通过。
 
 仅更新 iPad TestFlight，Mac 只本地安装。此步不代表已上传。已使用的构建号不可重复提交，回退仅针对后续包。
+
+## REL-01b 核验并替换本机 Mac 0.4.5（3），保留可回退安装包
+
+以 ce49bc3ff7d7cb24ab5bc8f1e1d2c237278d5787 构建本机 Release，启用匹配的 0.4.5-3 免订阅标记并完成本地签名。正常退出原程序，安装并打开 `~/Applications/Photons Studio 0.4.5 (3) Local.app`。已验证的上一版移至 `local/testflight-045-3/previous/Photons Studio 0.4.5 (2) Local.app`，不改动本地（1）或 Mac TestFlight。
+
+依赖 REL-01a ce49bc3f。本仓库原创，未移植其他 PR 或 issue。
+
+本次 `swift build -c release --disable-automatic-resolution` 和 `scripts/bundle-app.sh release` 成功。首次直接编译 Release 测试目标因缺少可测试性失败，另以 `-Xswiftc -enable-testing` 重编测试目标，`xcrun xctest` 选取的胶片、渲染及 IIQ 相关 38 项通过。生产构建独立完成。安装后 `codesign --verify --deep --strict`、4 个助手、11 份 LCC 摘要、`scripts/package-film-data.sh verify` 的 22 份表及二进制 UUID 均一致。实机进程路径和图库窗口均指向新版 ce49bc3，原有 340 张的图库开始重建预览，确认进度递增及“胶片曝光基准”“已断开”显示。
+
+仅限本机签名。未逐张复查全库，未执行全量套件。回退需先退出应用并恢复上面记录的旧包，切换构建会重新触发预览更新。还原本报告不会改变安装状态。
