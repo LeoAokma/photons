@@ -14,8 +14,8 @@
 | FS-08 | Mac Local 构建号改为 0.4.5（4），沿用本地测试设置 | FS-01 至 FS-07 | `e7779970` |
 | FS-LOCAL | 替换并启动本机 Mac 测试包 | FS-08 | `2610ed14` |
 | FS-09 | 在显影后采集胶片输入，再做胶片模拟及成片统计 | FS-02、FS-04、FS-07 | `55cacb12` |
-| FS-10 | 将显影面板排到胶片模拟前并同步复制设置 | FS-09 | 按标题 `FS-10` 查找 |
-| FS-LOCAL2 | 更新 Mac 0.4.5（4）Local | FS-08、FS-10 | 待安装 |
+| FS-10 | 将显影面板排到胶片模拟前并同步复制设置 | FS-09 | `5643c0ea` |
+| FS-LOCAL2 | 更新 Mac 0.4.5（4）Local | FS-08、FS-10 | 本节所在提交 `FS-LOCAL2` |
 
 **现行流程见 FS-09。** 用户后续确定先显影再做胶片模拟。FS-02、FS-04、FS-07 关于剥离显影曝光、等比提亮成片和输入图不随显影曝光变化的描述仅适用于当时的版本。
 
@@ -163,3 +163,9 @@ PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans s
 本轮使用 FS-01 的 Mac 环境，`swift test --disable-automatic-resolution --filter 'FilmInspectorTests|InspectorWorkspaceTests|BlackLevelCardTests|LightCardTests|CurvePanelTests/testTheCurveCardSits|CopySettingsSectionsTests|CopySheetCardTests|CopySheetCoverageTests|CopyPasteSettingsTests|PhotonsSubscriptionTests'` 共 85 项通过，1 项 BlackLevelCardTests 的自动黑电平测试因缺少 L1030415.dng 跳过。另运行 `swift build -c release --disable-automatic-resolution` 通过。iPad 模拟器按 FS-06 命令追加 testDoubleTapExposureTrackAndTitleResetOnlyExposureAndUndoRestoresIt。3 项引擎通过，初次 2 项 UI 在温度滑杆和颗粒开关只露出一部分时拖动或点击到工具栏区域。调整 IPadUITests 的滚动判断，等待控件可用并完全滚入工具栏上方。重跑该项及 testFilmInspectorEnablesStockControlsAndResetsInOneUndoStep，2 项均通过，断言保持原样。`git diff --cached --check` 通过。
 
 未跑全量或真机。可单独回退界面顺序和名称，渲染顺序仍由 FS-09 决定。本项无移植、PR 或 issue。
+
+## FS-LOCAL2　更新本机同版本测试包
+
+依赖 FS-08、FS-09 及 FS-10（`5643c0ea`）。使用 FS-10 的 Release 编译产物，执行 `scripts/bundle-app.sh release`。保留 0.4.5（4）Local 及测试导出设置，Info.plist 仅修订号变化。用本地 ad hoc 签名。正常退出上次运行的版本 e777997，把整个包归档到 `local/film-develop-55cacb12/previous/Photons Studio 0.4.5 (4) Local.app`。将新包移到原路径 `~/Applications/Photons Studio 0.4.5 (4) Local.app` 并启动。NSWorkspace 确认完成启动，进程路径和修订号 5643c0e 均匹配。回退时先退出新版，保存当前包后再将归档移回原路径。
+
+本轮 `photonsctl render` 用 hdr-bracket-a.dng 对照上一次 17 张 JPEG，未改显影参数的 16 张全部逐字节一致，Provia 显影曝光 +2 的一张按新顺序改变。新旧包 `codesign --verify --strict --deep` 通过。新包 arm64 UUID 0C3FFFF8-8265-381F-A43F-C8E45A503511 与 Release 一致。核对 4 个助手、11 个 LCC、降噪模型、图标、4 份相关 Metal 文件和中英文资源。安装前后 `scripts/package-film-data.sh verify` 均通过，含 14 份显色表与 11 份空间频率表。回读安装包中的“显影”、自动按钮及胶片帮助正确。`git diff --cached --check` 通过。本项仅记录安装，未测实机 HDR 观感、未发布或更新 iPad 安装包，回退报告不会改变已装版本。
