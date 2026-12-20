@@ -47,3 +47,13 @@ FG-04 [Kodacolor 100](https://www.kodak.com/en/still-film/product/consumer/kodac
 依赖 FG-ENC 8ef1fc71 和 FG-02 eda975cf 的清单与打包测试。生成沿用同一份 FilmLab-Python 1.0 光谱模型，无其他代码移植、PR 或 issue。未对照实拍做色度标定。回退时需同时恢复资源摘要与清单。
 
 本次重算 97³ 表逐字节一致，scripts/package-film-data.sh verify-inputs 通过 25 份。原有 22 份与 ef88a9fb 的 Git 对象逐字节一致。swift test --filter 的 FilmRenderTests、FilmSettingsTests、FilmMTFTests、FilmInspectorTests、FilmResourcePackTests 共 36 项通过。xcodebuild test 在 iPad M5 模拟器通过 4 项，含两款新片种实际出图、旧颗粒停用和预设复制。未测物理设备。
+
+## FG-R 用透射色块锁定 E100、Provia 与 Velvia 的反转片路径
+
+本地 FilmLab-Python 的 Emulsion 将 E100、RDPIII、RVP50 设为反转片，按 Status A 拟合，D50 下积分透射光。32 组输入去掉负片扫描分色矩阵后结果逐项不变。参考 [Kodak E100](https://kodakprofessional.com/sites/default/files/wysiwyg/pro/resources/e4000_ektachrome_100.pdf#page=3)、[Fujifilm Provia 100F](https://asset.fujifilm.com/www/us/files/2025-06/76ccbf624f1b5db023c093c94917708f/films_provia-100f_datasheet_01.pdf#page=6)、[Fujifilm Velvia 50](https://asset.fujifilm.com/www/tw/files/2026-02/255fa811e5092bf80d09edaeefa257b8/films_velvia-50_datasheet_01.pdf#page=8)。
+
+原模型的中灰逐通道校准只锁定 18% 灰，其他亮度仍可偏色。线性 72% 灰在 Velvia 上约为 219 / 228 / 229。线性蓝色色块 0.11 / 0.21 / 0.55 直接转 sRGB 约为 93 / 126 / 196，Provia 对应 86 / 125 / 167。两种现象在原模型可复现，尚未确认实拍照片的具体原因。保留原显色。
+
+本次原版 scripts/generate-film-tables.py 与 generate-film-mtf.py 的 --check 通过 12 份色表与 10 份频响，含三款反转片。单独探针比较每片 23 个色块，开关 MTF 的最大通道误差均小于 0.30 个 8 位色阶。swift test --filter FilmRenderTests/testReversalStocksMatchFilmLabTransmissionWithAndWithoutMTF 在 Mac Metal 上通过，覆盖中灰、亮灰、蓝色与两种频响状态。
+
+仅新增共享核心测试，无其他实现依赖，未移植外部代码或 PR。回退只影响测试。上述验证衡量与模型的一致性，未对照实拍反转片或投影做校准。

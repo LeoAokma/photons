@@ -48,6 +48,33 @@ final class FilmRenderTests: XCTestCase {
         XCTAssertFalse(edit.renderStages.contains(.film))
     }
 
+    func testReversalStocksMatchFilmLabTransmissionWithAndWithoutMTF() throws {
+        // FilmLab 1.0 Emulsion.output with no negative separation matrix.
+        // Sample the centre of wide patches so MTF sees a constant field.
+        let patches = [RGB(repeating: 0.18), RGB(repeating: 0.72), RGB(0.11, 0.21, 0.55)]
+        let reference: [(FilmStock, RGB, RGB)] = [
+            (.e100, RGB(218,219,222), RGB(83,129,181)),
+            (.rdpIII, RGB(223,223,223), RGB(86,125,167)),
+            (.rvp50, RGB(219,228,229), RGB(83,131,184)),
+        ]
+        let width = patches.count * 128
+        let g = try graph(width, 16) { x, _ in patches[x / 128] }
+        for (stock, bright, blue) in reference {
+            for mtf in [false, true] {
+                var edit = EditModel(film: .init(stock: stock, mtf: mtf))
+                edit.sharpen.amount = 0
+                let result = try pixels(g, edit)
+                for (index, expected) in [RGB(repeating: 118), bright, blue].enumerated() {
+                    let offset = 4 * (8 * width + index * 128 + 64)
+                    for c in 0..<3 {
+                        XCTAssertEqual(Float(result[offset + c]) * 255, expected[c], accuracy: 1.1,
+                                       "\(stock.rawValue) patch \(index) channel \(c), MTF \(mtf)")
+                    }
+                }
+            }
+        }
+    }
+
     func testFilmExposureSamplesFilmLabThenCompensatesInLinearLight() throws {
         // FilmLab render_linear([.50, .22, .12], "Portra400", ev=stops).
         // Undo only the 8-bit transfer and apply the opposite exposure once.
