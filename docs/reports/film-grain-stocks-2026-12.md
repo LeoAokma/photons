@@ -57,3 +57,11 @@ FG-04 [Kodacolor 100](https://www.kodak.com/en/still-film/product/consumer/kodac
 本次原版 scripts/generate-film-tables.py 与 generate-film-mtf.py 的 --check 通过 12 份色表与 10 份频响，含三款反转片。单独探针比较每片 23 个色块，开关 MTF 的最大通道误差均小于 0.30 个 8 位色阶。swift test --filter FilmRenderTests/testReversalStocksMatchFilmLabTransmissionWithAndWithoutMTF 在 Mac Metal 上通过，覆盖中灰、亮灰、蓝色与两种频响状态。
 
 仅新增共享核心测试，无其他实现依赖，未移植外部代码或 PR。回退只影响测试。上述验证衡量与模型的一致性，未对照实拍反转片或投影做校准。
+
+## FG-ENCb 将私有构建密钥权限与双端应用资源权限分开
+
+FG-ENC 8ef1fc71 的 umask 077 也作用于签名前的应用副本，可能影响跨用户安装后的读取。scripts/package-film-data.sh 只在私有构建输入操作中限制到当前用户，应用资源沿用打包前的常规可读权限。仓库构建密钥与应用票据相互独立。
+
+本轮 bash -n 和 verify-inputs 通过。在外层 umask 077 环境下分别用 macOS 和 iPad 目录结构运行 beta 与 verify，两份应用的 25 份表逐一通过，包与票据权限均为 0644，仓库密钥仍为 0600。未做跨用户或商店安装测试。
+
+依赖 FG-ENC 8ef1fc71，本仓库原创，无外部移植、PR 或 issue。回退将恢复对应用资源的额外限制。
