@@ -485,6 +485,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         var ids: [String]
         var edit: Int
         var metadata: Int
+        var sources: UInt64
         var filter: String
         var cameras: [String]
     }
@@ -494,6 +495,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         ModelSnapshot(ids: session.assets.map(\.id),
                       edit: session.persistCount,
                       metadata: session.metadataRevision,
+                      sources: session.sourceConnectionRevision,
                       filter: String(describing: session.filter),
                       cameras: session.allCameraKeys)
     }
@@ -697,6 +699,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
             _ = session.anchorID
             // A rating/flag/colour write repaints the badges; a filter change re-ran the query.
             _ = session.metadataRevision
+            _ = session.sourceConnectionRevision
             _ = session.filter
             _ = session.allCameraKeys
             // 排序是会话上的一个值，三个视图都读它：这一行就是「点了按钮，网格跟着重排」的全部接线
@@ -719,7 +722,6 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
             updateSelectionAndActive()
             return
         }
-        lastSnapshot = next
         refresh()
     }
 
@@ -738,6 +740,13 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
 
     public func refresh() {
         guard isViewLoaded else { return }
+        // Drive changes keep the same content keys. A pending disk-only request must
+        // not block a fresh decode on reconnect, or vice versa.
+        if let lastSnapshot, lastSnapshot.sources != session?.sourceConnectionRevision {
+            for token in thumbRequests.values { token.cancel(preservingStartedWork: false) }
+            thumbRequests.removeAll()
+            lastWanted = []
+        }
         // A different library means a different cache directory: drop the memory layer so the grid
         // can never show the previous library's pixels.
         if let url = session?.libraryURL, url != lastLibraryURL {
@@ -851,12 +860,8 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
     /// The memory layer is synchronous on purpose: a cell that scrolls back into view must draw in
     /// the same frame (a spinner or a flash of placeholder would be a visible regression).
     ///
-    /// A **missing** file is a third case: there are no bytes to decode, so a request could only
-    /// ever fail. The cell draws a thumbnail only if one is already on disk (the key is
-    /// content-addressed, so the pixels of a moved file are still valid); otherwise it keeps the
-    /// placeholder and the 「原文件已移动」 badge and asks for nothing. That is what keeps a missing
-    /// entry from sitting in `pendingThumbnailRequests` forever, and it is the same terminal state
-    /// the request path reaches on a failure — without the failed decode.
+    /// Missing and disconnected originals use the provider's cache-only path.
+    /// A cache miss completes with nil and leaves the placeholder in place.
     private func applyThumbnail(to cell: AssetGridItem, index: Int, asset: Asset) {
         guard let provider = provider() else { return }
         let tier = tier(for: asset)
@@ -870,9 +875,6 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
         if let cached = provider.serveFromMemory(for: key, display: display) {
             cell.cardView.applyThumbnail(cached, key: key, display: display)
             return
-        }
-        if asset.isMissing {
-            guard provider.cache.exists(key) else { return }
         }
         // 218 — a commit changed the key, so the new one is a miss by construction; draw the
         // previous rendering while the rebuild runs instead of flashing the hash swatch.
@@ -961,7 +963,7 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
     private func requestThumbnail(index: Int, asset: Asset, tier: ThumbTier,
                                   display: ImageSize, priority: ThumbPriority) {
         guard let provider = provider() else { return }
-        guard let session, let url = session.fileURL(for: asset) else { return }
+        guard let session else { return }
         let document = document(for: asset)
         let wanted = ThumbnailProvider.browserKey(for: asset, document: document)
         if let pending = thumbRequests[index] {
@@ -974,17 +976,20 @@ public final class AssetGridController: NSViewController, NSCollectionViewDataSo
             pending.cancel()
             thumbRequests[index] = nil
         }
+        let revision = session.sourceConnectionRevision
+        let url = asset.isMissing ? nil : session.fileURL(for: asset)
         let token = provider.request(index: index, asset: asset, fileURL: url,
                                      document: document, tier: tier, spec: .hdJPEG,
                                      display: display,
                                      priority: priority) { [weak self] idx, key, image in
-            self?.thumbnailDidLoad(index: idx, key: key, display: display, image: image)
+            guard let self, self.session?.sourceConnectionRevision == revision else { return }
+            self.thumbnailDidLoad(index: idx, key: key, display: display, image: image)
         }
         thumbRequests[index] = token
     }
 
     private func thumbnailDidLoad(index: Int, key: ThumbKey, display: ImageSize, image: CGImage?) {
-        thumbRequests[index] = nil
+        if thumbRequests[index]?.key.digest == key.digest { thumbRequests[index] = nil }
         // A nil image is a real answer ("no preview / unreadable"): the card keeps its placeholder.
         guard let image, let session, index >= 0, index < session.assets.count else { return }
         let path = IndexPath(item: index, section: 0)

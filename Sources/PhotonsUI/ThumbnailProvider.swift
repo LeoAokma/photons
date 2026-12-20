@@ -558,7 +558,7 @@ public final class ThumbnailProvider: @unchecked Sendable {
             // mapped onto it rather than producing the retired HEIC: two files per photo meant two
             // encodes per render, and the HEIC was the expensive one.
             key = Self.browserKey(for: asset, document: doc)
-            if key.spec.isHDFamily { rememberDocument(doc, for: key.digest) }
+            if fileURL != nil, key.spec.isHDFamily { rememberDocument(doc, for: key.digest) }
             // 351 — the catalog already knows the pixel size; the producer must not re-open the RAW
             // to learn it (147 ms per cell).
             rememberSourceEdge(ThumbnailProvider.sourceLongEdge(of: asset), for: key.digest)
@@ -581,24 +581,39 @@ public final class ThumbnailProvider: @unchecked Sendable {
         }
 
         note { $0.requests += 1 }
-        // An offline original can still use the on-disk preview.
-        let cachedSource = fileURL ?? (cache.exists(key) ? cache.url(for: key) : nil)
-        guard let fileURL = cachedSource else {
-            // Offline root / missing file: a definitive "no image", not a hang.
-            note { $0.failures += 1 }
-            let token = ThumbnailRequest(index: index, key: key, ticket: nil, provider: self)
-            token.state.markFinished()
-            DispatchQueue.main.async { completion(index, key, nil) }
-            return token
-        }
-
-        // 2. the service: disk hit, or a producer run shared with whoever else asks for this key.
+        // 2. The service only reads the cache when there is no source. Do not
+        // substitute a cache URL: the file could be evicted before the worker runs.
         let state = RequestState()
         let spec = ThumbRequestSpec(key: key, source: fileURL, asset: asset)
         let ticket = service.request(spec, priority: priority) { [weak self] result in
-            self?.deliver(result, index: index, state: state, display: pixels, generation: generation, completion: completion)
+            guard let self, !state.isCancelled else { return }
+            if fileURL == nil && result.data == nil {
+                // This is a stand-in only. It must not satisfy a request for the
+                // current edit once the original is available again.
+                let image = self.cache.generation == generation
+                    ? self.offlineThumbnail(for: asset, excluding: key, display: pixels) : nil
+                state.markFinished()
+                if image != nil { self.note { $0.diskHits += 1; $0.applied += 1 } }
+                else { self.note { $0.failures += 1 } }
+                DispatchQueue.main.async {
+                    guard !state.isCancelled else { return }
+                    completion(index, key, self.cache.generation == generation ? image : nil)
+                }
+                return
+            }
+            self.deliver(result, index: index, state: state, display: pixels, generation: generation, completion: completion)
         }
         return ThumbnailRequest(index: index, key: key, ticket: ticket, provider: self, state: state)
+    }
+
+    private func offlineThumbnail(for asset: Asset, excluding key: ThumbKey, display: ImageSize) -> CGImage? {
+        if let data = cache.lastHDJPEG(forContent: asset.contentHash, excluding: key.digest),
+           let image = Self.decodeJPEG(data, display: display) { return image }
+        for tier: ThumbTier in [.t1024, .t512, .t256] {
+            let preview = ThumbKey.preview(for: asset, tier: tier)
+            if preview != key, let image = cache.image(for: preview) { return image }
+        }
+        return nil
     }
 
     /// Synchronous memory hit for a cell being configured — counted, so the acceptance harness can
@@ -630,7 +645,8 @@ public final class ThumbnailProvider: @unchecked Sendable {
     ///
     /// The returned `CGImage` is never cropped: its aspect is the photo's, so the caller can fit it
     /// into the canvas without stretching.
-    public func cachedCanvasPlaceholder(for asset: Asset, document: EditModel) -> CGImage? {
+    public func cachedCanvasPlaceholder(for asset: Asset, document: EditModel, offline: Bool = false) -> CGImage? {
+        synchronizeCacheMemory()
         let hd = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
         if let cached = placeholderImage(for: hd.digest) { return cached }
         if cache.exists(hd), let data = cache.data(for: hd),
@@ -645,13 +661,17 @@ public final class ThumbnailProvider: @unchecked Sendable {
             rememberPlaceholder(image, for: hd.digest)
             return image
         }
+        if offline, let data = cache.lastHDJPEG(forContent: asset.contentHash, excluding: hd.digest),
+           let image = Self.decodeHDForPlaceholder(data) {
+            return image
+        }
         // 344 — the fallback is a **ladder**, not one rung: whatever the grid already wrote for this
         // photo (1024, then 512, then 256) is a picture the user can look at, and a switch that shows
         // the wrong-size photograph for 100 ms is still better than a matte for three seconds. The
         // 1920 request is on its way either way (`warmHDPreview`), and it replaces this image in
         // place (`LoupeController.upgradeStandIn`).
         let requested = ThumbnailProvider.effectiveTier(requested: .t1024, ext: asset.ext).tier
-        for tier in [requested, .t512, .t256] where tier.rank <= requested.rank {
+        for tier: ThumbTier in [.t1024, .t512, .t256] where offline || tier.rank <= requested.rank {
             let preview = ThumbKey.preview(for: asset, tier: tier)
             if let cached = placeholderImage(for: preview.digest) { return cached }
             if cache.exists(preview), let data = cache.data(for: preview) {
@@ -698,6 +718,7 @@ public final class ThumbnailProvider: @unchecked Sendable {
     @discardableResult
     public func warmHDPreview(for asset: Asset, fileURL: URL?, document: EditModel,
                               onLanded: (@MainActor () -> Void)? = nil) -> Bool {
+        guard let fileURL else { return false }
         synchronizeCacheMemory()
         let generation = cache.generation
         let key = ThumbnailProvider.hdJPEGKey(for: asset, document: document)
@@ -722,7 +743,6 @@ public final class ThumbnailProvider: @unchecked Sendable {
         // The document moved on: the older rendering's bytes are obsolete, and a second file for a
         // superseded key is the "20 edits → 20 renders" failure this pairing exists to prevent.
         if let superseded, superseded.digest != key.digest { superseded.ticket.cancel() }
-        guard let fileURL else { return true }
         // `produce` only receives a key and a source URL — the edit rides through this hand-off.
         // The callback is bookkeeping only: the bytes on disk are the whole product, so nothing is
         // decoded here and nothing enters the memory LRU.

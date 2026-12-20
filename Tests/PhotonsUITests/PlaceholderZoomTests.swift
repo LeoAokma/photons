@@ -3,6 +3,7 @@ import AppKit
 import CoreGraphics
 import PhotonsCatalog
 import PhotonsCore
+import PhotonsLocalization
 @testable import PhotonsUI
 
 /// 283 — the first-frame stand-in must use the **photograph's** S5 rectangle, not the camera window.
@@ -97,6 +98,86 @@ final class PlaceholderZoomTests: XCTestCase {
     }
 
     // MARK: - the shipped install path
+
+    func testOfflinePreviewSurvivesGridAndReconnectsWithoutChangingTheAnchor() throws {
+        let (loupe, session) = try makeLoupe()
+        let asset = try XCTUnwrap(session.anchorAsset)
+        let catalog = try session.captureAnnotationCatalog(in: XCTUnwrap(session.libraryURL))
+        let url = try catalog.folderURL(rootID: asset.sourceRootId)
+        try seedPreview(asset, cache: try XCTUnwrap(session.thumbnailCache))
+        let original = session.edit
+        let historyCount = session.history.count
+        XCTAssertTrue(loupe.setCompare(true))
+
+        try catalog.volumeDidUnmount(at: url)
+        session.reload()
+        CropUITestSupport.pump(0.08)
+        XCTAssertNil(session.fileURL(for: asset))
+        XCTAssertTrue(loupe.firstFramePlaceholderVisible)
+        XCTAssertTrue(loupe.isCanvasCoveredForTesting)
+        XCTAssertEqual(loupe.currentPlaceholderPhotoForTesting, "\(asset.contentHash)|\(asset.id)")
+        XCTAssertTrue(loupe.statusChipForTesting.infoLabel.stringValue.contains(L10n.tr("source.cachedPreview")))
+        XCTAssertNil(loupe.compareSplit)
+        XCTAssertFalse(loupe.toggleCompare())
+        XCTAssertFalse(loupe.beginCropTool())
+        XCTAssertFalse(loupe.rotateQuarterClockwise())
+        XCTAssertNil(loupe.lastPresentError)
+        let fit = loupe.placeholderRectForTesting
+        loupe.zoom(to: 1)
+        XCTAssertGreaterThan(loupe.placeholderRectForTesting.width, fit.width)
+        XCTAssertEqual(session.edit, original)
+        XCTAssertEqual(session.history.count, historyCount)
+
+        session.mode = .grid
+        CropUITestSupport.pump(0.04)
+        session.mode = .loupe
+        CropUITestSupport.pump(0.04)
+        XCTAssertTrue(loupe.firstFramePlaceholderVisible)
+        XCTAssertTrue(loupe.isCanvasCoveredForTesting)
+
+        try catalog.reconnectSourceRoot(id: asset.sourceRootId)
+        session.reload()
+        CropUITestSupport.pump(0.08)
+        XCTAssertNotNil(session.fileURL(for: asset))
+        XCTAssertEqual(session.anchorID, asset.id)
+        XCTAssertFalse(loupe.statusChipForTesting.infoLabel.stringValue.contains(L10n.tr("source.cachedPreview")))
+        XCTAssertTrue(loupe.toggleCompare())
+    }
+
+    func testOfflinePhotoWithoutPreviewNeverShowsThePreviousPhoto() throws {
+        let (loupe, session) = try makeLoupe()
+        let asset = try XCTUnwrap(session.anchorAsset)
+        let catalog = try session.captureAnnotationCatalog(in: XCTUnwrap(session.libraryURL))
+        let url = try catalog.folderURL(rootID: asset.sourceRootId)
+        let otherID = UUID().uuidString
+        try catalog.dbQueue.write { db in
+            try db.execute(sql: """
+                INSERT INTO assets (id, source_root_id, rel_path, filename, ext, kind, size, mtime,
+                                    content_hash, width, height, imported_at, missing)
+                SELECT '\(otherID)', source_root_id, 'B.dng', 'B.dng', ext, kind, size, mtime,
+                       '\(UUID().uuidString)', width, height, imported_at, 0
+                FROM assets WHERE id = '\(asset.id)'
+                """)
+        }
+        try seedPreview(asset, cache: try XCTUnwrap(session.thumbnailCache))
+        try catalog.volumeDidUnmount(at: url)
+        session.reload()
+        session.selectOnly(asset.id)
+        CropUITestSupport.pump(0.08)
+        XCTAssertTrue(loupe.firstFramePlaceholderVisible)
+
+        session.selectOnly(otherID)
+        CropUITestSupport.pump(0.08)
+        XCTAssertFalse(loupe.firstFramePlaceholderVisible)
+        XCTAssertTrue(loupe.isCanvasCoveredForTesting)
+        XCTAssertEqual(loupe.statusChipForTesting.infoLabel.stringValue, L10n.tr("source.noPreview"))
+        XCTAssertNil(loupe.lastPresentError)
+
+        session.selectOnly(asset.id)
+        CropUITestSupport.pump(0.08)
+        XCTAssertTrue(loupe.firstFramePlaceholderVisible)
+        XCTAssertEqual(loupe.currentPlaceholderPhotoForTesting, "\(asset.contentHash)|\(asset.id)")
+    }
 
     /// The property the switch/cold-start tests read is the same rectangle the seam computes, and a
     /// non-fit cell really leaves the canvas instead of being clamped.

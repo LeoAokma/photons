@@ -33,6 +33,27 @@ public final class CatalogSession {
 
     public private(set) var libraryURL: URL?
     public private(set) var roots: [SourceRoot] = []
+    // Source availability can change while the asset IDs, edits and selection
+    // stay identical. Redraw those photos without introducing a history entry.
+    private var offlineSourceIDs: Set<String> = []
+    public private(set) var sourceConnectionRevision: UInt64 = 0
+
+    public func isSourceOffline(for asset: Asset) -> Bool {
+        offlineSourceIDs.contains(asset.sourceRootId)
+    }
+
+    var anchorSourceOffline: Bool {
+        !offlineSourceIDs.isEmpty && anchorAsset.map(isSourceOffline(for:)) == true
+    }
+
+    private func updateSourceRoots(_ values: [SourceRoot]) {
+        let offline = Set(values.lazy.filter { $0.managementMode == .reference && $0.status == .offline }.map(\.id))
+        if roots != values { roots = values }
+        if offline != offlineSourceIDs {
+            offlineSourceIDs = offline
+            sourceConnectionRevision &+= 1
+        }
+    }
     public private(set) var assets: [Asset] = []
     /// The stacks the visible rows represent, keyed by their 置顶 asset id (§378).
     ///
@@ -517,7 +538,7 @@ public final class CatalogSession {
     public func reload() {
         guard let c = catalog else { return }
         do {
-            roots = try c.roots()
+            updateSourceRoots(try c.roots())
             // One scan for the whole tree, before the rows: the source list and the photo list are
             // then guaranteed to describe the same library state, and a selected folder that lost
             // its last photo (a delete, a relink) stops filtering instead of filtering to nothing.
@@ -567,7 +588,8 @@ public final class CatalogSession {
             // **top** survived the filter get an entry — a stack only a hidden member would match
             // is not in `assets` and must not be in this table either.
             stacksByTopID = Self.stacksByTop(assets, catalog: c)
-            stats = try c.stats()
+            // A filter/selection refresh must not silently reconnect an offline drive.
+            stats = try c.stats(refreshRoots: false)
             loadError = nil
             // The camera list is a property of the library, not of the current filter: derive it
             // only from an unfiltered load so narrowing never removes a choice from its own popup.
@@ -583,7 +605,7 @@ public final class CatalogSession {
         } catch {
             loadError = error.localizedDescription
             assets = []
-            roots = []
+            updateSourceRoots([])
             stacksByTopID = [:]
         }
         // Drop selections that no longer exist (a reload can follow an import).
@@ -3157,7 +3179,8 @@ public final class CatalogSession {
     // MARK: paths
 
     public func fileURL(for asset: Asset) -> URL? {
-        try? catalog?.fileURL(for: asset)
+        guard !isSourceOffline(for: asset) else { return nil }
+        return try? catalog?.fileURL(for: asset)
     }
 
     public func prepareImportedPreviews(_ ids: [String]) {

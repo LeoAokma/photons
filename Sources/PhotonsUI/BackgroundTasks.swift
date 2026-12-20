@@ -38,11 +38,10 @@ final class BackgroundTasks:ObservableObject {
     static let changed=Notification.Name("photons.backgroundTasksChanged")
     func changed() {objectWillChange.send();NotificationCenter.default.post(name:Self.changed,object:self)}
     var activeCount:Int {tasks.filter(\.active).count}
-    func preparePreviews(assets:[Asset], provider:ThumbnailProvider, source:(Asset)->URL?) {
-        let entries=assets.compactMap { asset -> (Asset,URL)? in source(asset).map {(asset,$0)} }
-        guard !entries.isEmpty else {return}
+    func preparePreviews(assets:[Asset], provider:ThumbnailProvider, source:@escaping (Asset)->URL?) {
+        guard !assets.isEmpty else {return}
         let task=BackgroundTask(L10n.tr("previews.title"))
-        let job=PreviewPreparation(task:task,provider:provider,entries:entries) { [weak self] in
+        let job=PreviewPreparation(task:task,provider:provider,assets:assets,source:source) { [weak self] in
             self?.previewJobs.removeValue(forKey:task.id)
             self?.changed()
         }

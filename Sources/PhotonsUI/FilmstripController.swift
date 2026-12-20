@@ -220,13 +220,15 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
         var ids: [String]
         var edit: Int
         var metadata: Int
+        var sources: UInt64
     }
     private var lastSnapshot: ModelSnapshot?
 
     private func modelSnapshot(_ session: CatalogSession) -> ModelSnapshot {
         ModelSnapshot(ids: session.assets.map(\.id),
                       edit: session.persistCount,
-                      metadata: session.metadataRevision)
+                      metadata: session.metadataRevision,
+                      sources: session.sourceConnectionRevision)
     }
     private weak var session: CatalogSession?
     private var isApplyingModel = false
@@ -403,6 +405,7 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
             _ = session.selection
             _ = session.anchorID
             _ = session.metadataRevision
+            _ = session.sourceConnectionRevision
             // 排序（与网格、左侧栏同一个值）：点了按钮，胶片条按 `session.assets` 的新顺序重排。
             _ = session.sortOrder
             // 218 — a commit moved the thumbnail key; re-ask instead of redrawing the old pixels.
@@ -424,7 +427,6 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
             markAnchorSettled()
             return
         }
-        lastSnapshot = next
         refresh()
         markAnchorSettled()
     }
@@ -442,6 +444,13 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
 
     public func refresh() {
         guard isViewLoaded else { return }
+        // Drive changes keep the same content keys. A pending disk-only request must
+        // not block a fresh decode on reconnect, or vice versa.
+        if let lastSnapshot, lastSnapshot.sources != session?.sourceConnectionRevision {
+            for token in thumbRequests.values { token.cancel(preservingStartedWork: false) }
+            thumbRequests.removeAll()
+            lastWanted = []
+        }
         // One snapshot, applied once; item identity is the asset id, so a filter/sort moves cells
         // instead of recycling them by index (and their CAMetalLayers) wholesale.
         assetsByID = Dictionary(uniqueKeysWithValues: (session?.assets ?? []).map { ($0.id, $0) })
@@ -594,11 +603,6 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
             cell.cardView.applyThumbnail(cached, key: key, display: display)
             return
         }
-        // A missing original has nothing to decode: only an already-cached thumbnail may stand in,
-        // otherwise the cell keeps its placeholder and its badge (identical rule to the grid).
-        if asset.isMissing {
-            guard provider.cache.exists(key) else { return }
-        }
         if let previous = provider.placeholderImage(contentHash: asset.contentHash, display: display) {
             cell.cardView.applyThumbnail(previous, key: key, display: display)
         }
@@ -619,7 +623,7 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
     private func requestThumbnail(index: Int, asset: Asset, tier: ThumbTier,
                                   display: ImageSize, priority: ThumbPriority) {
         guard let provider = provider() else { return }
-        guard let session, let url = session.fileURL(for: asset) else { return }
+        guard let session else { return }
         let document = document(for: asset)
         let wanted = ThumbnailProvider.browserKey(for: asset, document: document)
         if let pending = thumbRequests[index] {
@@ -630,17 +634,20 @@ public final class FilmstripController: NSViewController, NSCollectionViewDataSo
             pending.cancel()
             thumbRequests[index] = nil
         }
+        let revision = session.sourceConnectionRevision
+        let url = asset.isMissing ? nil : session.fileURL(for: asset)
         let token = provider.request(index: index, asset: asset, fileURL: url,
                                      document: document, tier: tier, spec: .hdJPEG,
                                      display: display,
                                      priority: priority) { [weak self] idx, key, image in
-            self?.thumbnailDidLoad(index: idx, key: key, display: display, image: image)
+            guard let self, self.session?.sourceConnectionRevision == revision else { return }
+            self.thumbnailDidLoad(index: idx, key: key, display: display, image: image)
         }
         thumbRequests[index] = token
     }
 
     private func thumbnailDidLoad(index: Int, key: ThumbKey, display: ImageSize, image: CGImage?) {
-        thumbRequests[index] = nil
+        if thumbRequests[index]?.key.digest == key.digest { thumbRequests[index] = nil }
         guard let image, let session, index >= 0, index < session.assets.count else { return }
         let path = IndexPath(item: index, section: 0)
         guard let cell = collectionView.item(at: path) as? FilmstripCell else { return }

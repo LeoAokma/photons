@@ -354,6 +354,7 @@ public struct InspectorView: View {
         VStack(alignment: .leading, spacing: 10) {
             pinnedColumn
             workspaceSwitcher
+                .disabled(session.anchorSourceOffline)
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(visibleSections) { section in
@@ -363,6 +364,7 @@ public struct InspectorView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 14)
+                .disabled(session.anchorSourceOffline)
                 // 派单 073: the readback seam and the scroll anchor in one — the probe *is* the
                 // document's bounds, so it also reports the card list the panel built.
                 .background(alignment: .topLeading) {
@@ -376,6 +378,7 @@ public struct InspectorView: View {
             if workspaces.selection.showsCropCard {
                 CropApplyFooter(onApply: { loupe?.completeCropTool() },
                                 onCancel: { loupe?.cancelCropTool() })
+                    .disabled(session.anchorSourceOffline)
                     .fixedSize(horizontal: false, vertical: true)
                     .layoutPriority(1)
             }
@@ -555,7 +558,12 @@ public struct InspectorView: View {
                 MarqueeText(text: camera)
                 MarqueeText(text: lens)
                 InspectorPhotoInfo.InspectorParameterRow(tokens: parameterTokens)
-                if let notice = InspectorPhotoInfo.missingNotice(isMissing: session.anchorAsset?.isMissing ?? false) {
+                if session.anchorSourceOffline {
+                    Label(L10n.tr("source.cacheOnly"), systemImage: "externaldrive.badge.xmark")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("inspector.info.offline")
+                } else if let notice = InspectorPhotoInfo.missingNotice(isMissing: session.anchorAsset?.isMissing ?? false) {
                     MissingFileNotice(text: notice)
                         .accessibilityIdentifier("inspector.info.missing")
                 }

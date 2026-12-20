@@ -875,6 +875,33 @@ public final class ThumbnailCache {
         fm.fileExists(atPath: url(for: key).path)
     }
 
+    /// The last rendering can still be useful when the original is disconnected and
+    /// the current document has no preview. Shards are shared by unrelated photos:
+    /// only accept an owner tag matching the full hash, never the directory alone.
+    /// The caller must not publish these bytes under the current document's key.
+    public func lastHDJPEG(forContent contentHash: String, excluding digest: String) -> Data? {
+        guard !contentHash.isEmpty else { return nil }
+        let key = ThumbKey.hdJPEG(contentHash: contentHash, document: .neutral)
+        let shard = url(for: key).deletingLastPathComponent()
+        let attributes: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]
+        guard let files = try? fm.contentsOfDirectory(at: shard, includingPropertiesForKeys: Array(attributes),
+                                                      options: .skipsHiddenFiles) else { return nil }
+        let candidates: [(URL, Date)] = files.compactMap { file in
+            guard file.pathExtension == ThumbSpec.hdJPEG.fileExtension,
+                  file.deletingPathExtension().lastPathComponent != digest,
+                  let info = try? file.resourceValues(forKeys: attributes),
+                  info.isRegularFile == true, info.isSymbolicLink != true,
+                  Self.hdOwner(ofFileAt: file.path) == contentHash else { return nil }
+            return (file, info.contentModificationDate ?? .distantPast)
+        }
+        for (file, _) in candidates.sorted(by: { $0.1 > $1.1 }) {
+            if let data = try? Data(contentsOf: file), ThumbnailJPEG.looksComplete(data) {
+                return data
+            }
+        }
+        return nil
+    }
+
     // MARK: read
 
     /// The cached JPEG bytes, or `nil` on a miss (which is *counted*).

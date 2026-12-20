@@ -1,4 +1,7 @@
 {
+  "source.cachedPreview": "Offline · Cached preview",
+  "source.noPreview": "Offline · No cached preview",
+  "source.cacheOnly": "Originals offline · Cached previews only",
   "source.unavailable": "The originals folder is unavailable. Check that the original drive is mounted in Finder and grant access to the folder again if needed.",
   "source.differentVolume": "A different volume is mounted here. Connect the original drive and try again.",
   "iiq.aspectMismatch": "The decoded aspect ratio of {0} differs from its IIQ capture dimensions. Stitching stopped to avoid distortion.",

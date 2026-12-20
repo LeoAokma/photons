@@ -11,14 +11,17 @@ final class PreviewPreparation {
     let task: BackgroundTask
     private let provider: ThumbnailProvider
     private let cacheGeneration: UInt64
-    private let entries: [(Asset, URL)]
+    private let entries: [Asset]
+    private let source: (Asset) -> URL?
     private let finish: () -> Void
     private var ticket: ThumbTicket?
     private var processed = 0
     private var failures = 0
 
-    init(task: BackgroundTask, provider: ThumbnailProvider, entries: [(Asset, URL)], finish: @escaping () -> Void) {
-        self.task = task; self.provider = provider; self.entries = entries; self.finish = finish
+    init(task: BackgroundTask, provider: ThumbnailProvider, assets: [Asset],
+         source: @escaping (Asset) -> URL?, finish: @escaping () -> Void) {
+        self.task = task; self.provider = provider; self.entries = assets; self.finish = finish
+        self.source = source
         self.cacheGeneration = provider.cache.generation
     }
 
@@ -34,15 +37,22 @@ final class PreviewPreparation {
     private func next() {
         guard task.active else { return }
         guard provider.cache.generation == cacheGeneration else { cancel(); return }
-        task.fraction = Double(processed) / Double(entries.count)
+        // A volume may have disappeared since the previous file. Do not reuse
+        // a URL captured at import, or stop preparing unrelated volumes.
+        var nextSource: URL?
+        while processed < entries.count {
+            if let url = source(entries[processed]) { nextSource = url; break }
+            processed += 1
+        }
+        task.fraction = Double(processed) / Double(max(1, entries.count))
         task.message = L10n.tr("previews.progress", String(processed), String(entries.count))
         BackgroundTasks.shared.changed()
-        guard processed < entries.count else {
+        guard let url = nextSource else {
             task.state = failures == 0 ? .finished : .failed
             if failures > 0 { task.message = L10n.tr("previews.failed", String(failures), String(entries.count)) }
             finish(); return
         }
-        let (asset, url) = entries[processed]
+        let asset = entries[processed]
         task.message += " · " + asset.filename
         let key = ThumbnailProvider.browserKey(for: asset)
         provider.rememberDocument(ThumbnailProvider.document(from: asset), for: key.digest)

@@ -54,6 +54,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         var ids: [String]
         var edit: Int
         var metadata: Int
+        var sources: UInt64
         var structure: String
     }
     private var lastSnapshot: ModelSnapshot?
@@ -72,6 +73,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
         return ModelSnapshot(ids: session.assets.map(\.id),
                              edit: session.persistCount,
                              metadata: session.metadataRevision,
+                             sources: session.sourceConnectionRevision,
                              structure: structure)
     }
     private weak var session: CatalogSession?
@@ -414,6 +416,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
             _ = session.anchorID
             _ = session.stats
             _ = session.metadataRevision
+            _ = session.sourceConnectionRevision
             // 相册（078 B10）：左栏的「相册」段与它每一行的数字跟着库走 —— 建/改名/删/加入/移出
             // 都只 bump 这一个值，所以视图不需要知道是哪种操作。
             _ = session.albums.count
@@ -438,7 +441,6 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
             markAnchorSettled()
             return
         }
-        lastSnapshot = next
         refresh()
         markAnchorSettled()
     }
@@ -464,6 +466,13 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
 
     public func refresh() {
         guard isViewLoaded, let session else { return }
+        // Drive changes keep the same content keys. A pending disk-only request must
+        // not block a fresh decode on reconnect, or vice versa.
+        if let lastSnapshot, lastSnapshot.sources != session.sourceConnectionRevision {
+            for token in thumbRequests.values { token.cancel(preservingStartedWork: false) }
+            thumbRequests.removeAll()
+            lastWanted = []
+        }
         // A different library is a different cache directory: drop the memory layer so a row can
         // never show the previous library's pixels.
         if let url = session.libraryURL, url != lastLibraryURL {
@@ -899,9 +908,6 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
             cell.applyThumbnail(cached, key: key, display: display)
             return
         }
-        if asset.isMissing {
-            guard provider.cache.exists(key) else { return }
-        }
         if let previous = provider.placeholderImage(contentHash: asset.contentHash, display: display) {
             cell.applyThumbnail(previous, key: key, display: display)
         }
@@ -918,7 +924,7 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
     private func requestThumbnail(row: Int, asset: Asset, tier: ThumbTier,
                                   display: ImageSize, priority: ThumbPriority) {
         guard let provider = provider() else { return }
-        guard let session, let url = session.fileURL(for: asset) else { return }
+        guard let session else { return }
         let document = document(for: asset)
         let wanted = ThumbnailProvider.browserKey(for: asset, document: document)
         if let pending = thumbRequests[row] {
@@ -928,11 +934,14 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
             pending.cancel()
             thumbRequests[row] = nil
         }
+        let revision = session.sourceConnectionRevision
+        let url = asset.isMissing ? nil : session.fileURL(for: asset)
         let token = provider.request(index: row, asset: asset, fileURL: url,
                                      document: document, tier: tier, spec: .hdJPEG,
                                      display: display,
                                      priority: priority) { [weak self] idx, key, image in
-            self?.thumbnailDidLoad(row: idx, key: key, display: display, image: image)
+            guard let self, self.session?.sourceConnectionRevision == revision else { return }
+            self.thumbnailDidLoad(row: idx, key: key, display: display, image: image)
         }
         thumbRequests[row] = token
     }

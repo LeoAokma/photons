@@ -37,3 +37,11 @@
 本次 swift build --target PhotonsCatalogTests 成功，xcrun xctest 运行 MissingFilesTests、SourceAccessTests、ImportRootSelectionTests 和 IndependentImportTests 共 22 项通过。
 
 临时目录模拟，未实际卸载磁盘。旧库无卷标识时仍需依靠书签和原路径。回退时先撤销上层离线与重连逻辑，不要删除用户数据。
+
+## PR-04b 离线时只显示当前照片已有的预览并在重连后重绘
+
+来源为个人分支 0a2f0958，依赖 PR-04a d3224e36 和 PR-03b fb478fc6。原片断开后排队的解码会失败，切换照片还可能残留旧画面。更新 ThumbnailCache、ThumbnailService、ThumbnailProvider、PreviewPreparation、CatalogSession 及网格、胶片条和单图控制器，离线只读缓存，不改变选择与编辑。
+
+本次初跑发现旧分支没有测试用的 catalogForTransfer，改用 captureAnnotationCatalog 取得当前库。swift test --filter 'ThumbnailServiceTests|MissingFilesUITests|PlaceholderZoomTests|PreviewCacheManagementTests' 复跑 52 项通过。
+
+无旧预览时显示占位。未实际拔盘，需在 PR-04c 及后续预览升级项之后回退。

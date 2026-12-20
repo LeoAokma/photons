@@ -21,6 +21,7 @@ public final class GridHistogramController {
         bridge.observe({ [weak session] in
             _ = session?.anchorID; _ = session?.loadedEditAssetID; _ = session?.mode
             _ = session?.editRevision; _ = session?.thumbnailCache; _ = session?.assets.count
+            _ = session?.sourceConnectionRevision
         }, { [weak self] in self?.modelChanged() })
         for name in [Notification.Name.photonsHistogramCached, .photonsPreferencesDidChange, .highlightCeilingDidChange,
                      .NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification,
@@ -83,10 +84,13 @@ public final class GridHistogramController {
         guard allowRequest, requested != key else { return }
         requested = key; generation += 1
         let ticket = generation
-        provider.histograms.request(asset: asset, source: session.fileURL(for: asset), document: document) {
+        let revision = session.sourceConnectionRevision
+        let source = asset.isMissing ? nil : session.fileURL(for: asset)
+        provider.histograms.request(asset: asset, source: source, document: document) {
             [weak self, weak session] snapshot in
-            guard let self, let session, ticket == self.generation else { return }
-            if snapshot != nil { self.requested = nil }
+            guard let self, let session, ticket == self.generation,
+                  revision == session.sourceConnectionRevision else { return }
+            self.requested = nil
             guard
                   session.mode == .grid, session.anchorID == asset.id,
                   self.provider === provider,
