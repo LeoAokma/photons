@@ -35,7 +35,7 @@ struct LaunchArguments {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controllers: [EditorWindowController] = []
 
-    /// 451 — a normal quit should not leave `ansel-denoise-swift` / `hdrmerge-swift` writing into the
+    /// 451 — a normal quit should not leave `ansel-denoise-swift` writing into the
     /// photo folder after the app is gone. Best effort: a `SIGKILL` cannot be caught, which is what
     /// the startup sweep (`InterruptedWorkSweep`) is for.
     func applicationWillTerminate(_ notification: Notification) {

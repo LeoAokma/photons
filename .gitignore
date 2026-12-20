@@ -36,7 +36,7 @@ out/
 # ...and the real two-frame HDR bracket the merge acceptance test needs: `hdr-bracket-a/b.dng`
 # are 2094x1774 crops of two genuine exposures of the same scene (L1030667 at 1/250 s ISO 100,
 # L1030668 at 1/100 s ISO 320, ~3 stops apart), cut from the centre-above part of the frame and
-# kept as raw mosaics. hdrmerge-swift only merges photometric 32803, so there is no synthetic
+# kept as raw mosaics. The merge pipeline reads photometric 32803, so there is no synthetic
 # substitute for an actual bracket — a dryer fixture could not prove the exposure ratio and the
 # CFA plumbing that this test exists to prove. Still GPL-free: these are the author's own photos,
 # committed with their permission, and the tag pair is all a merge reads.
@@ -50,6 +50,3 @@ __pycache__/
 
 # 派单/规格文档只留在本机，不同步到远端（用户 2026-10-26）
 docs/tasks/
-
-# Vendored GPLv3 source builds its own binary; do not track the products.
-Vendor/hdrmerge-swift/.build/

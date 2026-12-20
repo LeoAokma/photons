@@ -2,9 +2,9 @@ import PhotonsLocalization
 import AppKit
 import PhotonsCatalog
 import PhotonsCore
-// §384 — `HDRMergeService.mergeableExtensions` / `isAvailable` are what the menu row validates on.
-// The service spawns the GPLv3 `hdrmerge-swift` binary as a child process; it is never linked in.
-import PhotonsExtensions
+// §384/797 — `HDRMergeService.mergeableExtensions` / `isAvailable` drive the right-click menu.
+// The merge itself is the MIT native in-process `PhotonsHDRMerge` service.
+import PhotonsHDRMerge
 
 /// The photo grid: `NSCollectionView` + flow layout + recycled placeholder cells.
 ///
@@ -2247,17 +2247,17 @@ public enum ExportMenuBuilder {
     }
 }
 
-/// 右键 ▸「HDR 合成…」 — a **sibling** of 「堆叠 ▸」, not a submenu, and never a sheet.
+/// 右键 ▸「HDR 合成…」 — a **sibling** of 「堆叠 ▸」 with a four-level deghost submenu, never a sheet.
 ///
 /// The user's contract (2026-11-11): 「不用弹窗口，直接和堆叠一样，在右键菜单入口」, and
-/// 「参与合成的照片 = 用户自己确认的方式就是先选好，再点菜单项」. So the item carries one verb and
-/// one decision: *can this selection be merged*, with the reason on the row when it cannot. It is
-/// attached to all three browsers' shared context menu from this one builder, so the grid, the strip
-/// and the sidebar cannot disagree.
+/// 「参与合成的照片 = 用户自己确认的方式就是先选好，再点菜单项」, extended in 2026-12-19 with
+/// 「deghost：提供 UI 界面让用户选择级别」. So the top-level row still carries the verb and the
+/// selection gate (with the reason on the row when it cannot merge), and its submenu offers the
+/// four fixed levels: 无 / 低 / 中 / 高. The children carry tag 0…3 and call the same selector.
 ///
 /// Unlike 「堆叠 ▸」 the item is **always present** when a browser builds its menu, and grey instead
-/// of hidden when it does not apply: a row that vanishes teaches nothing, and a missing tool must
-/// say 「未找到 hdrmerge-swift」 rather than silently take the feature away (§3 ②③).
+/// of hidden when it does not apply: a row that vanishes teaches nothing. The native service has
+/// no external tool gate, so availability is always true.
 @MainActor
 public final class HDRMenuTarget: NSObject {
     public weak var session: CatalogSession?
@@ -2268,7 +2268,10 @@ public final class HDRMenuTarget: NSObject {
     }
 
     @objc func mergePressed(_ sender: Any?) {
-        session?.hdrMergeSelection()
+        let levels: [HDRMergeDeghost] = [.none, .low, .medium, .high]
+        let tag = (sender as? NSMenuItem)?.tag ?? 0
+        let level = levels[min(max(tag, 0), levels.count - 1)]
+        session?.hdrMergeSelection(deghost: level)
     }
 }
 
@@ -2276,6 +2279,14 @@ public final class HDRMenuTarget: NSObject {
 public enum HDRMenuBuilder {
 
     public static let title = Loc.t("HDR 合成…")
+
+    /// 四档 deghost 子项标题，顺序与 tag 0…3 一致。
+    public static let deghostTitles: [String] = [
+        Loc.t("去鬼影：无"),
+        Loc.t("去鬼影：低"),
+        Loc.t("去鬼影：中"),
+        Loc.t("去鬼影：高"),
+    ]
 
     /// Why the item is grey for this selection, or nil when it is usable. Public because it is the
     /// whole rule: the menu, its tooltip and the verb's own re-check must agree, and a test should be
@@ -2287,28 +2298,39 @@ public enum HDRMenuBuilder {
             !HDRMergeService.mergeableExtensions.contains($0.ext.lowercased())
         }
         if let nonRaw { return Loc.t("只支持 DNG：{0}", String(describing: (nonRaw.filename))) }
-        // Checked **last** so the reason names the real blocker: a missing tool with one photo
-        // selected should complain about the selection first.
-        guard session.isHDRMergeAvailable else { return Loc.t("未找到 hdrmerge-swift") }
         return nil
     }
 
-    /// The one row. Always returned (that is how it can be grey with a reason), enabled only when
-    /// `unavailableReason` is nil.
+    /// The one top-level row, with the four deghost levels as a submenu. Always returned (that is
+    /// how it can be grey with a reason), enabled only when `unavailableReason` is nil.
     public static func item(session: CatalogSession?, target: HDRMenuTarget,
                             selectedIDs: [String]) -> NSMenuItem {
-        let entry = NSMenuItem(title: title,
-                               action: #selector(HDRMenuTarget.mergePressed(_:)),
-                               keyEquivalent: "")
-        entry.target = target
-        if let reason = unavailableReason(session: session, selectedIDs: selectedIDs) {
-            entry.isEnabled = false
-            entry.toolTip = reason
-        } else {
-            entry.isEnabled = true
-            entry.toolTip = Loc.t("把选中的 {0} 张 DNG 合成一张，结果与参与的照片组成新堆叠", String(describing: (selectedIDs.count)))
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: title)
+        let reason = unavailableReason(session: session, selectedIDs: selectedIDs)
+        for index in deghostTitles.indices {
+            let child = NSMenuItem(title: deghostTitles[index],
+                                   action: #selector(HDRMenuTarget.mergePressed(_:)),
+                                   keyEquivalent: "")
+            child.target = target
+            child.tag = index
+            if let reason {
+                child.isEnabled = false
+                child.toolTip = reason
+            } else {
+                child.isEnabled = true
+            }
+            submenu.addItem(child)
         }
-        return entry
+        parent.submenu = submenu
+        if let reason {
+            parent.isEnabled = false
+            parent.toolTip = reason
+        } else {
+            parent.isEnabled = true
+            parent.toolTip = Loc.t("把选中的 {0} 张 DNG 合成一张，结果与参与的照片组成新堆叠", String(describing: (selectedIDs.count)))
+        }
+        return parent
     }
 
     /// Put the row right **after** the 「堆叠」 group (or first when there is no stack group), so the

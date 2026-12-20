@@ -3,7 +3,7 @@ import AppKit
 import GRDB
 import PhotonsCatalog
 import PhotonsCore
-import PhotonsExtensions
+import PhotonsHDRMerge
 @testable import PhotonsUI
 
 /// §392 — 「HDR 合成」 的中心提示卡：三行（HDR 合成 / 张数 / 时间），**没有曝光指示**。
@@ -102,13 +102,12 @@ final class HDRMergeCard392Tests: XCTestCase {
     }
 
     /// Hold a real merge **in flight** without running it: `hdrMergeSelection()` does every gate it
-    /// normally does (2+ mergeable frames, resolvable files, a tool that exists) and then `queue.async`
-    /// onto a queue this test has suspended. So `isHDRMergeRunning` is `true`, the participant ids are
-    /// recorded, and the blocking half is parked — the exact state the card is for.
+    /// normally does (2+ mergeable frames, resolvable files, an available service) and then
+    /// `queue.async` onto a queue this test has suspended. So `isHDRMergeRunning` is `true`, the
+    /// participant ids are recorded, and the blocking half is parked — the exact state the card is for.
     ///
-    /// The tool only has to **exist** (`isHDRMergeAvailable` is a file check): when the queue is
-    /// resumed the call fails immediately on `/bin/echo`'s non-JSON output, which is the failure path
-    /// out of the run.
+    /// The new MIT service's `mergeOverride` throws immediately once the queue is resumed — that is
+    /// the controlled failure path out of the run, without decoding or merging anything.
     @discardableResult
     private func startHeldMerge(participants assets: [Asset]) -> [String] {
         let queue = DispatchQueue(label: "test.hdr392.held")
@@ -116,8 +115,11 @@ final class HDRMergeCard392Tests: XCTestCase {
         heldQueue = queue
         heldResumed = false
         session.hdrMergeQueue = queue
-        session.hdrMergeService = HDRMergeService(
-            client: HDRMergeClient(executableURL: URL(fileURLWithPath: "/bin/echo")))
+        let service = HDRMergeService()
+        service.mergeOverride = { _, _, _, _, _ in
+            throw HDRMergeService.Failure.toolFailed("held test releases to failure")
+        }
+        session.hdrMergeService = service
         session.setSelection(Set(assets.map(\.id)), anchor: assets[0].id)
         return session.hdrMergeSelection()
     }

@@ -4,6 +4,7 @@ import GRDB
 import PhotonsCatalog
 import PhotonsCore
 import PhotonsExtensions
+import PhotonsHDRMerge
 @testable import PhotonsUI
 
 /// 454 P2a —— 降噪 / HDR 把进度写进 `BackgroundTaskStore`（**只写不读**）。
@@ -13,8 +14,8 @@ import PhotonsExtensions
 ///   2. 失败与提前拒绝都不会留下一条永远 `running` 的记录；
 ///   3. 两个 HUD 仍读原来的 `last…Progress`（P2b 才换绘制路径）。
 ///
-/// 不跑 90 s 推理 / 真 HDR：降噪走 `nlmfDenoiseBody` 替身，HDR 走一个假的 `hdrmerge-swift`。
-/// 两个都是既有接缝，本单没有为测试新增生产 API。
+/// 不跑 90 s 推理 / 真 HDR：降噪走 `nlmfDenoiseBody` 替身，HDR 走新 MIT 服务的 `mergeOverride`
+/// 测试缝（直接复制 fixture 并返回 Outcome）。两个都是既有接缝，本单没有为测试新增生产 API。
 @MainActor
 final class BackgroundTaskWiring454Tests: XCTestCase {
 
@@ -94,56 +95,6 @@ final class BackgroundTaskWiring454Tests: XCTestCase {
         let model = workDir.appendingPathComponent("v_matmul_256.mlpackage", isDirectory: true)
         try FileManager.default.createDirectory(at: model, withIntermediateDirectories: true)
         session.nlmfModelURL = model
-    }
-
-    /// 一个假的 `hdrmerge-swift`：`inspect` 说三帧同尺寸同 CFA，`merge` 把第一帧抄到 `-o` 并
-    /// 按协议输出 JSON / progress。这样合成走的是生产 `HDRMergeService` + 入库 + 堆叠，只是
-    /// 不花 15 s 真合并。
-    private func installFakeHDRTool() throws -> URL {
-        let tool = workDir.appendingPathComponent("fake-hdrmerge-swift")
-        let script = """
-        #!/bin/sh
-        cmd="${1:-}"
-        if [ "$cmd" = "inspect" ]; then
-          shift 2
-          printf '{"ok":true,"frames":['
-          first=1
-          for f in "$@"; do
-            if [ $first -eq 0 ]; then printf ','; fi
-            first=0
-            printf '{"path":"%s","make":"LEICA","model":"SL3","width":1024,"height":1024,"cfaPattern":[0,1,1,2],"blackLevel":[0,0,0,0],"whiteLevel":16383,"exposureTime":0.001,"iso":100}' "$f"
-          done
-          printf ']}\\n'
-          exit 0
-        fi
-        if [ "$cmd" = "merge" ]; then
-          shift
-          out=""
-          first_input=""
-          while [ $# -gt 0 ]; do
-            case "$1" in
-              --json|--progress|--compress) shift ;;
-              -o) out="$2"; shift 2 ;;
-              -b|--headroom|--feather|--white|--metadata-from) shift 2 ;;
-              --) shift; if [ $# -gt 0 ]; then first_input="$1"; fi; break ;;
-              *) shift ;;
-            esac
-          done
-          if [ -z "$out" ] || [ -z "$first_input" ]; then exit 3; fi
-          cp "$first_input" "$out" || exit 4
-          echo '{"event":"progress","phase":"decode","index":1,"total":3,"file":"frame-1"}' >&2
-          echo '{"event":"progress","phase":"decode","index":2,"total":3,"file":"frame-2"}' >&2
-          echo '{"event":"progress","phase":"decode","index":3,"total":3,"file":"frame-3"}' >&2
-          echo '{"event":"progress","phase":"merge","frames":3}' >&2
-          echo '{"event":"progress","phase":"encode","bits":16}' >&2
-          printf '{"ok":true,"output":"%s","width":1024,"height":1024,"frames":3,"bits":16,"headroom":4,"whiteLevel":65535,"blackLevel":0,"cfaPattern":[0,1,1,2],"metadataFrom":"%s"}\\n' "$out" "$first_input"
-          exit 0
-        fi
-        exit 5
-        """
-        try script.write(to: tool, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
-        return tool
     }
 
     private func pump(_ seconds: TimeInterval) {
@@ -275,9 +226,21 @@ final class BackgroundTaskWiring454Tests: XCTestCase {
     func testHDRMergeWritesOneFinishedTask() throws {
         let fixture = try makeSession(dngCount: 3)
         let session = fixture.session
-        let tool = try installFakeHDRTool()
-        session.hdrMergeService = HDRMergeService(
-            client: HDRMergeClient(executableURL: tool))
+        let fixtureURL = Self.fixtureURL
+        let service = HDRMergeService()
+        service.mergeOverride = { frames, outputDirectory, _, progress, _ in
+            progress?("解码 1/\(frames.count)…")
+            let dir = outputDirectory ?? frames[0].deletingLastPathComponent()
+            let out = dir.appendingPathComponent("IMG_0000-merged.dng")
+            try FileManager.default.copyItem(at: fixtureURL, to: out)
+            return HDRMergeService.Outcome(output: out, width: 1024, height: 1024,
+                                           bytes: 1, frameCount: frames.count,
+                                           whiteLevel: 65535, metadataFrom: frames[0],
+                                           reference: frames.last ?? frames[0],
+                                           exposureEV: Array(repeating: 0, count: frames.count),
+                                           report: ["override"])
+        }
+        session.hdrMergeService = service
         session.setSelection(Set(fixture.assets.map(\.id)), anchor: fixture.assets[0].id)
 
         let participants = session.hdrMergeSelection()
@@ -303,9 +266,11 @@ final class BackgroundTaskWiring454Tests: XCTestCase {
     func testHDRMergeFailureClosesTheTaskAsFailed() throws {
         let fixture = try makeSession(dngCount: 3)
         let session = fixture.session
-        // `/bin/echo` 存在但输出不是 JSON：预检就失败，正是失败出口。
-        session.hdrMergeService = HDRMergeService(
-            client: HDRMergeClient(executableURL: URL(fileURLWithPath: "/bin/echo")))
+        let service = HDRMergeService()
+        service.mergeOverride = { _, _, _, _, _ in
+            throw HDRMergeService.Failure.toolFailed("boom")
+        }
+        session.hdrMergeService = service
         session.setSelection(Set(fixture.assets.map(\.id)), anchor: fixture.assets[0].id)
 
         let participants = session.hdrMergeSelection()
@@ -320,7 +285,9 @@ final class BackgroundTaskWiring454Tests: XCTestCase {
         XCTAssertEqual(task.state, .failed)
         XCTAssertGreaterThanOrEqual(task.failureCount, 1)
         XCTAssertFalse(task.state == .running, "任务不许永远停在 running")
+        XCTAssertEqual(session.lastHDRMergeError,
+                       HDRMergeService.Failure.toolFailed("boom").description)
         XCTAssertFalse(session.isHDRMergeRunning)
-        XCTAssertNotNil(session.lastHDRMergeError)
+        XCTAssertEqual(session.hdrMergeParticipantIDs, [])
     }
 }

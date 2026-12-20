@@ -16,7 +16,7 @@ let package = Package(
         .library(name: "PhotonsCore", targets: ["PhotonsCore"]),
         .library(name: "PhotonsExport", targets: ["PhotonsExport"]),
         .library(name: "PhotonsCatalog", targets: ["PhotonsCatalog"]),
-        // Optional post-processing that writes a NEW file (AI denoise, HDR merge). No
+        // Optional post-processing that writes a NEW file (AI denoise). No
         // dependency on PhotonsCore by design; see Sources/PhotonsExtensions/README.md.
         .library(name: "PhotonsExtensions", targets: ["PhotonsExtensions"]),
         .library(name: "PhotonsPanorama", targets: ["PhotonsPanorama"]),
@@ -71,12 +71,14 @@ let package = Package(
         // window: the engine is the only implementation of "render + name + encode + report", and a
         // second copy inside the UI would be the beginning of two exports that disagree.
         //
-        // `PhotonsExtensions` is here for §384: 「HDR 合成…」 in the right-click menu calls
-        // `HDRMergeService` — the GPLv3 `hdrmerge-swift` binary is spawned as a child process by that
-        // module, never linked, so this edge keeps Photons MIT.
+        // `PhotonsExtensions` is here for §386: model denoise entry points call `AnselDenoiseService`
+        // / `NLMFDenoiseJob` from the right-click menu.
+        //
+        // `PhotonsHDRMerge` is here for §384/797: 「HDR 合成…」 is now the MIT native in-process
+        // pipeline, with a deghost level submenu in the right-click menu.
         .target(name: "PhotonsUI", dependencies: ["PhotonsCore", "PhotonsExport", "PhotonsCatalog",
-                                                  "PhotonsExtensions", "PhotonsLocalization",
-                                                  "PhotonsPanorama"],
+                                                  "PhotonsExtensions", "PhotonsHDRMerge",
+                                                  "PhotonsLocalization", "PhotonsPanorama"],
                 resources: []),
         .executableTarget(name: "PhotonsApp", dependencies: ["PhotonsCore", "PhotonsExport", "PhotonsCatalog",
                                                              "PhotonsUI", "PhotonsLocalization"]),
@@ -88,7 +90,8 @@ let package = Package(
                                                                   "PhotonsPanorama", "PhotonsImageCodecs"]),
         .testTarget(name: "PhotonsCatalogTests", dependencies: ["PhotonsCatalog", "PhotonsCore"]),
         .testTarget(name: "PhotonsUITests", dependencies: ["PhotonsUI", "PhotonsCatalog", "PhotonsExtensions",
-                                                            "PhotonsLocalization", "PhotonsPanorama"]),
+                                                            "PhotonsHDRMerge", "PhotonsLocalization",
+                                                            "PhotonsPanorama"]),
     ],
     // M0 keeps Swift 5 language mode: CIRAWFilter/MTLTexture are not Sendable and
     // strict-concurrency churn would bury the acceptance harness we are building here.
