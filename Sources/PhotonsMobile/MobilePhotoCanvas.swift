@@ -37,6 +37,9 @@ struct MobilePhotoCanvas: View {
     var fullSize: CGSize? = nil
     var detail: MobileDetailFrame? = nil
     var detailStatus = ""
+    var original: CGImage? = nil
+    var originalDetail: MobileDetailFrame? = nil
+    @State private var split: CGFloat = 0.5
     var onViewportChange: (MobileDetailRequest?) -> Void = { _ in }
     var onNavigate: (Int) -> Void = { _ in }
     var guide: GuidedTour? = nil
@@ -51,9 +54,14 @@ struct MobilePhotoCanvas: View {
         ZStack(alignment: .topTrailing) {
             MobilePhotoViewport(image: image,hdr: hdr,identity: identity,
                 pixels: fullSize ?? CGSize(width: image.width,height: image.height), detail: detail,
+                original: original,originalDetail: originalDetail,split: split,
                 target: zoomTarget,command: command,onViewportChange: onViewportChange,
                 onNavigate: onNavigate,onZoom: { scale,fit in actualScale = scale; isFit = fit })
                 .accessibilityIdentifier(accessibilityID)
+            if original != nil {
+                MobileComparisonDivider(split: $split)
+                    .onDisappear { split = 0.5 }
+            }
             VStack(alignment: .trailing,spacing: 6) {
                 HStack(spacing: 12) {
                     Text(isFit ? L10n.tr("53c9aca4b68c") : String(format: "%.0f%%",actualScale * 100))
@@ -98,6 +106,42 @@ struct MobilePhotoCanvas: View {
     }
 }
 
+/// Keep the divider in viewport coordinates. Panning or zooming moves both
+/// photographs under it, and dragging the handle only changes the clip.
+private struct MobileComparisonDivider: View {
+    @Binding var split: CGFloat
+    private func move(to fraction: CGFloat) { split = min(0.95,max(0.05,fraction)) }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let x = size.width * split
+            Rectangle().fill(.white).frame(width: 1.5)
+                .shadow(color: .black.opacity(0.8),radius: 1)
+                .position(x: x,y: size.height / 2).allowsHitTesting(false)
+            Image(systemName: "arrow.left.and.right")
+                .font(.callout.weight(.semibold)).foregroundStyle(.white)
+                .frame(width: 36,height: 36).background(.black.opacity(0.7),in: Circle())
+                .overlay(Circle().stroke(.white,lineWidth: 1))
+                .frame(width: 44,height: 44).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 1,coordinateSpace: .named("photo-comparison-space"))
+                    .onChanged { value in move(to: value.location.x / max(1,size.width)) })
+                .accessibilityLabel(L10n.tr("comparison.label"))
+                .accessibilityValue(String(format: "%.0f%%", Double(split) * 100))
+                .accessibilityIdentifier("photo-comparison-divider")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: move(to: split + 0.05)
+                    case .decrement: move(to: split - 0.05)
+                    @unknown default: break
+                    }
+                }
+                .position(x: x,y: size.height / 2)
+        }
+        .coordinateSpace(name: "photo-comparison-space")
+    }
+}
+
 private struct MobileZoomCommand: Equatable {
     var id = UUID()
     var scale: Double? = nil
@@ -108,6 +152,9 @@ private struct MobilePhotoViewport: UIViewRepresentable {
     let identity: String
     let pixels: CGSize
     let detail: MobileDetailFrame?
+    let original: CGImage?
+    let originalDetail: MobileDetailFrame?
+    let split: CGFloat
     let target: Double
     let command: MobileZoomCommand
     let onViewportChange: (MobileDetailRequest?) -> Void
@@ -145,16 +192,13 @@ private struct MobilePhotoViewport: UIViewRepresentable {
         if reset { c.needsReset = true; c.detailView.isHidden = true }
         c.layout(scroll)
         if c.lastCommand != command { c.lastCommand = command; c.setZoom(command.scale,scroll: scroll,animated: false) }
-        if let detail {
-            c.detailView.present(detail.image,hdr: hdr)
-            let size = c.imageView.bounds.size
-            c.detailView.frame = CGRect(x: detail.rect.minX * size.width,y: detail.rect.minY * size.height,
-                                       width: detail.rect.width * size.width,height: detail.rect.height * size.height)
-            c.detailView.isHidden = false
-        } else { c.detailView.isHidden = true }
+        c.showDetail(detail,on: c.detailView)
+        c.showOriginal(original,detail: originalDetail,split: split,in: scroll)
     }
     final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         let imageView = MobilePreviewSurface(), detailView = MobilePreviewSurface()
+        private var comparison: ComparisonLayer?
+        private var split: CGFloat = 0.5
         var identity = "", pixels = CGSize.zero, target = 1.0, hdr = false
         var fitScale: CGFloat = 1, lastBounds = CGSize.zero, needsReset = true, layingOut = false
         var lastCommand: MobileZoomCommand?
@@ -162,6 +206,55 @@ private struct MobilePhotoViewport: UIViewRepresentable {
         var onViewportChange: (MobileDetailRequest?) -> Void = { _ in }
         var onNavigate: (Int) -> Void = { _ in }
         var onZoom: (Double,Bool) -> Void = { _,_ in }
+        @MainActor private final class ComparisonLayer {
+            let clip = UIView()
+            let image = MobilePreviewSurface()
+            let detail = MobilePreviewSurface()
+            init() {
+                clip.clipsToBounds = true
+                clip.isUserInteractionEnabled = false
+                clip.addSubview(image)
+                clip.addSubview(detail)
+            }
+        }
+
+        func showDetail(_ detail: MobileDetailFrame?,on surface: MobilePreviewSurface) {
+            guard let detail else { surface.isHidden = true; surface.clearImage(); return }
+            let size = imageView.bounds.size
+            surface.present(detail.image,hdr: hdr)
+            surface.frame = CGRect(x: detail.rect.minX * size.width,y: detail.rect.minY * size.height,
+                                   width: detail.rect.width * size.width,height: detail.rect.height * size.height)
+            surface.isHidden = false
+        }
+
+        func showOriginal(_ original: CGImage?,detail: MobileDetailFrame?,split: CGFloat,in scroll: UIScrollView) {
+            guard let original else {
+                comparison?.clip.removeFromSuperview()
+                comparison = nil
+                return
+            }
+            let layer = comparison ?? ComparisonLayer()
+            if comparison == nil {
+                comparison = layer
+                // Above the edited detail so it cannot bleed onto the original side.
+                imageView.addSubview(layer.clip)
+            }
+            self.split = split
+            layer.image.present(original,hdr: hdr)
+            showDetail(detail,on: layer.detail)
+            updateClip(scroll)
+        }
+
+        private func updateClip(_ scroll: UIScrollView) {
+            guard let comparison else { return }
+            let bounds = scroll.bounds
+            let point = CGPoint(x: bounds.minX + split * bounds.width,y: bounds.midY)
+            let x = scroll.convert(point,to: imageView).x
+            let size = imageView.bounds.size
+            comparison.clip.frame = CGRect(x: 0,y: 0,width: min(size.width,max(0,x)),height: size.height)
+            comparison.image.frame = imageView.bounds
+        }
+
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
         func isFit(_ scroll: UIScrollView) -> Bool { abs(scroll.zoomScale - fitScale) < 0.005 }
         func layout(_ scroll: UIScrollView) {
@@ -210,6 +303,7 @@ private struct MobilePhotoViewport: UIViewRepresentable {
         func scrollViewDidEndZooming(_ scroll: UIScrollView,with view: UIView?,atScale scale: CGFloat) { publish(scroll) }
         func publish(_ scroll: UIScrollView) {
             guard !needsReset else { return }
+            updateClip(scroll)
             let fit = isFit(scroll), scale = Double(scroll.zoomScale)
             let visible = scroll.convert(scroll.bounds,to: imageView).intersection(imageView.bounds)
             var request: MobileDetailRequest?

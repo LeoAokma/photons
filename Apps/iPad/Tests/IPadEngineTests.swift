@@ -796,6 +796,60 @@ final class IPadEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testGlobalComparisonKeepsEditedGeometryAndResetsOnNavigationAndCacheClear() async throws {
+        let worker = engine()
+        let urls = try MobileSamples.create(in: folder.appendingPathComponent("comparison"))
+        _ = try await worker.importPhotos(urls,skipDuplicates: true,progress: { _,_ in })
+        let photos = try await worker.photos()
+        let model = MobileWorkspaceModel(engine: worker)
+        let first = try XCTUnwrap(photos.first)
+        let second = try XCTUnwrap(photos.dropFirst().first)
+        var edited = EditModel.neutral
+        edited.geometry.quarterTurns = 1
+        edited.geometry.crop = .init(x: 0.12,y: 0.18,width: 0.7,height: 0.6)
+        edited.light.exposure = 1.5
+        var neutral = EditModel.neutral
+        neutral.geometry = edited.geometry
+        let expected = try await worker.frame(first,edit: neutral,hdr: false)
+        let current = try await worker.frame(first,edit: edited,hdr: false)
+        model.active = first; model.showGrid = false; model.hdr = false
+        model.edit = edited; model.frame = current
+        let history = model.history
+        func waitForRender() async throws {
+            for _ in 0..<400 where model.rendering { try await Task.sleep(for: .milliseconds(25)) }
+            XCTAssertFalse(model.rendering)
+            XCTAssertNil(model.error)
+        }
+        func pixels(_ image: CGImage?) throws -> Data {
+            try XCTUnwrap(image?.dataProvider?.data) as Data
+        }
+        model.toggleComparison()
+        try await waitForRender()
+        XCTAssertTrue(model.isComparing)
+        XCTAssertEqual(try pixels(model.comparisonOriginal),try pixels(expected.image))
+        XCTAssertEqual(try pixels(model.frame?.image),try pixels(current.image))
+        XCTAssertNotEqual(try pixels(model.comparisonOriginal),try pixels(model.frame?.image))
+        XCTAssertEqual(model.history,history)
+        XCTAssertEqual(model.edit,edited)
+        model.edit.light.exposure = -0.8
+        model.render()
+        try await waitForRender()
+        XCTAssertEqual(try pixels(model.comparisonOriginal),try pixels(expected.image))
+        XCTAssertNotEqual(try pixels(model.frame?.image),try pixels(current.image))
+        try await model.clearPreviewCache()
+        XCTAssertFalse(model.isComparing)
+        XCTAssertNil(model.comparisonOriginal)
+        model.toggleComparison()
+        model.movePhoto(by: 1,among: photos)
+        XCTAssertFalse(model.isComparing)
+        for _ in 0..<400 where model.selectionLoading { try await Task.sleep(for: .milliseconds(25)) }
+        try await waitForRender()
+        XCTAssertEqual(model.active?.id,second.id)
+        XCTAssertNil(model.comparisonOriginal)
+        XCTAssertNil(model.comparisonDetail)
+    }
+
+    @MainActor
     func testPanoramaDismissalPreservesVisibleThumbnailsAndRecoversEvictedOnes() async throws {
         let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("thumbnail-lifecycle"))
         _ = try await engine.importPhotos(urls,skipDuplicates: true,progress: { _,_ in })

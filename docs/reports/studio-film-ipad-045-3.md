@@ -69,3 +69,13 @@ iPad 导入使用本地副本，外接盘不作为长期引用。离线占位仅
 本次 M5 模拟器 xcodebuild test 通过 4 项，含新加的 testOfflineEditCannotKeepPreviousGridPixels、离线恢复、导入及历史、多选隔离。
 
 以临时目录模拟断开，未做物理热插拔。单独回退会恢复此前的刷新竞争。
+
+## PAD-04 在 iPad 单图中拖动分隔线对照原片与编辑结果
+
+此前只有 LCC 对照。MobilePhotoCanvas、MobileWorkspaceModel 和 MobileWorkspaceView 为普通单图加入 A/B 和 Y 快捷键。对照保留裁切与缩放，切图、清缓存或进入接片模式时退出。隐藏高清细节时释放图像，离线占位禁用对照。
+
+依赖 PAD-01 32cd8760、PAD-03b 345fa2ab。交互参考同仓库 dc1f4a04，移动端独立实现，无外部 PR 或 issue。
+
+本次 M5 模拟器 xcodebuild test 的对照状态和几何、竖幅 RAW 预览、高清细节、200% 缩放拖动分隔线与切图退出共 4 项通过。
+
+未在物理设备测试高动态范围屏幕或内存压力。本项只影响显示，单独回退不更改图库。

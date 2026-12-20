@@ -1352,3 +1352,38 @@ final class IPadUITests: XCTestCase {
         app.buttons["close-panorama"].tap()
     }
 }
+
+extension IPadUITests {
+    @MainActor
+    func testGlobalComparisonDividerPreservesZoomAndExitsOnNextPhoto() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let first = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        first.doubleTap()
+        let compare = app.buttons["photo-comparison"]
+        XCTAssertTrue(compare.waitForExistence(timeout: 15))
+        XCTAssertEqual(compare.label,"Compare original and edited photo")
+        let canvas = app.descendants(matching: .any)["photo-canvas"].firstMatch
+        app.buttons["zoom-options"].tap(); app.buttons["200%"].tap()
+        canvas.doubleTap()
+        let zoom = app.staticTexts["zoom-state"]
+        XCTAssertTrue(zoom.wait(for: \.label,toEqual: "200%",timeout: 10))
+        compare.tap()
+        let divider = app.descendants(matching: .any)["photo-comparison-divider"].firstMatch
+        XCTAssertTrue(divider.waitForExistence(timeout: 20))
+        let start = divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: 0.5))
+        let previousX = divider.frame.midX
+        start.press(forDuration: 0.15,thenDragTo: start.withOffset(CGVector(dx: 70,dy: 0)))
+        XCTAssertGreaterThan(divider.frame.midX,previousX + 20)
+        XCTAssertEqual(zoom.label,"200%")
+        app.buttons["next-photo"].tap()
+        XCTAssertTrue(app.staticTexts["current-photo-name"].wait(for: \.label,toEqual: "Sample-02.tiff",timeout: 10))
+        XCTAssertTrue(divider.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(compare.isSelected)
+    }
+}

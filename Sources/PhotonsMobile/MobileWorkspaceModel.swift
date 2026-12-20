@@ -35,9 +35,14 @@ final class MobileWorkspaceModel: ObservableObject {
     @Published var frame: MobileFrame?
     @Published var detailFrame: MobileDetailFrame?
     @Published var detailStatus = ""
+    @Published private(set) var isComparing = false
+    @Published private(set) var comparisonOriginal: CGImage?
+    @Published private(set) var comparisonDetail: MobileDetailFrame?
     @Published var thumbnails: [String: MobileFrame] = [:]
     @Published var previewErrors: [String: String] = [:]
-    @Published var plan: PanoramaPlan?
+    @Published var plan: PanoramaPlan? {
+        didSet { if plan != nil { stopComparison() } }
+    }
     @Published var manifest: PanoramaManifest?
     @Published var lccPositionNote: String?
     @Published var profiles: [LCCProfileSummary] = []
@@ -49,7 +54,9 @@ final class MobileWorkspaceModel: ObservableObject {
     @Published var progress: Double?
     @Published var error: String?
     @Published var output: URL?
-    @Published var showGrid = true
+    @Published var showGrid = true {
+        didSet { if showGrid { stopComparison() } }
+    }
     @Published var hdr = UserDefaults.standard.object(forKey: "photons.mobile.hdr") as? Bool ?? true
     let engine: MobileEngine
     init(engine: MobileEngine? = nil) {
@@ -87,12 +94,28 @@ final class MobileWorkspaceModel: ObservableObject {
         let size = CropGeometry(geometry: edit.geometry,source: ImageSize(width: photo.width,height: photo.height)).canvas
         return CGSize(width: size.width,height: size.height)
     }
+    func toggleComparison() {
+        if isComparing { stopComparison(); return }
+        guard active != nil, frame?.offlinePlaceholder == false, !showGrid, plan == nil, !selectionLoading, !busy else { return }
+        isComparing = true
+        render()
+    }
+
+    private func stopComparison() {
+        guard isComparing else { return }
+        isComparing = false
+        comparisonOriginal = nil
+        comparisonDetail = nil
+    }
+
     private func invalidateDetail(clearViewport: Bool = false) {
+        comparisonDetail = nil
         detailTask?.cancel(); detailRevision += 1; detailFrame = nil; detailStatus = ""
-        if clearViewport { viewport = nil }
+        if clearViewport { viewport = nil; stopComparison() }
     }
     func requestDetail(_ request: MobileDetailRequest?) {
         viewport = request
+        if request == nil { comparisonDetail = nil }
         detailTask?.cancel(); detailRevision += 1
         // The panorama workspace displays the analysis preview. Zooming must not start
         // a full source decode/composite; full-quality rendering belongs to export.
@@ -110,6 +133,14 @@ final class MobileWorkspaceModel: ObservableObject {
                 let result = try await engine.detail(photo,edit: values,hdr: mode,request: request)
                 guard !Task.isCancelled, ticket == detailRevision else { return }
                 detailFrame = result
+                // Both sides follow the same viewport and the existing memory limits.
+                // Decode sequentially so the second request sees the remaining budget.
+                if comparisonOriginal != nil {
+                    let original = try await engine.detail(photo,edit: values.disregardingParameters,
+                                                           hdr: mode,request: request)
+                    guard !Task.isCancelled, ticket == detailRevision else { return }
+                    if isComparing { comparisonDetail = original }
+                }
                 detailStatus = result.resolutionScale + 0.001 < min(1,request.scale)
                     ? L10n.tr("ipad.zoom.detailLimited",String(format: "%.0f",result.resolutionScale * 100)) : ""
             } catch is CancellationError { }
@@ -120,6 +151,7 @@ final class MobileWorkspaceModel: ObservableObject {
     private var panoramaExporting = false
 
     func beginPanorama() {
+        stopComparison()
         panoramaReturnToGrid = showGrid
         panoramaThumbnailIDs = visibleThumbnailIDs
         stopThumbnailLoading()
@@ -291,10 +323,27 @@ final class MobileWorkspaceModel: ObservableObject {
                 try await Task.sleep(for: .milliseconds(120))
                 let result = try await engine.frame(photo, edit: values, hdr: hdr)
                 guard !Task.isCancelled, ticket == generation else { return }
+                // Render neutral development in the same crop. The frame, histogram,
+                // edit history and export inputs always belong to the edited side.
+                if isComparing {
+                    do {
+                        let original = try await engine.frame(photo,edit: values.disregardingParameters,hdr: hdr)
+                        guard !Task.isCancelled, ticket == generation else { return }
+                        if isComparing { comparisonOriginal = original.image }
+                    } catch {
+                        guard !Task.isCancelled, ticket == generation else { return }
+                        if isComparing { stopComparison(); self.error = error.localizedDescription }
+                    }
+                }
                 frame = result; rendering = false
                 requestDetail(viewport)
             } catch is CancellationError { }
-            catch { if ticket == generation { rendering = false; self.error = error.localizedDescription } }
+            catch {
+                if ticket == generation {
+                    stopComparison()
+                    rendering = false; self.error = error.localizedDescription
+                }
+            }
         }
     }
     func automaticEdit(_ title: String, measure: (MobileEngine, MobilePhoto, EditModel) async throws -> EditModel) async {
@@ -611,6 +660,7 @@ final class MobileWorkspaceModel: ObservableObject {
     }
     func clearPreviewCache() async throws {
         guard !busy else { throw MobileError.message(L10n.tr("ipad.580e1a655542")) }
+        stopComparison()
         busy = true
         defer { busy = false; warmThumbnails() }
         previewTask?.cancel(); stopThumbnailLoading()

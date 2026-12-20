@@ -373,8 +373,24 @@ public struct MobileWorkspaceView: View {
             if let image = model.frame?.image {
                 MobilePhotoCanvas(image: image, hdr: model.hdr, identity: model.plan == nil ? (model.active?.id ?? "") : "panorama",
                                   fullSize: model.canvasSize,detail: model.detailFrame,detailStatus: model.detailStatus,
+                                  original: model.comparisonOriginal,originalDetail: model.comparisonDetail,
                                   onViewportChange: { model.requestDetail($0) },
                                   onNavigate: { model.movePhoto(by: $0, among: visiblePhotos) },guide: guide)
+                    .overlay(alignment: .topLeading) {
+                        if model.plan == nil, model.active != nil {
+                            Button { model.toggleComparison() } label: {
+                                Text("A/B").font(.caption.bold()).frame(minWidth: 44,minHeight: 44)
+                                    .background(.ultraThinMaterial,in: Circle())
+                            }
+                            .buttonStyle(.plain).foregroundStyle(model.isComparing ? Color.orange : .primary)
+                            .keyboardShortcut("y", modifiers: [])
+                            .accessibilityIdentifier("photo-comparison")
+                            .accessibilityLabel(L10n.tr("comparison.label"))
+                            .accessibilityAddTraits(model.isComparing ? .isSelected : [])
+                            .disabled(model.busy || model.selectionLoading || model.frame?.offlinePlaceholder == true)
+                            .padding(6)
+                        }
+                    }
                     .padding(20)
             } else { ContentUnavailableView(L10n.tr("ipad.defc2cfd9694"), systemImage: "photo") }
             if model.rendering { ProgressView().padding(16).background(.ultraThinMaterial, in: Capsule()).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding() }
@@ -407,6 +423,15 @@ struct MobileThumbnail: UIViewRepresentable {
 final class MobilePreviewSurface: UIView {
     private var presentedImage: CGImage?
     private var presentedHDR: Bool?
+    func clearImage() {
+        guard presentedImage != nil else { return }
+        presentedImage = nil
+        presentedHDR = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = nil
+        CATransaction.commit()
+    }
     func present(_ image: CGImage,hdr: Bool) {
         // A selection highlight redraw must not resubmit every unchanged thumbnail.
         guard presentedImage !== image || presentedHDR != hdr else { return }
