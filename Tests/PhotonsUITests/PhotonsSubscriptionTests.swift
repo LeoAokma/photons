@@ -22,6 +22,10 @@ final class PhotonsSubscriptionTests: XCTestCase {
         info["CFBundleVersion"] = "3"
         XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
         info["PhotonsOpenTestFlight"] = "0.4.5-3"
+        XCTAssertFalse(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["CFBundleVersion"] = "4"
+        XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
+        info["PhotonsOpenTestFlight"] = "0.4.5-4"
         XCTAssertTrue(PhotonsBilling.subscriptionsEnabled(in: info))
     }
 

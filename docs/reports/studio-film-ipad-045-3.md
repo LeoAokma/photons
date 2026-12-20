@@ -79,3 +79,13 @@ iPad 导入使用本地副本，外接盘不作为长期引用。离线占位仅
 本次 M5 模拟器 xcodebuild test 的对照状态和几何、竖幅 RAW 预览、高清细节、200% 缩放拖动分隔线与切图退出共 4 项通过。
 
 未在物理设备测试高动态范围屏幕或内存压力。本项只影响显示，单独回退不更改图库。
+
+## REL-01a 同步本地 Mac 和 iPad 测试包至 0.4.5（3）并限定免订阅导出
+
+iPad 上次分发仍为 0.4.4（1）。更新 iPad 工程和本地 Mac Info，PhotonsSubscriptions 与 testflight.py 仅在明确标记且版本构建相匹配时保留内测免订阅，未标记或错号仍正常检查。
+
+依赖 ENC-03 6b086fc7 和 PAD-04 3badd8fa。本仓库原创，未移植其他 PR 或 issue。
+
+本次 M5 模拟器 xcodebuild test 的开放导出、接片导出、TIFF、DNG、RAW 白平衡控件和导入历史共 6 项通过。Mac PhotonsSubscriptionTests、FilmInspectorTests、LibraryPreviewUpgradeTests、SourceVolumeMonitorTests 共 18 项通过。plutil 及 Python 正确、错号与无标记检查通过。
+
+仅更新 iPad TestFlight，Mac 只本地安装。此步不代表已上传。已使用的构建号不可重复提交，回退仅针对后续包。

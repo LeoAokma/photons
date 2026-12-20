@@ -15,7 +15,7 @@ public enum PhotonsBilling {
         #if os(macOS)
         if marker == "0.4.4-2" || marker == "0.4.5-1" || marker == "0.4.5-2" { return false }
         #endif
-        return marker != "0.4.4-1"
+        return marker != "0.4.4-1" && marker != "0.4.5-3"
     }
 
     public static var omniSuffix: String { enabled ? " · Omni" : "" }
