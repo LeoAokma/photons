@@ -2163,8 +2163,13 @@ public struct LightGroup: Sendable, Equatable, Codable {
         return (Float(r), Float(g), Float(b))
     }
 
+    /// 801 — the clamp is the slider's full 2000…50000 K range. Above 15000 K the existing `t > 66`
+    /// branch continues continuously and monotonically (≤15000 K is bit-identical to before), so the
+    /// solver's linear-light curve is no longer flat from 15000 K to 50000 K. `whiteBalanceGains`
+    /// still clamps its own request at 12000 K, so its encoded fit is untouched; the mask path and
+    /// `WhiteBalanceSolver` read `planckianRGB` through `linearWhite` and use the full extension.
     static func planckianRGB(_ kelvin: Double) -> (Double, Double, Double) {
-        let t = min(max(kelvin, 1000), 15000) / 100
+        let t = min(max(kelvin, 1000), 50000) / 100
         var r: Double, g: Double, b: Double
         if t <= 66 {
             r = 255
