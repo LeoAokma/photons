@@ -1029,3 +1029,10 @@
 "用选中的 {0} 张照片合成全景" = "Stitch a panorama from the selected {0} photos";
 "{0} 张照片 · 输出 {1} × {2} · 视角 {3}° × {4}° · 对齐 {5} px" = "{0} photos · Output {1} × {2} · View {3}° × {4}° · Align {5} px";
 "预览由降采样照片实时生成；合成结果是 16-bit 场景线性 DNG，写入照片库后可直接显影编辑。" = "Preview updates live from downsampled photos. The result is a 16-bit scene-linear DNG in your library, ready for develop editing.";
+
+"红色：检测到的鬼影" = "Red: detected ghosting";
+"无法合成 HDR" = "Cannot merge HDR";
+"请确认选中的 DNG 是同一场景、同一尺寸的包围曝光。" = "Make sure the selected DNGs are bracketed exposures of the same scene at the same size.";
+"预览 {0} × {1}，鬼影占 {2}%" = "Preview {0} × {1}, ghosting {2}%";
+"预览 {0} × {1}，未去鬼影" = "Preview {0} × {1}, deghosting off";
+"预览由降采样照片实时生成；红色标示当前去鬼影档位检测到的鬼影位置。合成结果是 16-bit 场景线性 DNG，写入照片库后可直接显影编辑。" = "Preview is generated live from downsampled photos; red marks the ghosting detected at the current deghost level. The merge result is a 16-bit scene-linear DNG that joins the library ready to develop.";
