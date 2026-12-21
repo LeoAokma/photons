@@ -228,7 +228,7 @@ extension Catalog {
 
     /// One `UPDATE … IN (…)` per chunk: a 10k library must not be 10k transactions (the same rule
     /// `setRating(_:forAssets:)` follows).
-    private static func setMissing(_ missing: Bool, ids: [String], in db: Database) throws {
+    static func setMissing(_ missing: Bool, ids: [String], in db: Database) throws {
         guard !ids.isEmpty else { return }
         for chunk in stride(from: 0, to: ids.count, by: 400).map({ Array(ids[$0 ..< min($0 + 400, ids.count)]) }) {
             let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")

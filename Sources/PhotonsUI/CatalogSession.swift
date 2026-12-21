@@ -449,10 +449,44 @@ public final class CatalogSession {
 
     private var catalog: Catalog?
     @ObservationIgnored private var sourceMonitor: SourceVolumeMonitor?
+    @ObservationIgnored private var relinkProgress: Progress?
 
     func reconnectSourceRoot(id: String, completion: @escaping @MainActor (Error?) -> Void) {
         guard let sourceMonitor else { completion(SourceConnectionError.unavailable); return }
         sourceMonitor.reconnect(id, completion: completion)
+    }
+
+    /// File verification runs separately from the volume notification queue.
+    /// The catalog serializes only the final change with reconnect and unmount.
+    func relinkSourceRoot(id: String, to folder: URL, progress: Progress,
+                          confirm: @MainActor (SourceRelinkPlan) async -> Bool) async throws {
+        guard let catalog, relinkProgress == nil else { throw SourceRelinkError.changed }
+        relinkProgress = progress
+        defer { if relinkProgress === progress { relinkProgress = nil } }
+        do {
+            let plan = try await Task.detached(priority: .userInitiated) {
+                try catalog.prepareSourceRelink(id: id, to: folder, progress: progress)
+            }.value
+            guard self.catalog === catalog, !progress.isCancelled else { throw CancellationError() }
+            if plan.missingCount > 0 || plan.unverifiedCount > 0 {
+                guard await confirm(plan) else { throw CancellationError() }
+            }
+            guard self.catalog === catalog, !progress.isCancelled else { throw CancellationError() }
+            let missing = try await Task.detached(priority: .userInitiated) {
+                try plan.apply()
+                return try? catalog.missingOriginalCount()
+            }.value
+            guard self.catalog === catalog else { throw CancellationError() }
+            reload()
+            lastAvailability?.offlineRoots = offlineSourceIDs.count
+            if let missing { lastAvailability?.missing = missing }
+            lastAvailabilityError = nil
+        } catch {
+            guard self.catalog === catalog, !progress.isCancelled, !(error is CancellationError)
+            else { throw CancellationError() }
+            sourceConnectionsChanged(error)
+            throw error
+        }
     }
 
     private func sourceConnectionsChanged(_ error: Error?) {
@@ -518,6 +552,8 @@ public final class CatalogSession {
     /// library, the connection status and all bookmarks for the next launch.
     func closeForDiskRelease() throws {
         guard let catalog else { return }
+        relinkProgress?.cancel()
+        relinkProgress = nil
         endToolSession()
         flushPendingFilterSave()
         if let cache = thumbnailCache {
@@ -577,6 +613,8 @@ public final class CatalogSession {
 
     public func open(_ url: URL) throws {
         let c = try Catalog.open(at: url)
+        relinkProgress?.cancel()
+        relinkProgress = nil
         previewUpgrade?.cancel()
         previewUpgrade = nil
         offlineSourceIDs = []

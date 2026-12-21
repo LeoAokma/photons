@@ -5,6 +5,65 @@ import PhotonsCatalog
 
 @MainActor
 final class SourceVolumeMonitorTests: XCTestCase {
+    func testRelinkChangesLocationWhileKeepingSelectionAndOtherOfflineFolders() async throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: tmp) }
+        let old = tmp.appendingPathComponent("Camera", isDirectory: true)
+        let new = tmp.appendingPathComponent("Backup", isDirectory: true)
+        let other = tmp.appendingPathComponent("Other", isDirectory: true)
+        let library = tmp.appendingPathComponent("Test.photonslibrary")
+        try fm.createDirectory(at: old.appendingPathComponent("Day"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: other, withIntermediateDirectories: true)
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/small-rggb.dng")
+        try fm.copyItem(at: fixture, to: old.appendingPathComponent("Day/image.dng"))
+        try fm.copyItem(at: fixture, to: old.appendingPathComponent("extra.dng"))
+        let catalog = try Catalog.create(at: library)
+        defer { try? fm.removeItem(at: catalog.layout.cacheDirectory) }
+        _ = try ImportService(catalog: catalog).run(sources: [old], options: ImportOptions(skipDuplicates: false))
+        let id = try XCTUnwrap(catalog.roots().first?.id)
+        let sibling = try catalog.ensureRoot(for: other, mode: .reference)
+        let session = CatalogSession(remembersRecentLibrary: false)
+        try session.open(library)
+        defer { try? session.closeForDiskRelease() }
+        session.selectFolder(rootID: id, path: "Day")
+        let selected = session.selectedFolders
+        let anchor = try XCTUnwrap(session.anchorID)
+        try fm.copyItem(at: old, to: new)
+        try fm.removeItem(at: old)
+        try session.catalogForTransfer().volumeDidUnmount(at: tmp)
+        session.reload()
+        XCTAssertTrue(session.anchorSourceOffline)
+        let before = session.sourceConnectionRevision
+        let offline = try XCTUnwrap(session.roots.first { $0.id == id })
+        try fm.removeItem(at: new.appendingPathComponent("extra.dng"))
+        do {
+            try await session.relinkSourceRoot(id: id, to: new, progress: Progress(totalUnitCount: -1)) { plan in
+                XCTAssertEqual(plan.missingCount, 1)
+                return false
+            }
+            XCTFail("Declining a partial relink should keep the old root")
+        } catch is CancellationError {}
+        XCTAssertTrue(session.anchorSourceOffline)
+        XCTAssertEqual(try catalog.root(id: id), offline)
+        try fm.copyItem(at: fixture, to: new.appendingPathComponent("extra.dng"))
+        let window = TestWindows.make(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500))
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        await BrowserPaneController.relink(offline, to: new, in: session, window: window)
+        XCTAssertNil(session.lastAvailabilityError)
+        XCTAssertEqual(session.lastAvailability?.missing, 0)
+        XCTAssertEqual(session.sourceConnectionRevision, before + 1)
+        XCTAssertEqual(session.anchorID, anchor)
+        XCTAssertEqual(session.selectedFolders, selected)
+        XCTAssertEqual(session.roots.first { $0.id == id }?.displayName, "Backup")
+        XCTAssertEqual(session.roots.first { $0.id == sibling.id }?.status, .offline)
+        XCTAssertEqual(session.lastAvailability?.offlineRoots, 1)
+        XCTAssertEqual(session.currentPhotoURL?.resolvingSymlinksInPath(),
+                       new.appendingPathComponent("Day/image.dng").resolvingSymlinksInPath())
+    }
+
     func testFinderUnmountKeepsSelectionUntilExplicitReconnect() async throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmp) }

@@ -8,13 +8,13 @@ import CryptoKit
 /// `quickHash` never decides identity — it only lets a re-scan skip reading a file whose size,
 /// mtime and both ends are unchanged.
 public enum FileHasher {
-    public static func sha256(of url: URL, chunkSize: Int = 4 << 20) throws -> String {
+    public static func sha256(of url: URL, chunkSize: Int = 4 << 20, progress: Progress? = nil) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()
         while true {
-            let data = handle.readData(ofLength: chunkSize)
-            if data.isEmpty { break }
+            guard progress?.isCancelled != true else { throw CancellationError() }
+            guard let data = try handle.read(upToCount: chunkSize), !data.isEmpty else { break }
             hasher.update(data: data)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()

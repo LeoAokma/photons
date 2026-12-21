@@ -80,6 +80,29 @@ final class FolderTreeTests: XCTestCase {
 
     private var tree: [BrowserPaneController.FolderTreeRow] { controller.folderTreeRows }
 
+    func testRelinkMenuOnlyOnDisconnectedRootUsesClickedRow() throws {
+        func relinkItem(at row: Int) -> NSMenuItem? {
+            controller.menuRowOverride = row
+            controller.menuNeedsUpdate(controller.sourceTreeMenu)
+            return controller.sourceTreeMenu.items.first { $0.identifier?.rawValue == "source.relink" }
+        }
+        let catalog = try session.catalogForTransfer()
+        controller.selectFolderRow(rootID: root.id, path: "day2")
+        XCTAssertNil(relinkItem(at: try XCTUnwrap(tree.firstIndex { $0.rootID == root.id && $0.path.isEmpty })))
+        try catalog.volumeDidUnmount(at: tmp)
+        session.reload()
+        controller.refresh()
+        let index = try XCTUnwrap(tree.firstIndex { $0.rootID == root.id && $0.path.isEmpty })
+        let relink = try XCTUnwrap(relinkItem(at: index))
+        XCTAssertTrue(relink.target === controller)
+        XCTAssertNotNil(relink.action)
+        XCTAssertEqual(relink.representedObject as? String, root.id)
+        XCTAssertTrue(["重新链接…", "Relink…"].contains(relink.title))
+        XCTAssertTrue(tree.contains { $0.path == "day2" })
+        for row in tree.indices where row != index { XCTAssertNil(relinkItem(at: row)) }
+        XCTAssertNil(relinkItem(at: -1))
+    }
+
     func testOfflineRootButtonReconnectsOnlyThatFolderWithoutSelectingIt() async throws {
         let catalog = try session.catalogForTransfer()
         let folder = tmp.appendingPathComponent("M10P", isDirectory: true)

@@ -1501,6 +1501,14 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
 
         if let target = menuFolderTarget {
             menu.addItem(.separator())
+            if target.isRoot, item?.status == .offline {
+                let relink = NSMenuItem(title: L10n.tr("source.relink"),
+                                        action: #selector(folderMenuRelink(_:)), keyEquivalent: "")
+                relink.identifier = .init("source.relink")
+                relink.target = self
+                relink.representedObject = target.rootID
+                menu.addItem(relink)
+            }
             if let url = session?.folderURL(rootID: target.rootID, path: target.path) {
                 let reveal = NSMenuItem(title: L10n.tr("1280364b7f84"), action: #selector(folderMenuReveal(_:)), keyEquivalent: "")
                 reveal.target = self
@@ -1523,7 +1531,65 @@ public final class BrowserPaneController: NSViewController, NSTableViewDataSourc
 
     // MARK: 文件夹的右键菜单（379 「从照片库移除此文件夹…」）
 
-    /// The words this verb shows — one copy, so the menu title and the alert cannot disagree.
+    @objc private func folderMenuRelink(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let session, let window = view.window,
+              let root = session.roots.first(where: { $0.id == id && $0.status == .offline }),
+              root.managementMode == .reference else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = L10n.tr("source.relinkPrompt")
+        panel.message = L10n.tr("source.relinkChoose", root.pathHint)
+        Task { @MainActor in
+            guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url,
+                  session.roots.contains(root) else { return }
+            await Self.relink(root, to: url, in: session, window: window)
+        }
+    }
+
+    static func relink(_ root: SourceRoot, to folder: URL, in session: CatalogSession,
+                       window: NSWindow) async {
+        let progress = Progress(totalUnitCount: -1)
+        let bar = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 280, height: 16))
+        bar.observedProgress = progress
+        let sheet = NSAlert()
+        sheet.messageText = L10n.tr("source.relinkChecking", root.displayName)
+        sheet.informativeText = folder.path
+        sheet.accessoryView = bar
+        let cancel = sheet.addButton(withTitle: L10n.tr("2cd0f3be8738"))
+        cancel.keyEquivalent = "\u{1b}"
+        cancel.target = progress
+        cancel.action = #selector(Progress.cancel)
+        sheet.beginSheetModal(for: window, completionHandler: nil)
+        func endProgress() {
+            if sheet.window.sheetParent === window { window.endSheet(sheet.window, returnCode: .stop) }
+        }
+        do {
+            try await session.relinkSourceRoot(id: root.id, to: folder, progress: progress) { plan in
+                endProgress()
+                let alert = NSAlert()
+                alert.messageText = L10n.tr("source.relinkConfirm")
+                var details = [folder.path]
+                if plan.missingCount > 0 { details.append(L10n.tr("source.relinkPartial", String(plan.missingCount))) }
+                if plan.unverifiedCount > 0 { details.append(L10n.tr("source.relinkUnverified", String(plan.unverifiedCount))) }
+                alert.informativeText = details.joined(separator: "\n\n")
+                alert.addButton(withTitle: L10n.tr("2cd0f3be8738"))
+                alert.addButton(withTitle: L10n.tr("source.relinkPrompt"))
+                return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
+            }
+            endProgress()
+        } catch {
+            endProgress()
+            guard !(error is CancellationError) else { return }
+            let alert = NSAlert()
+            alert.messageText = L10n.tr("source.relinkFailed")
+            alert.informativeText = error.localizedDescription
+            alert.beginSheetModal(for: window, completionHandler: nil)
+        }
+    }
+
     @objc private func folderMenuReveal(_ sender: NSMenuItem) {
         guard let url = sender.representedObject as? URL else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
