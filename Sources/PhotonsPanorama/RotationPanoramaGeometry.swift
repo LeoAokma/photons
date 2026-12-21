@@ -23,26 +23,33 @@ public struct RotationPanoramaSource: Codable, Equatable, Sendable {
     public let width: Int
     public let height: Int
     public let isRAW: Bool
+    /// 显示坐标系下的水平视场角（已按 EXIF 方向旋转后的宽度计算）。
     public let initialHFOVDegrees: Double
+    /// 像素焦距。像素焦距是旋转不变量：orientation 5–8 交换宽高后保持不变，
+    /// 只由原始（未旋转）像素尺寸 + 35mm 等效焦距（或 fallback 显示宽度）确定。
+    public let focalPixels: Double
     public let focalFromEXIF: Bool
 
     private var fileSize: Int64?
     private var fileMTime: Double?
 
     public init(url: URL, width: Int, height: Int, isRAW: Bool,
-                initialHFOVDegrees: Double, focalFromEXIF: Bool) {
+                initialHFOVDegrees: Double, focalFromEXIF: Bool,
+                focalPixels: Double? = nil) {
         self.url = url
         self.width = width
         self.height = height
         self.isRAW = isRAW
         self.initialHFOVDegrees = initialHFOVDegrees
+        self.focalPixels = focalPixels
+            ?? RotationPanoramaGeometry.focalPixels(width: width, hfovDegrees: initialHFOVDegrees)
         self.focalFromEXIF = focalFromEXIF
         self.fileSize = nil
         self.fileMTime = nil
     }
 
     enum CodingKeys: String, CodingKey {
-        case url, width, height, isRAW, initialHFOVDegrees, focalFromEXIF
+        case url, width, height, isRAW, initialHFOVDegrees, focalPixels, focalFromEXIF
     }
 
     public init(from decoder: Decoder) throws {
@@ -52,6 +59,9 @@ public struct RotationPanoramaSource: Codable, Equatable, Sendable {
         self.height = try c.decode(Int.self, forKey: .height)
         self.isRAW = try c.decode(Bool.self, forKey: .isRAW)
         self.initialHFOVDegrees = try c.decode(Double.self, forKey: .initialHFOVDegrees)
+        let decodedFocal = try c.decodeIfPresent(Double.self, forKey: .focalPixels)
+        self.focalPixels = decodedFocal
+            ?? RotationPanoramaGeometry.focalPixels(width: width, hfovDegrees: initialHFOVDegrees)
         self.focalFromEXIF = try c.decode(Bool.self, forKey: .focalFromEXIF)
         self.fileSize = nil
         self.fileMTime = nil
@@ -64,13 +74,14 @@ public struct RotationPanoramaSource: Codable, Equatable, Sendable {
         try c.encode(height, forKey: .height)
         try c.encode(isRAW, forKey: .isRAW)
         try c.encode(initialHFOVDegrees, forKey: .initialHFOVDegrees)
+        try c.encode(focalPixels, forKey: .focalPixels)
         try c.encode(focalFromEXIF, forKey: .focalFromEXIF)
     }
 
     public static func == (lhs: RotationPanoramaSource, rhs: RotationPanoramaSource) -> Bool {
         lhs.url == rhs.url && lhs.width == rhs.width && lhs.height == rhs.height
             && lhs.isRAW == rhs.isRAW && lhs.initialHFOVDegrees == rhs.initialHFOVDegrees
-            && lhs.focalFromEXIF == rhs.focalFromEXIF
+            && lhs.focalPixels == rhs.focalPixels && lhs.focalFromEXIF == rhs.focalFromEXIF
     }
 
     private static let rawExtensions: Set<String> = [
@@ -117,6 +128,7 @@ public struct RotationPanoramaSource: Codable, Equatable, Sendable {
         let isRAW = isRawURL(url)
         var width = 0
         var height = 0
+        var orientation = 1
         var focal35: Double? = focal35mmOverride
 
         if isRAW {
@@ -140,10 +152,7 @@ public struct RotationPanoramaSource: Codable, Equatable, Sendable {
             }
             width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
             height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-            let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-            if [5, 6, 7, 8].contains(orientation) {
-                swap(&width, &height)
-            }
+            orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
             if focal35 == nil {
                 let exif = (properties[kCGImagePropertyExifDictionary] as? [String: Any]) ?? [:]
                 focal35 = focal35mmFromEXIF(exif)
@@ -154,21 +163,37 @@ public struct RotationPanoramaSource: Codable, Equatable, Sendable {
             throw PanoramaFailure("源图尺寸无效：\(name)")
         }
 
+        // 像素焦距是旋转不变量：先按未旋转像素尺寸与 35mm 等效焦距确定 focalPixels，
+        // 再按 EXIF 方向交换显示宽高；显示 HFOV 由旋转后的显示宽度 + 同一 focalPixels 反算。
+        let originalWidth = width
+        if [5, 6, 7, 8].contains(orientation) {
+            swap(&width, &height)
+        }
+
         let initialHFOV: Double
+        let focalPixels: Double
         let fromEXIF: Bool
         if let f35 = focal35, f35.isFinite, f35 > 0 {
-            let hfov = 2.0 * atan(18.0 / f35) * 180.0 / .pi
-            initialHFOV = min(150.0, max(10.0, hfov))
+            let rawHFOV = 2.0 * atan(18.0 / f35) * 180.0 / .pi
+            let landscapeHFOV = min(150.0, max(10.0, rawHFOV))
+            focalPixels = RotationPanoramaGeometry.focalPixels(width: originalWidth,
+                                                               hfovDegrees: landscapeHFOV)
+            let displayHFOV = RotationPanoramaGeometry.hfovDegrees(width: width,
+                                                                    focalPixels: focalPixels)
+            initialHFOV = min(150.0, max(10.0, displayHFOV))
             fromEXIF = true
         } else {
             let assumed = assumedHFOVDegrees.isFinite ? assumedHFOVDegrees : 50.0
             initialHFOV = min(150.0, max(10.0, assumed))
+            focalPixels = RotationPanoramaGeometry.focalPixels(width: width,
+                                                               hfovDegrees: initialHFOV)
             fromEXIF = false
         }
 
         var result = RotationPanoramaSource(url: url, width: width, height: height,
                                             isRAW: isRAW, initialHFOVDegrees: initialHFOV,
-                                            focalFromEXIF: fromEXIF)
+                                            focalFromEXIF: fromEXIF,
+                                            focalPixels: focalPixels)
         result.fileSize = Int64(size)
         result.fileMTime = mtime
         return result
