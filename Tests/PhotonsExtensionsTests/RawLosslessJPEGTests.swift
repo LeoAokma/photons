@@ -213,6 +213,13 @@ final class RawLosslessJPEGTests: XCTestCase {
         let single = [UInt16](repeating: 0, count: 16 * 4)
         let singleTables = RawLosslessJPEG.buildTables([single], width: 16, height: 4, components: 1)
         try roundTrip(single, width: 16, height: 4, tables: singleTables)
+        // Also decode the category-16 tile through the production SOF3 decoder, not only the
+        // spec-written test decoder above.
+        let singleBytes = single.withUnsafeBufferPointer {
+            RawLosslessJPEG.encode($0, width: 16, height: 4, components: 1, tables: singleTables)
+        }
+        let production = try SOF3.decode(singleBytes, expectWidth: 16, expectHeight: 4)
+        XCTAssertEqual(production, single, "生产 SOF3 解码器 category 16 往返不一致")
     }
 }
 
