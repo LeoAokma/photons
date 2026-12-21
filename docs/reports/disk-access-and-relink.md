@@ -5,8 +5,8 @@
 | 编号 | 可独立验收的改动 | 依赖 | 提交 |
 | --- | --- | --- | --- |
 | PH-01 | 关闭图库或退出时安全释放磁盘访问 | 基线 | `2a83ccc3` |
-| PH-02 | 离线引用根可右键重新链接到新位置 | 原有离线功能，复用 PH-01 的关闭检查 | 本节所在提交 |
-| PH-03 | 本地 Mac 版本从 0.4.5（4）加到（5） | PH-01、PH-02 | 待完成 |
+| PH-02 | 离线引用根可右键重新链接到新位置 | 原有离线功能，复用 PH-01 的关闭检查 | `2d5b52bc` |
+| PH-03 | 本地 Mac 版本从 0.4.5（4）加到（5） | PH-01、PH-02 | 本节所在提交 |
 | PH-03-local | 核验安装包、备份旧版、替换并启动 | PH-03 | 待完成 |
 
 ## PH-01　关闭时释放磁盘访问
@@ -26,3 +26,9 @@
 - PhotonsCatalog/SourceRelink 按相对路径核对原片，包括折叠堆栈、独立导入和虚拟副本。每个相对路径只读取一次。Hashing 按块检查取消并处理读取错误。已占用的新目录、越界符号链接、全部缺失或同名内容不同均拒绝。部分缺失、Lightroom 迁移时没有可核对内容的原片须先确认，默认取消。大目录全量比对 SHA-256 需要时间，后台显示进度。
 - 提交前重新核对目录身份和图库快照。在一个事务里更新原根的名称、位置、卷 UUID、书签、连接状态和对应缺失标记。沿用原照片 ID、显影、历史、相册和评分，原片不移动、不重导。CatalogSession 刷新当前选择，不重连其他盘。保留目录内部结构是必要条件，单个改名文件沿用原有查找功能。取消或校验失败时仍可重新连接旧目录。
 - 本轮使用 `PHOTONS_TEST_RELINK_VOLUME` 指向新挂载的临时 HFS+ 卷，执行 `PHOTONS_TEST_RAW="$PWD/Tests/Fixtures/small-rggb.dng" PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter 'SourceRootRelinkTests|SourceAccessTests|SourceVolumeMonitorTests|FolderTreeTests|FolderRemovalTests|MissingFilesTests|MissingFilesUITests|LightroomMigrationTests|IndependentImportTests|ImportUITests|FileHasherTests'`，界面 63、图库 36 项通过，缺可选 Lightroom 样本跳过 1 项。SourceRootRelinkTests 验证不同卷、重新打开、取消、拒绝错片和等待确认时的变更。FolderTreeTests 与 SourceVolumeMonitorTests 覆盖菜单、进度界面、拒绝部分匹配、保持照片选择及其他离线根状态。临时卷正常卸载。`git diff --cached --check` 通过。未操作真实照片目录，未测试实体拔盘、全量或 iPad。回退代码不会还原用户已确认的新路径。
+
+## PH-03　Mac Local 0.4.5（5）
+
+依赖 PH-01（`2a83ccc3`）与 PH-02（`2d5b52bc`）。`scripts/App-Info.plist` 的 Mac 构建号从 4 加到 5，小版本仍为 0.4.5。本机原（4）Local 包有显式测试导出标记。PhotonsSubscriptions 仅在 macOS 的 `com.nousresearch.photons` 包内允许显式匹配新版本的本地测试配置。未标记构建、商店标识及 iPad 不变。未修改上传流程或上传。
+
+- 本次 `plutil -lint scripts/App-Info.plist` 通过。以 PH-01 的小型 DNG 与中文环境执行 `swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|ApplicationPreferencesTests|SourceRootRelinkTests|SourceVolumeMonitorTests|SourceAccessTests|LibraryPreviewUpgradeTests|BackgroundTaskCancellationTests|NativeTrafficLightsTests|FolderTreeTests|InspectorMetadataTests|RecentLibraryUITests'`，界面 78、图库 15 项通过，无跳过。包括新旧标记、错误版本、商店包边界、预览、窗口、离线、重连和重新链接的回归。未测实际支付、全量或 iPad。回退需另行恢复旧版应用，安装结果在 PH-03-local 记录。
