@@ -116,7 +116,6 @@ public enum RotationPanoramaRegistration {
             throw PanoramaFailure("灰度图数量与源图数量不一致")
         }
 
-        let workLong = min(2048, max(512, options.workLongSide))
         var workW = [Int](repeating: 1, count: n)
         var workH = [Int](repeating: 1, count: n)
         var f0 = [Double](repeating: 1, count: n)
@@ -128,10 +127,13 @@ public enum RotationPanoramaRegistration {
             }
             workW[i] = w
             workH[i] = h
-            let scale = min(1.0, Double(workLong) / Double(max(sources[i].width, sources[i].height)))
-            _ = scale
-            let hfov = sources[i].initialHFOVDegrees
-            f0[i] = (Double(w) / 2.0) / tan(hfov * .pi / 360.0)
+            // 缩放源的不变量像素焦距到工作分辨率，不经过 initialHFOV 反推。
+            let sourceWidth = sources[i].width
+            let sourceFocal = sources[i].focalPixels
+            guard sourceWidth > 0, sourceFocal.isFinite, sourceFocal > 0 else {
+                throw PanoramaFailure("源焦距无效：\(sources[i].url.lastPathComponent)")
+            }
+            f0[i] = sourceFocal * Double(w) / Double(sourceWidth)
         }
 
         // Feature detection + descriptors.
