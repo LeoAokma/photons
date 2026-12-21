@@ -153,14 +153,17 @@ kernel void s3_10_sharpen_pack(texture2d<float, access::read> lum [[texture(0)]]
     // cheap: the frame-wide version moved eleven million texels at stride four and cost 4 ms of a
     // 5.5 ms stage.
     //
-    // 191 — `q` is `4 image pixels` converted to canvas pixels (`RenderGraph`: `max(2, round(4·S))`),
-    // and the plane's stride is one texel per `p` canvas px (`max(1, round(2·S))`), so `b = q/p` is 2
-    // at S = 1 (the hard-coded 2 × 2 this pass has always read, byte for byte) and 2 at 2× (q = 8 over
-    // p = 4), i.e. the window is the same 4 image pixels in both. Blocks are indexed in **plane**
-    // texels: block `i` starts at `i·b` (not at `p·i`), which is what keeps the window one physical
-    // size when `q` is not a multiple of `p` — `b = q/p` rounded down, so the effective window is
-    // `b·p` canvas px, never less than `p`. At a fit scale `q` bottoms out at its own floor of two
-    // canvas pixels, so the window is wider in image pixels there — the same statement 191 made.
+    // 191 — `q` is `4 image pixels` converted to canvas pixels, and the plane's stride is one texel
+    // per `p` canvas px (`max(1, round(2·S))`), so `b = q/p` is 2 at S = 1 (the hard-coded 2 × 2 this
+    // pass has always read, byte for byte) and 2 at 2× (q = 8 over p = 4), i.e. the window is the same
+    // 4 image pixels in both.
+    //
+    // 802 — RenderGraph now passes `q = qEff = p · max(1, q_target / p)`, i.e. already quantised down
+    // to a multiple of the plane stride `p`. So `b = max(1, q/p)` is exact and one bounds texel covers
+    // `b × b` plane texels = `b·p = q` canvas px per axis. Blocks are indexed in **plane** texels:
+    // block `i` starts at `i·b`, which is canvas `i·b·p = i·q`. The bounds grid is
+    // `ceil(canvasW/q) × ceil(canvasH/q)`, the same q applied by `s3_10_sharpen_apply`'s `uv`
+    // (`q · boundsW` in the denominator) — pack, bounds size and apply share one block width.
     int hw = (p.b.x + p.d.z - 1) / max(p.d.z, 1), hh = (p.b.y + p.d.z - 1) / max(p.d.z, 1);
     int b = max(1, p.b.z / max(p.d.z, 1));
     int x = int(gid.x) * b, y = int(gid.y) * b;
@@ -432,6 +435,9 @@ kernel void s3_10_sharpen_apply(texture2d<float, access::read> src [[texture(0)]
     // pixel below the dark end of its own block (`lo ≤ I`, so the bound is always ≤ 0 and the positive
     // side is unchanged). This is what stops a dark pixel next to a bright block from being crushed to
     // 0 and clipped into a pure-black strip by the output clamp below.
+    // 802 — `q` is the p-aligned block width `qEff = b·p` passed by RenderGraph: one bounds texel per
+    // `q × q` canvas px. `p.c.x/y` = ceil(canvasW/q), ceil(canvasH/q), so the denominator below is
+    // the q-scaled canvas extent and matches `s3_10_sharpen_pack`'s `b`-texel block grid 1:1.
     int q = max(p.b.z, 1);
     float2 uv = float2((float(x) + 0.5) / (float(q) * float(p.c.x)),
                        (float(y) + 0.5) / (float(q) * float(p.c.y)));
