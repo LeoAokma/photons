@@ -36,6 +36,7 @@ import Foundation
 public enum CoreMLError: Error, CustomStringConvertible {
     case cannotLoad(String)
     case wrongInputShape(name: String, expected: [Int], got: [Int])
+    case badInput(String)
     case predictionFailed(String)
     case badOutput(String)
 
@@ -44,6 +45,7 @@ public enum CoreMLError: Error, CustomStringConvertible {
         case .cannotLoad(let m): return "cannot load the Core ML model: \(m)"
         case .wrongInputShape(let n, let e, let g):
             return "model input \(n) expects \(e), the caller supplied \(g)"
+        case .badInput(let m): return "bad denoiser input: \(m)"
         case .predictionFailed(let m): return "Core ML prediction failed: \(m)"
         case .badOutput(let m): return "unexpected model output: \(m)"
         }
@@ -203,8 +205,15 @@ public final class CoreMLDenoiser {
     ) throws {
         let T = planeSide
         let W = T * 2
-        precondition(window == W, "window must be \(W) mosaic pixels, got \(window)")
-        precondition(shot.count == 4 && read.count == 4, "need 4 noise pairs")
+        guard window == W else {
+            throw CoreMLError.badInput("window must be \(W) mosaic pixels, got \(window)")
+        }
+        guard DenoisePipeline.isValidNoiseCoefficients(shot),
+              DenoisePipeline.isValidNoiseCoefficients(read) else {
+            throw CoreMLError.badInput(
+                "need 4 finite noise coefficients in 0...1 for both shot and read "
+                + "(R, G, B, G), got shot=\(shot.count) read=\(read.count)")
+        }
 
         packAndSigma(mosaic, into: planes, shot: shot, read: read)
 

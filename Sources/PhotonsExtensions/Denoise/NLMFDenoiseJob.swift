@@ -125,7 +125,8 @@ public struct NLMFDenoiseJob: Sendable {
     /// - `crop: 4`: discard the unreliable border of each tile, in **plane** pixels
     ///   (8 mosaic pixels). A tile's edge is a seam, and two differently-anchored
     ///   grids disagree there at 9× the interior rate at 0–1 px. 4 removes most of
-    ///   the visible artefact.
+    ///   the visible artefact; adjacent kept windows overlap by 16 mosaic px and
+    ///   are blended by edge distance.
     /// - `strength`: left `nil` — the library derives it from the frame's measured
     ///   noise (`NLMFStrength`), because one value cannot suit ISO 800 and ISO 3200.
     ///   1.0 hands the product to the model's own field with no margin; the derived

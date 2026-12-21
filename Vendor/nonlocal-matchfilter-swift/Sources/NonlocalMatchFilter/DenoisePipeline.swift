@@ -195,6 +195,7 @@ public enum PipelineError: Error, CustomStringConvertible {
     case notCFA(String)
     case decode(String)
     case badMosaic(String)
+    case badNoise(String)
     case write(String)
     case outputMissing(String)
 
@@ -203,13 +204,111 @@ public enum PipelineError: Error, CustomStringConvertible {
         case .notCFA(let f): return "\(f) has no CFA plane (already demosaiced?)"
         case .decode(let m): return "decode: \(m)"
         case .badMosaic(let m): return "bad mosaic: \(m)"
+        case .badNoise(let m): return "bad noise: \(m)"
         case .write(let m): return "write: \(m)"
         case .outputMissing(let p): return "output not written: \(p)"
         }
     }
 }
 
+/// Tile placement for one frame: where each model window sits and which
+/// pixels of that window survive the interior-edge crop and get accumulated.
+public struct DenoiseTileLayout: Sendable, Equatable {
+    public struct Tile: Sendable, Equatable {
+        public let column: Int
+        public let row: Int
+        public let x0: Int
+        public let y0: Int
+        public let x1: Int
+        public let y1: Int
+        /// Effective output window after discarding unreliable interior borders.
+        public let keptX0: Int
+        public let keptY0: Int
+        public let keptX1: Int
+        public let keptY1: Int
+    }
+
+    public let width: Int
+    public let height: Int
+    public let mosaicWindow: Int
+    /// Mosaic pixels discarded from each interior tile side.
+    public let crop: Int
+    /// Positive overlap between adjacent kept windows, in mosaic pixels.
+    public let overlap: Int
+    public let stride: Int
+    public let nx: Int
+    public let ny: Int
+    public let tiles: [Tile]
+}
+
 public enum DenoisePipeline {
+
+    /// Overlap between adjacent kept windows, in mosaic pixels (16 = 8 plane px).
+    ///
+    /// With the shipped `crop: 4` plane px the discarded border is 8 mosaic px,
+    /// so the kept window is `512 - 16 = 496` px. Shifting by
+    /// `stride = 496 - overlap` leaves every interior seam shared by two tiles,
+    /// which is what lets the edge-weighted `acc/wsum` blend take the seam from
+    /// 9x down to 1.4x. 16 is the smallest value in the measured 16–32 px range
+    /// and adds no extra tile column on the 9536 px frame (20 columns vs 21 for
+    /// 24 px overlap).
+    public static let tileOverlapMosaicPixels = 16
+
+    /// Per-plane `Var = a·x + b` coefficients must be four finite values in the
+    /// plausible normalised-domain variance range for both A and B.
+    static func isValidNoiseCoefficients(_ values: [Double]) -> Bool {
+        values.count == 4 && values.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 }
+    }
+
+    public static func tileLayout(width: Int, height: Int,
+                                  mosaicWindow W: Int,
+                                  cropPlane: Int) throws -> DenoiseTileLayout {
+        guard width > 0, height > 0, W > 0 else {
+            throw PipelineError.badMosaic("invalid frame or tile size \(width)×\(height), tile \(W)")
+        }
+        let crop = max(0, cropPlane) * 2
+        let overlap = tileOverlapMosaicPixels
+        let stride = W - 2 * crop - overlap
+        guard stride > 0 else {
+            throw PipelineError.badMosaic(
+                "crop \(cropPlane) px and overlap \(overlap) mosaic px are too large for a \(W / 2)² tile")
+        }
+
+        // A frame that fits inside one model window needs one tile, not a second
+        // one just to satisfy the overlap. Beyond that, the last tile is pulled
+        // flush with the far edge, so the smallest count is the first nominal
+        // position that reaches `extent - W` and gets pulled/anchored there.
+        func tileCount(_ extent: Int) -> Int {
+            if extent <= W { return 1 }
+            let delta = extent - W
+            return (delta + stride - 1) / stride + 1
+        }
+        let nx = tileCount(width)
+        let ny = tileCount(height)
+
+        var tiles: [DenoiseTileLayout.Tile] = []
+        tiles.reserveCapacity(nx * ny)
+        for ty in 0..<ny {
+            for tx in 0..<nx {
+                let gx = tx * stride, gy = ty * stride
+                let x0 = min(gx, max(0, width - W))
+                let y0 = min(gy, max(0, height - W))
+                let x1 = min(x0 + W, width), y1 = min(y0 + W, height)
+                let ky0 = y0 == 0 ? y0 : y0 + crop
+                let ky1 = y1 >= height ? y1 : y1 - crop
+                let kx0 = x0 == 0 ? x0 : x0 + crop
+                let kx1 = x1 >= width ? x1 : x1 - crop
+                tiles.append(DenoiseTileLayout.Tile(column: tx, row: ty,
+                                  x0: x0, y0: y0, x1: x1, y1: y1,
+                                  keptX0: kx0, keptY0: ky0,
+                                  keptX1: kx1, keptY1: ky1))
+            }
+        }
+        return DenoiseTileLayout(width: width, height: height,
+                                 mosaicWindow: W, crop: crop,
+                                 overlap: overlap, stride: stride,
+                                 nx: nx, ny: ny, tiles: tiles)
+    }
 
     public static func run(_ request: DenoiseRequest,
                            progress: ((String) -> Void)? = nil) throws -> DenoiseReport {
@@ -275,6 +374,15 @@ public enum DenoisePipeline {
             }
         }
 
+        // Validate before any indexed access: empty/short arrays used to trap at
+        // `readNoise[1]` or in CoreMLDenoiser's precondition.
+        guard Self.isValidNoiseCoefficients(shot),
+              Self.isValidNoiseCoefficients(readNoise) else {
+            throw PipelineError.badNoise(
+                "noiseA/noiseB need 4 finite values in 0...1 (R, G, B, G), "
+                + "got a.count=\(shot.count) b.count=\(readNoise.count)")
+        }
+
         // The strength is decided here, once the curve is known: `nil` means "use
         // the frame's own noise", which is the default.
         let variance = shot[1] * NLMFStrength.reference + readNoise[1]
@@ -315,16 +423,12 @@ public enum DenoisePipeline {
         // 8–16 px. So `crop` is in *plane* pixels and the discard is 2× that many
         // mosaic pixels.
         let cropPlane = max(0, request.crop)
-        let crop = cropPlane * 2                     // mosaic pixels to discard
-        let stride = W - 2 * crop
-        guard stride > 0 else {
-            throw PipelineError.badMosaic("crop \(cropPlane) px is too large for a \(T)² tile")
-        }
 
         // Enough tiles to cover the frame, with the last row/column of tiles
         // pulled back so it ends on the edge instead of hanging over it.
-        // Tiles are placed every `stride` and the last one is pulled back to sit
-        // flush with the far edge.
+        // Tiles are placed every `stride` (kept window minus the explicit
+        // overlap) and the last one is pulled back to sit flush with the far
+        // edge. A frame that fits in one window stays a single tile.
         //
         // Cropping has to be conditional, and this is the subtle part: the
         // discarded border exists because a tile's edge is a *seam* — a place
@@ -334,18 +438,19 @@ public enum DenoisePipeline {
         // frame with crop 8: unconditional cropping leaves the last 8 columns
         // with no tile at all, and the fit that "fixes" it by adding a row of
         // tiles costs 294 inferences instead of 260.
-        let coverable = max(0, width - 2 * crop)
-        let coverableH = max(0, height - 2 * crop)
-        let nx = max(1, (coverable + stride - 1) / stride)
-        let ny = max(1, (coverableH + stride - 1) / stride)
+        let tiling = try Self.tileLayout(width: width, height: height,
+                                         mosaicWindow: W, cropPlane: cropPlane)
+        let nx = tiling.nx, ny = tiling.ny
         progress?("tiles: \(nx)×\(ny) = \(nx*ny) of \(W)² mosaic (\(T)² planes)"
-                  + (cropPlane > 0 ? ", discarding \(cropPlane) px per side" : ""))
+                  + (cropPlane > 0 ? ", discarding \(cropPlane) px per side" : "")
+                  + ", overlap \(tiling.overlap) mosaic px")
 
-        // Accumulate rather than assign: where tiles overlap (any stride smaller
-        // than the kept window) each pixel is the weighted mean of every tile
-        // that saw it, weighted by its distance to that tile's edge. That is what
-        // takes the seam from 9× down to 1.4×; hard cropping alone only reaches
-        // 2.2×.
+        // Accumulate rather than assign: the explicit overlap in `tileLayout`
+        // makes adjacent kept windows share 16 mosaic px, so each seam pixel is
+        // the weighted mean of the tiles that saw it, weighted by its distance
+        // to that tile's edge. That is what takes the seam from 9× down to
+        // 1.4×; hard cropping with no overlap only reaches 2.2× and is a hard
+        // cut wherever two kept windows merely touch.
         let n = width * height
         let acc = UnsafeMutablePointer<Float>.allocate(capacity: n)
         let wsum = UnsafeMutablePointer<Float>.allocate(capacity: n)
@@ -370,71 +475,63 @@ public enum DenoisePipeline {
         }
 
         try mosaic.withUnsafeBufferPointer { mosaicPtr in
-            for ty in 0..<ny {
-                for tx in 0..<nx {
-                    // Anchor the last tile flush with the far edge; all others sit
-                    // at their stride position.
-                    let gx = tx * stride, gy = ty * stride
-                    let x0 = min(gx, max(0, width - W))
-                    let y0 = min(gy, max(0, height - W))
-                    let x1 = min(x0 + W, width), y1 = min(y0 + W, height)
+            for tile in tiling.tiles {
+                let x0 = tile.x0, y0 = tile.y0
+                let x1 = tile.x1, y1 = tile.y1
 
-                    // Gather the tile, replicating the last row/column at the
-                    // edges so the CFA phase is preserved (a centred pad
-                    // would shift it).
-                    let cols = x1 - x0
-                    for y in 0..<W {
-                        let sy = min(y0 + y, height - 1)
-                        let srcRow = mosaicPtr.baseAddress! + sy * width
-                        let dstRow = tileBuf + y * W
-                        if cols == W {
-                            dstRow.update(from: srcRow + x0, count: W)
-                        } else {
-                            for x in 0..<cols { dstRow[x] = srcRow[x0 + x] }
-                            // replicate the last column into the pad
-                            let last = dstRow[cols - 1]
-                            for x in cols..<W { dstRow[x] = last }
+                // Gather the tile, replicating the last row/column at the
+                // edges so the CFA phase is preserved (a centred pad
+                // would shift it).
+                let cols = x1 - x0
+                for y in 0..<W {
+                    let sy = min(y0 + y, height - 1)
+                    let srcRow = mosaicPtr.baseAddress! + sy * width
+                    let dstRow = tileBuf + y * W
+                    if cols == W {
+                        dstRow.update(from: srcRow + x0, count: W)
+                    } else {
+                        for x in 0..<cols { dstRow[x] = srcRow[x0 + x] }
+                        // replicate the last column into the pad
+                        let last = dstRow[cols - 1]
+                        for x in cols..<W { dstRow[x] = last }
+                    }
+                }
+
+                try den.denoiseWindow(tileBuf, window: W,
+                                      shot: shot, read: readNoise,
+                                      into: outBuf)
+
+                // Deposit the kept window, weighted by distance to the tile
+                // edge so overlapping tiles fade into each other.
+                //
+                // The crop is applied only on sides that are interior seams.
+                // A side that sits on the picture's own edge has no seam to
+                // hide, and cropping it would leave those pixels uncovered —
+                // see the tile-count comment above.
+                let ky0 = tile.keptY0, ky1 = tile.keptY1
+                let kx0 = tile.keptX0, kx1 = tile.keptX1
+                if ky1 > ky0 && kx1 > kx0 {
+                    for y in ky0..<ky1 {
+                        let local = y - y0
+                        let wy = Float(min(local, W - 1 - local) + 1)
+                        let srcRow = outBuf + local * W
+                        let accRow = acc + y * width
+                        let wRow = wsum + y * width
+                        for x in kx0..<kx1 {
+                            let lx = x - x0
+                            let w = min(wy, Float(min(lx, W - 1 - lx) + 1))
+                            accRow[x] += srcRow[lx] * w
+                            wRow[x] += w
                         }
                     }
+                }
 
-                    try den.denoiseWindow(tileBuf, window: W,
-                                          shot: shot, read: readNoise,
-                                          into: outBuf)
-
-                    // Deposit the kept window, weighted by distance to the tile
-                    // edge so overlapping tiles fade into each other.
-                    //
-                    // The crop is applied only on sides that are interior seams.
-                    // A side that sits on the picture's own edge has no seam to
-                    // hide, and cropping it would leave those pixels uncovered —
-                    // see the tile-count comment above.
-                    let ky0 = y0 == 0 ? y0 : y0 + crop
-                    let ky1 = y1 >= height ? y1 : y1 - crop
-                    let kx0 = x0 == 0 ? x0 : x0 + crop
-                    let kx1 = x1 >= width ? x1 : x1 - crop
-                    if ky1 > ky0 && kx1 > kx0 {
-                        for y in ky0..<ky1 {
-                            let local = y - y0
-                            let wy = Float(min(local, W - 1 - local) + 1)
-                            let srcRow = outBuf + local * W
-                            let accRow = acc + y * width
-                            let wRow = wsum + y * width
-                            for x in kx0..<kx1 {
-                                let lx = x - x0
-                                let w = min(wy, Float(min(lx, W - 1 - lx) + 1))
-                                accRow[x] += srcRow[lx] * w
-                                wRow[x] += w
-                            }
-                        }
-                    }
-
-                    done += 1
-                    let el = Date().timeIntervalSince(inferStart)
-                    if done % 10 == 0 || done == nx * ny {
-                        progress?(String(format: "  %d/%d  %.1f s  %.0f ms/tile  eta %.1f s",
-                                         done, nx * ny, el, el / Double(done) * 1000,
-                                         el / Double(done) * Double(nx * ny - done)))
-                    }
+                done += 1
+                let el = Date().timeIntervalSince(inferStart)
+                if done % 10 == 0 || done == nx * ny {
+                    progress?(String(format: "  %d/%d  %.1f s  %.0f ms/tile  eta %.1f s",
+                                     done, nx * ny, el, el / Double(done) * 1000,
+                                     el / Double(done) * Double(nx * ny - done)))
                 }
             }
         }
@@ -451,8 +548,8 @@ public enum DenoisePipeline {
             mosaic.withUnsafeBufferPointer { mosaicPtr in
                 for i in 0..<n {
                     let w = wsum[i]
-                    // No tile reached this pixel (only possible when `crop` pushes
-                    // the kept windows apart): keep the source sample.
+                    // Defensive fallback if a pixel somehow had no contribution:
+                    // keep the source sample rather than divide by zero.
                     var d = w > 0 ? acc[i] / w : mosaicPtr[i]
                     if d < 0 { d = 0 } else if d > 1 { d = 1 }
                     outPtr[i] = d
