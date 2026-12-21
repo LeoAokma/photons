@@ -65,7 +65,9 @@ public struct NLMFDenoiseOptions: Sendable, Equatable {
     /// boundary that is not in the picture — and two differently-anchored grids
     /// disagree there by 9× the interior rate at 0–1 px. 4 removes most of the
     /// visible artefact; only interior seams are cropped, never the frame's own
-    /// edge.
+    /// edge. Adjacent kept windows still overlap by 16 mosaic px (`stride =
+    /// window − 2·crop − overlap`) so the edge-weighted accumulation blends
+    /// every seam instead of hard-cutting it.
     public var crop: Int = 4
     /// Measure the Poisson-Gaussian curve from this frame (~8 s) instead of using
     /// `noiseA`/`noiseB`. Recommended: the shipped defaults assume a moderate-ISO
@@ -77,6 +79,12 @@ public struct NLMFDenoiseOptions: Sendable, Equatable {
     public var checkerboardNoise: Bool = false
     /// Per-plane `Var = a·x + b` coefficients, used only when `measureNoise` is
     /// false. Order is R, G, B, G.
+    ///
+    /// Both `noiseA` and `noiseB` must contain exactly 4 finite values in
+    /// `0...1`; otherwise `denoise` throws `NLMFDenoiseFailure` with code
+    /// `bad_noise`. They default to empty because the shipped path measures the
+    /// curve (`measureNoise = true`); callers that set `measureNoise = false`
+    /// must supply both arrays explicitly.
     public var noiseA: [Double] = []
     public var noiseB: [Double] = []
 
@@ -147,11 +155,15 @@ public struct NLMFDenoiseService: Sendable {
             throw NLMFDenoiseFailure(code: "model_missing",
                                      message: "no Core ML model at \(options.modelURL.path)")
         }
-        if !options.measureNoise && options.noiseA.count != 4 {
+        if !options.measureNoise
+            && (!DenoisePipeline.isValidNoiseCoefficients(options.noiseA)
+                || !DenoisePipeline.isValidNoiseCoefficients(options.noiseB)) {
             throw NLMFDenoiseFailure(
                 code: "bad_noise",
-                message: "noiseA/noiseB need 4 per-plane values (R, G, B, G) "
-                       + "when measureNoise is false")
+                message: "noiseA and noiseB each need 4 finite values in 0...1 "
+                       + "(R, G, B, G) when measureNoise is false; got "
+                       + "noiseA.count=\(options.noiseA.count) "
+                       + "noiseB.count=\(options.noiseB.count)")
         }
 
         let request = DenoiseRequest(
