@@ -23,6 +23,7 @@ extension SourceDNG {
         case unsupportedCompression(UInt16)
         case unsupportedPredictor(Int)
         case unsupportedComponents(Int)
+        case unsupportedPrecision(Int)
         case truncatedTile(Int)
         case badHuffmanTable
 
@@ -32,6 +33,7 @@ extension SourceDNG {
             case .unsupportedCompression(let c): return Loc.t("不支持的压缩方式 {0}（支持 1 和 7）", String(describing: (c)))
             case .unsupportedPredictor(let s): return Loc.t("不支持的 SOF3 预测器 Ss={0}（支持 1 和 7）", String(describing: (s)))
             case .unsupportedComponents(let n): return Loc.t("不支持的 SOF3 分量数 {0}（支持 1 和 2）", String(describing: (n)))
+            case .unsupportedPrecision(let p): return Loc.t("不支持的 SOF3 精度 {0}", String(describing: (p)))
             case .truncatedTile(let i): return Loc.t("瓦片 {0} 的数据被截断", String(describing: (i)))
             case .badHuffmanTable: return Loc.t("DHT 损坏")
             }
@@ -43,6 +45,7 @@ extension SourceDNG {
         let width = try requiredUInt32(256, in: raw)
         let height = try requiredUInt32(257, in: raw)
         let compression = UInt16(truncatingIfNeeded: try requiredUInt32(259, in: raw))
+        guard width > 0, height > 0 else { throw DecodeError.missingTileGeometry }
 
         var samples = [UInt16](repeating: 0, count: width * height)
 
@@ -50,6 +53,7 @@ extension SourceDNG {
            let tileOffsets = raw[324], let tileCounts = raw[325] {
             let tileWidth = Int(tileWidthRaw)
             let tileHeight = Int(tileHeightRaw)
+            guard tileWidth > 0, tileHeight > 0 else { throw DecodeError.missingTileGeometry }
             let nx = (width + tileWidth - 1) / tileWidth
             let ny = (height + tileHeight - 1) / tileHeight
             var index = 0
@@ -60,18 +64,24 @@ extension SourceDNG {
                         throw DecodeError.truncatedTile(index)
                     }
                     let start = Int(offset), end = start + Int(count)
-                    guard end <= data.count else { throw DecodeError.truncatedTile(index) }
+                    guard start >= 0, end >= start, end <= data.count else {
+                        throw DecodeError.truncatedTile(index)
+                    }
                     let blob = [UInt8](data[start..<end])
 
                     let pixels: [UInt16]
                     switch compression {
                     case 1:
+                        guard blob.count >= tileWidth * tileHeight * 2 else {
+                            throw DecodeError.truncatedTile(index)
+                        }
                         pixels = blob.withUnsafeBytes { rawBuffer -> [UInt16] in
                             let bound = rawBuffer.bindMemory(to: UInt16.self)
                             return Array(bound.prefix(tileWidth * tileHeight))
                         }
                     case 7:
-                        pixels = try SOF3.decode(blob, expectWidth: tileWidth, expectHeight: tileHeight)
+                        pixels = try SOF3.decode(blob, expectWidth: tileWidth, expectHeight: tileHeight,
+                                                tileIndex: index)
                     default:
                         throw DecodeError.unsupportedCompression(compression)
                     }
@@ -176,7 +186,15 @@ enum SOF3 {
         }
     }
 
-    static func decode(_ data: [UInt8], expectWidth: Int, expectHeight: Int) throws -> [UInt16] {
+    static func decode(_ data: [UInt8], expectWidth: Int, expectHeight: Int,
+                       tileIndex: Int = 0) throws -> [UInt16] {
+        func truncated() -> SourceDNG.DecodeError { .truncatedTile(tileIndex) }
+
+        guard expectWidth > 0, expectHeight > 0,
+              data.count >= 2, data[0] == 0xFF, data[1] == 0xD8 else {
+            throw truncated()
+        }
+
         var i = 2
         var precision = 16
         var components = 1
@@ -184,29 +202,62 @@ enum SOF3 {
         var height = expectHeight
         var predictors = 1
         var tables: [[(length: Int, code: Int, symbol: Int)]] = []
-        var sosStart = 0
+        var sosStart: Int?
+        var sawSOF = false
 
-        while i < data.count - 1 {
-            guard data[i] == 0xFF else { i += 1; continue }
+        while i < data.count {
+            guard i + 1 < data.count, data[i] == 0xFF else { throw truncated() }
             let marker = data[i + 1]
             if marker == 0xD8 { i += 2; continue }
-            guard i + 4 <= data.count else { break }
+            if marker == 0xD9 { break }
+            if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) { i += 2; continue }
+            guard i + 4 <= data.count else { throw truncated() }
             let length = Int(data[i + 2]) << 8 | Int(data[i + 3])
+            guard length >= 2 else { throw truncated() }
+            let segmentEnd = i + 2 + length
+            guard segmentEnd <= data.count else { throw truncated() }
             let body = i + 4
             switch marker {
             case 0xC3:
-                precision = Int(data[body])
-                height = Int(data[body + 1]) << 8 | Int(data[body + 2])
-                componentWidth = Int(data[body + 3]) << 8 | Int(data[body + 4])
-                components = Int(data[body + 5])
+                // SOF3: Lf must cover P (1), Y (2), X (2), Nf (1) and 3 bytes per component.
+                guard segmentEnd - body >= 6 else { throw truncated() }
+                let p = Int(data[body])
+                let h = Int(data[body + 1]) << 8 | Int(data[body + 2])
+                let w = Int(data[body + 3]) << 8 | Int(data[body + 4])
+                let nf = Int(data[body + 5])
+                guard (1...4).contains(nf) else {
+                    throw SourceDNG.DecodeError.unsupportedComponents(nf)
+                }
+                guard length >= 8 + 3 * nf, body + 6 + 3 * nf <= segmentEnd else {
+                    throw truncated()
+                }
+                guard (2...16).contains(p) else {
+                    throw SourceDNG.DecodeError.unsupportedPrecision(p)
+                }
+                // This decoder writes column-interleaved samples in one tile; reject a frame whose
+                // geometry disagrees with the DNG tile instead of indexing past the output buffer.
+                guard h > 0, w > 0, h == expectHeight, w * nf == expectWidth else {
+                    throw truncated()
+                }
+                precision = p
+                height = h
+                componentWidth = w
+                components = nf
+                sawSOF = true
             case 0xC4:
                 var p = body
-                while p < i + 2 + length {
+                while p < segmentEnd {
+                    guard p + 17 <= segmentEnd else {
+                        throw SourceDNG.DecodeError.badHuffmanTable
+                    }
                     let isDC = (Int(data[p]) & 0xF0) == 0
                     let id = Int(data[p]) & 0x0F
                     var counts: [Int] = []
                     for l in 0..<16 { counts.append(Int(data[p + 1 + l])) }
                     let total = counts.reduce(0, +)
+                    guard p + 17 + total <= segmentEnd else {
+                        throw SourceDNG.DecodeError.badHuffmanTable
+                    }
                     var symbols: [Int] = []
                     for s in 0..<total { symbols.append(Int(data[p + 17 + s])) }
                     p += 17 + total
@@ -216,8 +267,15 @@ enum SOF3 {
                     var entries: [(Int, Int, Int)] = []
                     for l in 1...16 {
                         for _ in 0..<counts[l - 1] {
-                            guard symbolIndex < symbols.count else { throw Failure.badTable }
-                            entries.append((l, code, symbols[symbolIndex]))
+                            guard symbolIndex < symbols.count, code < (1 << l) else {
+                                throw SourceDNG.DecodeError.badHuffmanTable
+                            }
+                            let symbol = symbols[symbolIndex]
+                            // Lossless JPEG difference categories are 0…16.
+                            guard symbol <= 16 else {
+                                throw SourceDNG.DecodeError.badHuffmanTable
+                            }
+                            entries.append((l, code, symbol))
                             symbolIndex += 1
                             code += 1
                         }
@@ -227,8 +285,11 @@ enum SOF3 {
                     tables[id] = entries
                 }
             case 0xDA:
+                guard body < segmentEnd else { throw truncated() }
                 var p = body
                 let ns = Int(data[p]); p += 1
+                guard ns >= 1, ns <= 4 else { throw truncated() }
+                guard segmentEnd - p >= 2 * ns + 3 else { throw truncated() }
                 var selectors: [Int] = []
                 for _ in 0..<ns {
                     p += 1                                     // component id
@@ -236,7 +297,7 @@ enum SOF3 {
                     p += 1
                 }
                 predictors = Int(data[p])                      // Ss
-                sosStart = i + 2 + length
+                sosStart = segmentEnd
                 // Re-order the table list so it is indexed by component, honouring the selector.
                 tables = (0..<components).map { c in
                     let id = c < selectors.count ? selectors[c] : c
@@ -246,10 +307,11 @@ enum SOF3 {
                 break
             }
             if marker == 0xDA { break }
-            i += 2 + length
+            i = segmentEnd
         }
-        guard sosStart > 0 else { throw Failure.noSOS }
-        guard !tables.isEmpty else { throw Failure.noSOF3 }
+        guard let sosStart else { throw Failure.noSOS }
+        guard sawSOF else { throw Failure.noSOF3 }
+        guard !tables.isEmpty else { throw SourceDNG.DecodeError.badHuffmanTable }
         guard predictors == 1 || predictors == 7 else {
             throw SourceDNG.DecodeError.unsupportedPredictor(predictors)
         }
@@ -257,7 +319,7 @@ enum SOF3 {
             throw SourceDNG.DecodeError.unsupportedComponents(components)
         }
 
-        var reader = BitReader(bytes: data, index: sosStart)
+        var reader = BitReader(bytes: data, index: sosStart, tileIndex: tileIndex)
         var out = [UInt16](repeating: 0, count: componentWidth * components * height)
         let mask: Int32 = (1 << Int32(precision)) - 1
         let half: Int32 = 1 << (Int32(precision) - 1)
@@ -270,22 +332,35 @@ enum SOF3 {
                     let table = tables[c]
                     var category = 0
                     var code = 0
+                    var found = false
                     search: for l in 1...16 {
-                        code = (code << 1) | reader.bit()
+                        code = (code << 1) | (try reader.bit())
                         for entry in table where entry.length == l && entry.code == code {
                             category = entry.symbol
+                            found = true
                             break search
                         }
                     }
+                    guard found, category <= precision else {
+                        throw SourceDNG.DecodeError.badHuffmanTable
+                    }
                     var d: Int32 = 0
-                    if category > 0 {
-                        let extra = Int32(reader.read(category))
+                    if category == 16 && precision == 16 {
+                        // 16-bit lossless JPEG convention: category 16 is -32768 by itself and
+                        // carries no amplitude bits (the encoder writes it the same way). This only
+                        // applies at precision 16; narrower precisions use normal amplitude bits.
+                        d = -32768
+                    } else if category > 0 {
+                        let extra = Int32(try reader.read(category))
                         let threshold = Int32(1) << Int32(category - 1)
                         d = extra >= threshold ? extra : extra - (Int32(1) << Int32(category)) + 1
                     }
                     let here = row + x * components + c
                     let predicted: Int32
-                    if predictors == 1 {
+                    switch predictors {
+                    case 1:
+                        // Table H.2 selection 1 is Ra; first line uses left neighbour, first column
+                        // uses the sample above (PSV2 = Rb), top-left uses 1<<(P-1).
                         if x > 0 {
                             predicted = Int32(out[here - components])
                         } else if y > 0 {
@@ -293,9 +368,23 @@ enum SOF3 {
                         } else {
                             predicted = half
                         }
-                    } else {
-                        // Ss = 7: predict from the sample directly above.
-                        predicted = y > 0 ? Int32(out[here - components * xc]) : half
+                    case 7:
+                        // Table H.2 selection 7 is (Ra + Rb) >> 1 in the interior. Boundary
+                        // rules: first line (y == 0, x > 0) predicts from PSV1 = Ra; first column
+                        // (x == 0, y > 0) predicts from PSV2 = Rb; top-left uses 1<<(P-1).
+                        if x == 0 && y == 0 {
+                            predicted = half
+                        } else if y == 0 {
+                            predicted = Int32(out[here - components])
+                        } else if x == 0 {
+                            predicted = Int32(out[here - components * xc])
+                        } else {
+                            let ra = Int32(out[here - components])
+                            let rb = Int32(out[here - components * xc])
+                            predicted = (ra + rb) >> 1
+                        }
+                    default:
+                        throw SourceDNG.DecodeError.unsupportedPredictor(predictors)
                     }
                     out[here] = UInt16(truncatingIfNeeded: (predicted + d) & mask)
                 }
@@ -309,13 +398,29 @@ enum SOF3 {
         var index: Int
         var acc: UInt32 = 0
         var bits = 0
+        let tileIndex: Int
 
-        mutating func bit() -> Int {
+        init(bytes: [UInt8], index: Int, tileIndex: Int = 0) {
+            self.bytes = bytes
+            self.index = index
+            self.tileIndex = tileIndex
+        }
+
+        private func truncated() -> SourceDNG.DecodeError {
+            .truncatedTile(tileIndex)
+        }
+
+        mutating func bit() throws -> Int {
             if bits == 0 {
-                var byte = bytes[index]
+                guard index < bytes.count else { throw truncated() }
+                let byte = bytes[index]
                 index += 1
                 if byte == 0xFF {
-                    index += 1                             // skip the stuffing byte
+                    // Only 0xFF 0x00 is JPEG byte stuffing. Any other byte after 0xFF is a marker
+                    // (EOI/RST/SOS/...), meaning the entropy data ended before the tile was complete.
+                    guard index < bytes.count else { throw truncated() }
+                    guard bytes[index] == 0x00 else { throw truncated() }
+                    index += 1
                 }
                 acc = UInt32(byte)
                 bits = 8
@@ -324,9 +429,12 @@ enum SOF3 {
             return Int((acc >> UInt32(bits)) & 1)
         }
 
-        mutating func read(_ n: Int) -> Int {
+        mutating func read(_ n: Int) throws -> Int {
+            guard n >= 0, n <= 16 else {
+                throw SourceDNG.DecodeError.badHuffmanTable
+            }
             var v = 0
-            for _ in 0..<n { v = (v << 1) | bit() }
+            for _ in 0..<n { v = (v << 1) | (try bit()) }
             return v
         }
     }
