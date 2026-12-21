@@ -6,8 +6,8 @@
 | --- | --- | --- | --- |
 | PH-01 | 关闭图库或退出时安全释放磁盘访问 | 基线 | `2a83ccc3` |
 | PH-02 | 离线引用根可右键重新链接到新位置 | 原有离线功能，复用 PH-01 的关闭检查 | `2d5b52bc` |
-| PH-03 | 本地 Mac 版本从 0.4.5（4）加到（5） | PH-01、PH-02 | 本节所在提交 |
-| PH-03-local | 核验安装包、备份旧版、替换并启动 | PH-03 | 待完成 |
+| PH-03 | 本地 Mac 版本从 0.4.5（4）加到（5） | PH-01、PH-02 | `2baac8f3` |
+| PH-03-local | 核验安装包、备份旧版、替换并启动 | PH-03 | 本节所在提交 `PH-03-local` |
 
 ## PH-01　关闭时释放磁盘访问
 
@@ -32,3 +32,13 @@
 依赖 PH-01（`2a83ccc3`）与 PH-02（`2d5b52bc`）。`scripts/App-Info.plist` 的 Mac 构建号从 4 加到 5，小版本仍为 0.4.5。本机原（4）Local 包有显式测试导出标记。PhotonsSubscriptions 仅在 macOS 的 `com.nousresearch.photons` 包内允许显式匹配新版本的本地测试配置。未标记构建、商店标识及 iPad 不变。未修改上传流程或上传。
 
 - 本次 `plutil -lint scripts/App-Info.plist` 通过。以 PH-01 的小型 DNG 与中文环境执行 `swift test --disable-automatic-resolution --filter 'PhotonsSubscriptionTests|ApplicationPreferencesTests|SourceRootRelinkTests|SourceVolumeMonitorTests|SourceAccessTests|LibraryPreviewUpgradeTests|BackgroundTaskCancellationTests|NativeTrafficLightsTests|FolderTreeTests|InspectorMetadataTests|RecentLibraryUITests'`，界面 78、图库 15 项通过，无跳过。包括新旧标记、错误版本、商店包边界、预览、窗口、离线、重连和重新链接的回归。未测实际支付、全量或 iPad。回退需另行恢复旧版应用，安装结果在 PH-03-local 记录。
+
+## PH-03-local　安装、退出检查及重新启动
+
+依赖 PH-03（`2baac8f3`），包含 PH-01 和 PH-02。2026-12-21 本机操作。交付记录只修改本文，不改变安装包中的代码修订号。未上传 TestFlight，未推送 Git。
+
+- 对主工程、`Vendor/hdrmerge-swift` 和 `Vendor/ansel-denoise-swift` 执行 `swift build -c release --disable-automatic-resolution`，均成功。有既有 Swift 并发等编译警告。用独立的 `PHOTONS_APP` 路径执行 `scripts/bundle-app.sh release`，保留旧 Local 的导出设置，写入匹配 0.4.5-5 的本地测试标记，再用 `codesign --force --sign - --timestamp=none` 签名。新旧 Info.plist 仅构建号、代码修订和该标记变化。
+- `codesign --verify --deep --strict`、四个辅助程序签名、HDR 合并与降噪程序的 `shasum -a 256 -c`、`scripts/package-film-data.sh verify` 的 14 套颜色表和 11 套 MTF 表全部通过。中英文 JSON 与源码按字节相同，17 条新文案占位符核对通过。用 `dwarfdump --uuid` 确认打包与编译的主程序 UUID 均为 `58A653D3-93E5-35DC-B0F5-FDADC795AF93`。
+- 安装前 NSRunningApplication 未发现运行的旧版。旧版 0.4.5（4）Local、代码 `5643c0e` 完整移到 `local/ph-disk-045-5/previous/Photons Studio 0.4.5 (4) Local.app`。新版安装到 `/Users/leohe/Applications/Photons Studio 0.4.5 (5) Local.app`。移动前后两个包的签名和主程序摘要均核对通过。未改动系统应用目录下的 TestFlight 包和更早的本地（1）版。
+- 通过 `open` 启动已安装的（5），NSRunningApplication 和 CGWindowList 确认主窗口可见。对 LeoSSD4T 只读检查，`lsof -nP +f -- /Volumes/LeoSSD4T` 显示 Photons（PID 69898）5 条映射，AirDrop 3 条。请求 NSRunningApplication 正常退出并等待进程结束，复查 Photons 和辅助进程均不再运行，盘上只剩 AirDrop 3 条映射。未尝试推出这块物理盘。重新打开（5）后只有一个主进程（PID 69952），启动完成且主窗口可见，未发现新版崩溃报告。打开图库可能再次产生访问。首次隔离测试崩溃见 PH-01。
+- 验证脚本和日志位于 `local/ph-disk-045-5/`，其中 `quit-reopen.log` 是正常退出前后的对照。未重跑全量、iPad、真实付款或物理卸载。回退时正常退出新版、另存（5）包，将备份的（4）移回 `~/Applications` 并启动。回退文档提交不会自动更换应用。可用 `git log -1 --format=%h --grep='^PH-03-local '` 取得本节提交号。
