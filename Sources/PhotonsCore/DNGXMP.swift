@@ -75,22 +75,29 @@ public enum DNGXMP {
     public static func writeDocument(_ document: String, to url: URL,
                                      journal: DNGXMPJournal = .standard) throws -> Outcome {
         var file = try TIFFFile(Data(contentsOf: url))
-        try journal.remember(header: file.headerBytes, ifd0: file.ifd0, for: url)
 
-        let existing = file.entries(of: 700, in: file.ifd0).map { try? file.payload($0) } ?? nil
-        let packet = merged(existing: existing.flatMap { $0 }, document: document)
+        let existingEntry = file.entries(of: 700, in: file.ifd0)
+        let existingPayload = existingEntry.flatMap { try? file.payload($0) }
+        let packet = merged(existing: existingPayload, document: document)
 
         // 1. Slot reuse: the old packet had at least as much room, so nothing moves. A document that
         //    grew a few bytes is paid for out of the packet's own trailing padding (XMP pads with
         //    spaces after `<?xpacket end="w"?>`), not with a fresh ~18 KB append.
-        if let entry = file.entries(of: 700, in: file.ifd0),
+        //
+        //    799 (F191): this overwrites the original tag-700 payload in place, and the header does
+        //    not move — so undo can only restore the file if the journal saved those bytes.
+        if let entry = existingEntry,
            let fitted = Self.trimmed(packet, toFit: Int(entry.count)) {
+            try journal.remember(header: file.headerBytes, ifd0: file.ifd0,
+                                 originalXMPPayload: existingPayload, for: url)
             try file.overwritePayload(entry, with: fitted)
             try file.persist(to: url)
             return Outcome(reusedSlot: true, appendedBytes: 0)
         }
 
-        // 2. Append packet + a copy of IFD0 that points at it.
+        // 2. Append packet + a copy of IFD0 that points at it. The original tag-700 payload stays
+        //    untouched, so restoring the header is enough for undo.
+        try journal.remember(header: file.headerBytes, ifd0: file.ifd0, for: url)
         let before = file.data.count
         try file.appendPacketAndRewriteIFD(packet)
         try file.persist(to: url)
@@ -179,6 +186,17 @@ public enum DNGXMP {
         }
         var file = try TIFFFile(Data(contentsOf: url))
         file.restoreHeader(header)
+        // 799 (F191): a first write that reused tag 700's slot overwrote the original packet in
+        // place; the header did not move, so put those bytes back at the same offset/count.
+        if let encoded = record.originalXMPPayloadBase64 {
+            guard let payload = Data(base64Encoded: encoded) else {
+                throw Failure.writeFailed("journal entry for \(url.lastPathComponent) is corrupt")
+            }
+            guard let entry = file.entries(of: 700, in: file.ifd0) else {
+                throw Failure.writeFailed("journal entry for \(url.lastPathComponent) has no tag 700")
+            }
+            try file.overwritePayload(entry, with: payload)
+        }
         try file.persist(to: url)
         journal.forget(url)
     }
@@ -285,7 +303,13 @@ public struct DNGXMPJournal {
         }
     }
 
-    struct Record: Codable { var headerBase64: String; var ifd0: UInt32 }
+    struct Record: Codable {
+        var headerBase64: String
+        var ifd0: UInt32
+        /// 799 (F191): original tag-700 payload (full `count` bytes, padding included) when the
+        /// first write reused the slot. Absent in old journals → old undo behaviour.
+        var originalXMPPayloadBase64: String?
+    }
 
     func url(for file: URL) -> URL {
         // Stable per path; a moved file simply starts a new record, which is the honest answer.
@@ -296,11 +320,13 @@ public struct DNGXMPJournal {
         return directory.appendingPathComponent(String(format: "%016llx.json", hash))
     }
 
-    func remember(header: Data, ifd0: UInt32, for file: URL) throws {
+    func remember(header: Data, ifd0: UInt32, originalXMPPayload: Data? = nil,
+                  for file: URL) throws {
         let target = url(for: file)
         guard !FileManager.default.fileExists(atPath: target.path) else { return }  // first write only
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let record = Record(headerBase64: header.base64EncodedString(), ifd0: ifd0)
+        let record = Record(headerBase64: header.base64EncodedString(), ifd0: ifd0,
+                            originalXMPPayloadBase64: originalXMPPayload?.base64EncodedString())
         try JSONEncoder().encode(record).write(to: target)
     }
 
