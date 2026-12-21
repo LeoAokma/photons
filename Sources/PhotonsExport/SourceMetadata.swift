@@ -163,7 +163,8 @@ public struct ExportMetadataContext {
         // survive; only our `crs:`/`photons:` keys are overwritten (docs/xmp-mapping.md §4.2).
         guard let built = try? XMPWriter.makeMetadata(for: edit,
                                                       existing: source?.xmp,
-                                                      context: XMPWriteContext(exifOrientation: 1)).metadata,
+                                                      context: XMPWriteContext(exifOrientation: 1,
+                                                                               bakesGeometry: true)).metadata,
               let metadata = CGImageMetadataCreateMutableCopy(built) else {
             return nil
         }
@@ -172,12 +173,8 @@ public struct ExportMetadataContext {
         // property dictionary when both are present — so update them here.
         setNumber(metadata, "exif:PixelXDimension", width)
         setNumber(metadata, "exif:PixelYDimension", height)
-        // Same for the camera's orientation: neutral geometry has already been baked into pixels,
-        // and a stale `tiff:Orientation = 6` would rotate the output again in Lightroom.
-        let g = edit.geometry
-        if !g.flipHorizontal && !g.flipVertical && g.quarterTurns == 0 {
-            _ = CGImageMetadataRemoveTagWithPath(metadata, nil, "tiff:Orientation" as CFString)
-        }
+        // 799 (F188): `bakesGeometry` in the writer already removes the source's crop/orientation
+        // keys, so no extra orientation block is needed here.
         // 786 — ImageIO gives embedded XMP precedence over the encoder's TIFF properties, so a
         // stale `tiff:Compression` carried over from the source packet would override the
         // compression chosen for this export. Drop it before writing a TIFF.

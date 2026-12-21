@@ -214,8 +214,9 @@ public struct WhiteBalanceSolve: Sendable, Equatable {
 ///      `gainR/gainB = B/R` of the sample. That ratio is strictly increasing in temperature, so a
 ///      bisection on 2000…50000 K finds the single root (40 iterations, exact to ~1 K).
 ///   2. **Tint** — with Kelvin fixed, the tint term scales R,B by √s and divides G by s, so `R' = G'`
-///      has the closed form `s = (G·gainG / (R·gainR))^(2/3)`; the model's `s = (1 + Δ/300)²` inverts
-///      to `Δtint = 300·(√s − 1)`, relative to the reference tint.
+///      has the closed form `s = (G·gainG / (R·gainR))^(2/3)`; the model's `s = (1 + Δ/600)²`
+///      (so its R/G ratio is `(1 + Δ/600)³`) inverts to `Δtint = 600·(√s − 1)`, relative to the
+///      reference tint. This is `gain`'s own /600 definition — the inverse must not halve it.
 ///   3. **Residual** — the model's own error on that sample, in % of its mean. It is 0 whenever the
 ///      two parameters were free (they are two equations for two unknowns); it is *not* 0 when a
 ///      channel is clamped at the end of a range, which is exactly when the caller should be told.
@@ -363,7 +364,7 @@ public enum WhiteBalanceSolver {
         let gains = gain(temperature: kelvin, tint: reference.tint, reference: reference)
         // R and B scale by √s, G by 1/s: R' = G' ⟺ s = (G·gainG / (R·gainR))^(2/3).
         let s = pow(max(g * gains.g / (r * gains.r), 1e-9), 2.0 / 3.0)
-        let delta = 300 * (s.squareRoot() - 1)
+        let delta = 600 * (s.squareRoot() - 1)
         var tint = reference.tint + delta
         if tint < WhiteBalance.tintRange.lowerBound || tint > WhiteBalance.tintRange.upperBound {
             clamped = true
