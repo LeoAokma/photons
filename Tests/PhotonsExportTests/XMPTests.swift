@@ -161,8 +161,9 @@ final class XMPTests: XCTestCase {
             assertClose(XMPReadback.double(m, "crs:LuminanceAdjustment\(name)"), -100, "lum \(name)")
         }
         assertClose(XMPReadback.double(m, "crs:PostCropVignetteAmount"), -100, "vignette")
-        // Without an as-shot anchor, crs:Tint is deliberately not written (§1.3).
-        XCTAssertNil(XMPReadback.tag(m, "crs:Tint"))
+        // 799 (F190): an explicit tint writes crs:Tint even without an as-shot anchor.
+        assertClose(XMPReadback.double(m, "crs:Tint"), -150, "crs:Tint explicit without anchor")
+        XCTAssertNil(XMPReadback.tag(m, "crs:Temperature"), "temperature was not set")
     }
 
     func testX04ExtremesAndRoundedEdges() throws {
@@ -210,9 +211,11 @@ final class XMPTests: XCTestCase {
     func testX05CurveQuantizationKeepsSixteenPoints() throws {
         var edit = EditModel.neutral
         var points: [CurvePoint] = []
+        // 799 (F189): SDR curves live in the 0…whiteU half; whiteU (0.5) is display white (255).
+        let white = HDRCurveAxis.standard.whiteU
         for i in 0..<16 {
             let x = Double(i) / 15.0
-            points.append(CurvePoint(u: x, v: pow(x, 1.25)))
+            points.append(CurvePoint(u: white * x, v: white * pow(x, 1.25)))
         }
         edit.curve.white = points
 
@@ -227,8 +230,8 @@ final class XMPTests: XCTestCase {
         }
         for (i, p) in parsed.enumerated() {
             let expected = points[i]
-            XCTAssertLessThanOrEqual(abs(p.0 - expected.u * 255), 0.5 + 1e-9, "x[\(i)]")
-            XCTAssertLessThanOrEqual(abs(p.1 - expected.v * 255), 0.5 + 1e-9, "y[\(i)]")
+            XCTAssertLessThanOrEqual(abs(p.0 - expected.u / white * 255), 0.5 + 1e-9, "x[\(i)]")
+            XCTAssertLessThanOrEqual(abs(p.1 - expected.v / white * 255), 0.5 + 1e-9, "y[\(i)]")
         }
         XCTAssertEqual(parsed.first!.0, 0)
         XCTAssertEqual(parsed.last!.0, 255)
@@ -241,9 +244,12 @@ final class XMPTests: XCTestCase {
 
     func testX06CurveNormalisationSortsDedupesAndThins() throws {
         // Unsorted, duplicated x, and 20 points: LR could not read this back, so we must repair it.
+        // 799 (F189): keep every point in the SDR half so the curve is writable.
         var raw: [CurvePoint] = []
-        for i in (0..<20).reversed() { raw.append(CurvePoint(u: Double(i) / 19.0, v: Double(i) / 19.0)) }
-        raw.insert(CurvePoint(u: 0.5, v: 0.9), at: 3)     // duplicate x, different y
+        for i in (0..<20).reversed() {
+            raw.append(CurvePoint(u: 0.5 * Double(i) / 19.0, v: 0.5 * Double(i) / 19.0))
+        }
+        raw.insert(CurvePoint(u: 0.25, v: 0.45), at: 3)
 
         let normalized = XMPCurve.normalize(raw)
         XCTAssertLessThanOrEqual(normalized.points.count, 16)
@@ -255,8 +261,8 @@ final class XMPTests: XCTestCase {
         XCTAssertEqual(normalized.points.last?.x, 255)
 
         // Duplicate x collapses to one control point, and the later one wins (the newest edit).
-        let dup = XMPCurve.normalize([CurvePoint(u: 0, v: 0), CurvePoint(u: 0.5, v: 0.2),
-                                      CurvePoint(u: 0.5, v: 0.9), CurvePoint(u: 1, v: 1)])
+        let dup = XMPCurve.normalize([CurvePoint(u: 0, v: 0), CurvePoint(u: 0.25, v: 0.2),
+                                      CurvePoint(u: 0.25, v: 0.45), CurvePoint(u: 0.5, v: 0.5)])
         XCTAssertEqual(dup.points.map(\.x), [0, 128, 255])
         XCTAssertEqual(dup.points[1].y, 230)
         XCTAssertEqual(dup.dropped, 1)
@@ -430,7 +436,7 @@ final class XMPTests: XCTestCase {
         edit.light.contrast = 30
         edit.effects.vignetteAmount = 40
         edit.detail.sharpening = 80
-        edit.curve.white = [CurvePoint(u: 0, v: 0), CurvePoint(u: 0.5, v: 0.6), CurvePoint(u: 1, v: 1)]
+        edit.curve.white = [CurvePoint(u: 0, v: 0), CurvePoint(u: 0.25, v: 0.3), CurvePoint(u: 0.5, v: 0.5)]
 
         let (first, _) = try XMPWriter.makeMetadata(for: edit)
         let mutable = try XMPWriter.mutableCopy(of: first)

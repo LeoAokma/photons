@@ -5830,7 +5830,10 @@ public final class RenderGraph {
     /// - `planeStride`: the base plane's stride in canvas pixels, `max(1, round(2·S))` — one plane
     ///   texel per **two image pixels**, so the box the base layer averages over is the same picture
     ///   width in every rung. 2 at 1:1 (185's plane, byte for byte).
-    /// - `block`: the limiter's window in canvas pixels, `max(2, round(4·S))` — 4 at 1:1.
+    /// - `block`: the limiter's effective window in canvas pixels, aligned down to a multiple of
+    ///   `planeStride`: `qEff = p · max(1, q / p)` with `q = max(2, round(4·S))`, 4 at 1:1. 802 — the
+    ///   pack kernel reads `b = qEff / p` plane texels per axis (`b × b`), so one bounds texel covers
+    ///   `b·p = qEff` canvas px and apply's `q` uniform sees the same width.
     /// - `kneeLow`/`kneeHigh`: the mask's gradient thresholds on a **canvas**-pixel slope, which is
     ///   `1/S` times the image-pixel slope for the same physical edge: `0.01/S … 0.04/S`.
     public struct SharpenScale: Sendable, Equatable {
@@ -5862,11 +5865,16 @@ public final class RenderGraph {
         Swift.max(1, Int((2.0 * Swift.max(0.01, S)).rounded()))
     }
 
-    /// The limiter's window in **canvas** pixels: `max(2, round(4·S))`. 4 at 1:1 — the constant this
-    /// stage shipped with — 2 for a half-scale fit and 8 at 2×, so `hi − lo` is the range of the same
-    /// physical 4 px patch in every rung.
+    /// The limiter's effective window in **canvas** pixels: the target `q = max(2, round(4·S))`
+    /// quantised down to a multiple of the base plane's stride `p`, i.e. `qEff = p · max(1, q / p)`.
+    /// 4 at 1:1 — the constant this stage shipped with — 2 at 0.5× and 8 at 2×, so the integer rungs
+    /// are unchanged; at non-integer rungs the floor keeps the window within one `p`-texel of the
+    /// 4-image-pixel target and makes `qEff / p = b` exact for both the pack kernel and apply.
     public static func sharpenBlockWidth(imageScale S: Double) -> Int {
-        Swift.max(2, Int((Double(sharpenBlock) * Swift.max(0.01, S)).rounded()))
+        let s = Swift.max(0.01, S)
+        let q = Swift.max(2, Int((Double(sharpenBlock) * s).rounded()))
+        let p = sharpenPlaneStride(imageScale: s)
+        return p * Swift.max(1, q / p)
     }
 
     /// 191 — the `imageScale` of the last S3.10 plan this graph encoded. The ⌥ preview draws the mask
@@ -5890,9 +5898,11 @@ public final class RenderGraph {
         let hw = max(1, (w + stride - 1) / stride), hh = max(1, (h + stride - 1) / stride)
         // The limiter's window is `sharpenBlock` **image** pixels; on this canvas that is
         // `max(2, round(4·S))` — exactly 4 at 1:1 (the pre-191 constant), 2 for a half-scale fit and 8
-        // at 2×, so `hi − lo` is the range of the same physical 4 px patch in every rung.
-        let q = conversion.block
-        let qW = max(1, (w + q - 1) / q), qH = max(1, (h + q - 1) / q)
+        // at 2×. 802 — `conversion.block` is already quantised to `qEff = p · max(1, q / p)`, so the
+        // pack kernel's `b = qEff / p` plane-texel step covers exactly `b·p = qEff` canvas px, and
+        // bounds size / dispatch / apply's `q` uniform all use this same qEff.
+        let qEff = conversion.block
+        let qW = max(1, (w + qEff - 1) / qEff), qH = max(1, (h + qEff - 1) / qEff)
 
         // Clamped on the document's own ranges, so a hand-edited file cannot ask the kernel for a
         // negative σ or a 20-code allowance.
@@ -5911,7 +5921,7 @@ public final class RenderGraph {
 
         var params = SharpenParams(
             a: SIMD4(amount, radius, detail, masking),
-            b: SIMD4(Int32(w), Int32(h), Int32(q), usesFine ? 1 : 0),
+            b: SIMD4(Int32(w), Int32(h), Int32(qEff), usesFine ? 1 : 0),
             // The content rect, not the canvas: a sharpen is picture detail, and the letterbox must
             // stay exactly 0 (派单 008 C's rule, the one S2/S3/S3.5/S3.9 carry).
             c: SIMD4(Int32(qW), Int32(qH), Int32(plan.origin.x), Int32(plan.origin.y)),

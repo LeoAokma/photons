@@ -474,6 +474,9 @@ public enum BatchExporter {
         var context = XMPWriteContext()
         context.policy = preset.metadataPolicy
         context.removeLocation = preset.removeLocation
+        // 799 (F188): `url` is the already-rendered export, so crop/flip/turn are baked into its
+        // pixels and must not be written again as crs:/tiff: geometry.
+        context.bakesGeometry = true
         if preset.format.supportsXMPEmbedding && !pngAt16 && XMPWriter.canEmbed(url) {
             try XMPWriter.embed(edit, into: url, context: context)
             return url
