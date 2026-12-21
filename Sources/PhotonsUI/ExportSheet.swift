@@ -1805,12 +1805,20 @@ public struct ExportSheetView: View {
             rowID: "export.naming.template",
             label: { rowLabel(Loc.t("命名")) },
             control: {
-                TextField(Loc.t("{原名}_{序号}"), text: $model.preset.nameTemplate)
-                    .textFieldStyle(.roundedBorder)
-                    .exportControlFont("export.naming.template", kind: .textField,
-                                       design: .monospaced)
-                    .frame(maxWidth: .infinity)
-                    .disabled(model.phase == .running)
+                // 输入框右侧给问号留位（缩短一截），悬浮展示支持的占位符。
+                HStack(spacing: 6) {
+                    TextField(Loc.t("{name}_{seq}"), text: $model.preset.nameTemplate)
+                        .textFieldStyle(.roundedBorder)
+                        .exportControlFont("export.naming.template", kind: .textField,
+                                           design: .monospaced)
+                        .frame(maxWidth: .infinity)
+                        .disabled(model.phase == .running)
+                    Image(systemName: "questionmark.circle")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .help(Loc.t("支持的命名占位符：\n{name}：原名\n{date}：拍摄日期（UTC，yyyyMMdd）\n{localdate}：拍摄日期（本地时间，yyyyMMdd）\n{time}：拍摄时间（本地时间，HHmmss）\n{seq}：序号（从 1 起，4 位）\n{rating}：星级（0–5）\n{camera}：相机型号"))
+                        .accessibilityIdentifier("export.naming.help")
+                }
             },
             value: { EmptyView() },
             unit: { EmptyView() },

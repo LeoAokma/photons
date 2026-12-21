@@ -90,7 +90,7 @@ final class ExportSheetTruncationTests: XCTestCase {
                  "/Users/luyao/Pictures/Photons 导出", size: 11, mono: true,
                  probeID: "export.location.directory.path", literal: false),
             Cell("export.naming.template", .label, "命名", weight: .medium),
-            Cell("export.naming.template", .control, "{原名}_{序号}", mono: true),
+            Cell("export.naming.template", .control, "{name}_{seq}", mono: true),
             // 颜色与元数据
             Cell("export.colorSpace", .label, "色彩空间", weight: .medium),
             Cell("export.colorSpace", .control, "sRGB / P3 / Rec2020"),
