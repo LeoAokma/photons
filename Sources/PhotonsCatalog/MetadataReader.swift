@@ -134,12 +134,30 @@ public enum MetadataReader {
         return []
     }
 
-    private static func intXMP(_ md: CGImageMetadata?, _ path: String) -> Int? {
-        xmpValue(md, path).flatMap { Int($0) ?? Int(Double($0) ?? 0) }
+    /// 799 (F192): safe XMP number parsing. Whitespace is trimmed; `nan`/`inf`/out-of-range
+    /// values return nil (so EXIF fallback can be used) instead of trapping or clamping to 0.
+    static func intXMP(_ md: CGImageMetadata?, _ path: String) -> Int? {
+        guard let d = doubleXMP(md, path) else { return nil }
+        return Int(exactly: d.rounded())
     }
 
-    private static func doubleXMP(_ md: CGImageMetadata?, _ path: String) -> Double? {
-        xmpValue(md, path).flatMap { Double($0) }
+    static func doubleXMP(_ md: CGImageMetadata?, _ path: String) -> Double? {
+        guard let raw = xmpValue(md, path) else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let value: Double?
+        if trimmed.contains("/") {
+            let parts = trimmed.split(separator: "/", maxSplits: 1).map(String.init)
+            guard parts.count == 2,
+                  let a = Double(parts[0].trimmingCharacters(in: .whitespaces)),
+                  let b = Double(parts[1].trimmingCharacters(in: .whitespaces)),
+                  b != 0 else { return nil }
+            value = a / b
+        } else {
+            value = Double(trimmed)
+        }
+        guard let v = value, v.isFinite else { return nil }
+        return v
     }
 
     /// XMP hands us a *rational string* (`55924/44739201` on a Leica DNG), EXIF hands us a double.

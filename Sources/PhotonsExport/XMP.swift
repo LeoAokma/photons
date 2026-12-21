@@ -70,19 +70,25 @@ public struct XMPWriteContext: Sendable {
     /// 186 — which keys this packet may keep, and whether GPS is stripped.
     public var policy: ExportMetadataPolicy
     public var removeLocation: Bool
+    /// 799 (F188) — the caller's pixels already have crop/flip/quarter-turn baked in, so writing
+    /// `crs:Crop*` or a composed `tiff:Orientation` would make Lightroom transform them again.
+    /// Sidecars for unbaked originals keep the default `false`.
+    public var bakesGeometry: Bool
 
     public init(asShot: WhiteBalanceAnchor? = nil,
                 exifOrientation: Int? = nil,
                 includeSettingsBlob: Bool = true,
                 embeddedBlobLimit: Int = 64 * 1024,
                 policy: ExportMetadataPolicy = .all,
-                removeLocation: Bool = false) {
+                removeLocation: Bool = false,
+                bakesGeometry: Bool = false) {
         self.asShot = asShot
         self.exifOrientation = exifOrientation
         self.includeSettingsBlob = includeSettingsBlob
         self.embeddedBlobLimit = embeddedBlobLimit
         self.policy = policy
         self.removeLocation = removeLocation
+        self.bakesGeometry = bakesGeometry
     }
 }
 
@@ -250,19 +256,26 @@ public enum XMPCurve {
     public struct Normalized: Sendable, Equatable {
         public var points: [(x: Int, y: Int)]
         public var dropped: Int
+        /// 799 (F189): at least one control point lies in the HDR half (`u`/`v` > `whiteU`).
+        /// `crs:` curves are SDR display codes, so such a curve must not be written at all.
+        public var containsHDR: Bool
         public var strings: [String] { points.map { "\($0.x), \($0.y)" } }
 
         /// Tuple arrays cannot synthesise `Equatable`; compare element-wise.
         public static func == (a: Normalized, b: Normalized) -> Bool {
-            a.dropped == b.dropped && a.points.count == b.points.count
+            a.dropped == b.dropped && a.containsHDR == b.containsHDR
+                && a.points.count == b.points.count
                 && zip(a.points, b.points).allSatisfy { $0.x == $1.x && $0.y == $1.y }
         }
     }
 
     public static func normalize(_ raw: [CurvePoint], limit: Int = 16) -> Normalized {
-        // Sort by x, then collapse quantised duplicates (last y wins: the newest hand edit).
-        // 069: `u`/`v` are the 0…1 coordinates (the point is a grid cell); XMP's own curve is 0…255.
-        let sorted = raw.map { (x: clamp01($0.u), y: clamp01($0.v)) }.sorted { $0.x < $1.x }
+        // 799 (F189): `u`/`v` are the engine axis coordinates with display white at `whiteU`
+        // (0.5). `crs:` curves are 0…255 SDR display codes, so the SDR half is `u / whiteU`.
+        let white = HDRCurveAxis.standard.whiteU
+        let containsHDR = raw.contains { $0.u > white || $0.v > white }
+        let sorted = raw.map { (x: clamp01($0.u / white), y: clamp01($0.v / white)) }
+            .sorted { $0.x < $1.x }
         var grid: [(x: Int, y: Int)] = []
         for p in sorted {
             let qx = Int((p.x * 255).rounded())
@@ -273,9 +286,14 @@ public enum XMPCurve {
                 grid.append((qx, qy))
             }
         }
-        if grid.isEmpty { grid = [(0, 0), (255, 255)] }
+        if grid.isEmpty {
+            return Normalized(points: [(0, 0), (255, 255)], dropped: 0,
+                              containsHDR: containsHDR)
+        }
         let dropped = raw.count - grid.count
-        guard grid.count > limit else { return Normalized(points: grid, dropped: dropped) }
+        guard grid.count > limit else {
+            return Normalized(points: grid, dropped: dropped, containsHDR: containsHDR)
+        }
 
         // Thin evenly but always keep the first and last control point.
         var thinned: [(x: Int, y: Int)] = []
@@ -285,7 +303,8 @@ public enum XMPCurve {
         }
         var seen: Set<Int> = []
         thinned = thinned.filter { seen.insert($0.x).inserted }
-        return Normalized(points: thinned, dropped: raw.count - thinned.count)
+        return Normalized(points: thinned, dropped: raw.count - thinned.count,
+                          containsHDR: containsHDR)
     }
 
     private static func clamp01(_ v: Double) -> Double { min(max(v, 0), 1) }
@@ -353,44 +372,55 @@ public enum XMPWriter {
         try write(metadata, "crs:Version", str(XMPNamespace.crsVersion), &report)
         try write(metadata, "crs:ProcessVersion", str(XMPNamespace.processVersion), &report)
 
-        let anchored = context.asShot.map { (anchor: WhiteBalanceAnchor) in
-            (temperature: l.temperature ?? anchor.temperature,
-             tint: l.tint ?? anchor.tint)
-        }
+        // 799 (F190): white balance is mapped per axis. An explicit `light.temperature` writes
+        // `crs:Temperature` even without an as-shot anchor; only an axis with neither an explicit
+        // value nor an anchor is omitted. `crs:WhiteBalance` still follows "both axes as shot".
+        let crsTemperature = l.temperature ?? context.asShot?.temperature
+        let crsTint = l.tint ?? context.asShot?.tint
         // "As Shot" is the document saying "whatever the file says" — not "6500 K".
         let followsAsShot = l.temperature == nil && l.tint == nil
         try write(metadata, "crs:WhiteBalance", str(followsAsShot ? "As Shot" : "Custom"), &report)
 
         // MARK: 1.2 geometry
 
-        // 2026-10-28 (P0-10): `crs:Crop*` is written in the **file's own** frame — the space
-        // Lightroom reads it in, and the space `tiff:Orientation` below finishes the job from. The
-        // document stores the rect in the *turned* frame (schema 9), so this is the one place the
-        // turn is undone on the way out; writing the stored numbers here would hand Lightroom a
-        // crop measured against a frame it does not have.
-        let crop = g.sourceCrop.normalizedRect
-        let hasCrop = g.crop != .full
-        try write(metadata, "crs:HasCrop", hasCrop ? (kCFBooleanTrue as CFTypeRef) : nil, &report)
-        // Left/Top are fractions already; Right/Bottom are *edges* (x+width), not widths.
-        try write(metadata, "crs:CropLeft", hasCrop ? number(crop.x) : nil, &report)
-        try write(metadata, "crs:CropTop", hasCrop ? number(crop.y) : nil, &report)
-        try write(metadata, "crs:CropRight", hasCrop ? number(round6(crop.x + crop.width)) : nil, &report)
-        try write(metadata, "crs:CropBottom", hasCrop ? number(round6(crop.y + crop.height)) : nil, &report)
-        // Our rotation turns the picture clockwise, Lightroom turns the crop box clockwise → negate.
-        try write(metadata, "crs:CropAngle", g.rotationDegrees == 0 ? nil : number(-g.rotationDegrees), &report)
+        // 799 (F188): exported pixels already carry crop/flip/quarter-turn. Never write the same
+        // geometry again into `crs:`/`tiff:Orientation`; remove any inherited stale keys instead.
+        if context.bakesGeometry {
+            for path in ["crs:HasCrop", "crs:CropLeft", "crs:CropTop", "crs:CropRight",
+                         "crs:CropBottom", "crs:CropAngle", "tiff:Orientation"] {
+                try write(metadata, path, nil, &report)
+            }
+            report.notes.append("geometry is baked into the pixels: crs crop and tiff:Orientation omitted")
+        } else {
+            // 2026-10-28 (P0-10): `crs:Crop*` is written in the **file's own** frame — the space
+            // Lightroom reads it in, and the space `tiff:Orientation` below finishes the job from. The
+            // document stores the rect in the *turned* frame (schema 9), so this is the one place the
+            // turn is undone on the way out; writing the stored numbers here would hand Lightroom a
+            // crop measured against a frame it does not have.
+            let crop = g.sourceCrop.normalizedRect
+            let hasCrop = g.crop != .full
+            try write(metadata, "crs:HasCrop", hasCrop ? (kCFBooleanTrue as CFTypeRef) : nil, &report)
+            // Left/Top are fractions already; Right/Bottom are *edges* (x+width), not widths.
+            try write(metadata, "crs:CropLeft", hasCrop ? number(crop.x) : nil, &report)
+            try write(metadata, "crs:CropTop", hasCrop ? number(crop.y) : nil, &report)
+            try write(metadata, "crs:CropRight", hasCrop ? number(round6(crop.x + crop.width)) : nil, &report)
+            try write(metadata, "crs:CropBottom", hasCrop ? number(round6(crop.y + crop.height)) : nil, &report)
+            // Our rotation turns the picture clockwise, Lightroom turns the crop box clockwise → negate.
+            try write(metadata, "crs:CropAngle", g.rotationDegrees == 0 ? nil : number(-g.rotationDegrees), &report)
 
-        // Flips and quarter turns compose with the container's own orientation. A document with
-        // neither must not touch tiff:Orientation — the camera's tag is not ours to rewrite — which
-        // is why the condition is still "did the user move anything".
-        if g.flipHorizontal || g.flipVertical || g.quarterTurns != 0 {
-            let orientation = XMPOrientation.composed(exif: context.exifOrientation ?? 1,
-                                                      flipHorizontal: g.flipHorizontal,
-                                                      flipVertical: g.flipVertical,
-                                                      quarterTurns: g.quarterTurns)
-            try write(metadata, "tiff:Orientation", number(Double(orientation)), &report)
-            report.notes.append("flips and \(g.quarterTurns * 90)° of turn are baked into "
-                                + "tiff:Orientation=\(orientation) "
-                                + "(lossy: it also carries the camera's own orientation)")
+            // Flips and quarter turns compose with the container's own orientation. A document with
+            // neither must not touch tiff:Orientation — the camera's tag is not ours to rewrite — which
+            // is why the condition is still "did the user move anything".
+            if g.flipHorizontal || g.flipVertical || g.quarterTurns != 0 {
+                let orientation = XMPOrientation.composed(exif: context.exifOrientation ?? 1,
+                                                          flipHorizontal: g.flipHorizontal,
+                                                          flipVertical: g.flipVertical,
+                                                          quarterTurns: g.quarterTurns)
+                try write(metadata, "tiff:Orientation", number(Double(orientation)), &report)
+                report.notes.append("flips and \(g.quarterTurns * 90)° of turn are baked into "
+                                    + "tiff:Orientation=\(orientation) "
+                                    + "(lossy: it also carries the camera's own orientation)")
+            }
         }
 
         // MARK: 1.3 light
@@ -401,12 +431,16 @@ public enum XMPWriter {
         try write(metadata, "crs:Shadows2012", zeroOrNil(l.shadows), &report)
         try write(metadata, "crs:Whites2012", zeroOrNil(l.whites), &report)
         try write(metadata, "crs:Blacks2012", zeroOrNil(l.blacks), &report)
-        if let anchor = anchored {
-            try write(metadata, "crs:Temperature", number(anchor.temperature), &report)
-            try write(metadata, "crs:Tint", number(anchor.tint), &report)
-            report.notes.append(followsAsShot
-                                ? "WB = the file's as-shot set point"
-                                : "WB is absolute Kelvin/tint, anchored on the as-shot set point")
+        if crsTemperature != nil || crsTint != nil {
+            try write(metadata, "crs:Temperature", crsTemperature.map(number), &report)
+            try write(metadata, "crs:Tint", crsTint.map(number), &report)
+            if followsAsShot {
+                report.notes.append(context.asShot != nil
+                                    ? "WB = the file's as-shot set point"
+                                    : "WB is as-shot: no explicit value to write")
+            } else if l.temperature != nil || l.tint != nil {
+                report.notes.append("WB is absolute Kelvin/tint")
+            }
         } else {
             try write(metadata, "crs:Temperature", nil, &report)
             try write(metadata, "crs:Tint", nil, &report)
@@ -424,8 +458,8 @@ public enum XMPWriter {
         try writeCurve(metadata, points: edit.curve.red, path: "crs:ToneCurvePV2012Red", &report)
         try writeCurve(metadata, points: edit.curve.green, path: "crs:ToneCurvePV2012Green", &report)
         try writeCurve(metadata, points: edit.curve.blue, path: "crs:ToneCurvePV2012Blue", &report)
-        let anyCurve = [edit.curve.white, edit.curve.red, edit.curve.green, edit.curve.blue]
-            .contains { $0 != CurvePoint.linear }
+        let curves = [edit.curve.white, edit.curve.red, edit.curve.green, edit.curve.blue]
+        let anyCurve = curves.contains(where: curveIsWritable)
         try write(metadata, "crs:ToneCurveName2012", anyCurve ? str("Custom") : nil, &report)
 
         // MARK: 1.5 color
@@ -506,14 +540,14 @@ public enum XMPWriter {
         report.skip("schemaVersion")            // int lives in photons:, crs: has no such concept
         // As shot has no number to write: `crs:WhiteBalance = "As Shot"` records the state, and a
         // nominal 6500 here would be the lie 派单 006 removed.
-        if let t = l.temperature {
-            try write(metadata, "photons:temperature", number(t), &report)
-        } else {
+        // `photons:temperature`/`tint` always go through `write` so returning to as-shot removes
+        // stale tags from an existing packet (799 F190).
+        try write(metadata, "photons:temperature", l.temperature.map(number), &report)
+        if l.temperature == nil {
             report.skip("light.temperature (as shot)")
         }
-        if let i = l.tint {
-            try write(metadata, "photons:tint", number(i), &report)
-        } else {
+        try write(metadata, "photons:tint", l.tint.map(number), &report)
+        if l.tint == nil {
             report.skip("light.tint (as shot)")
         }
         try write(metadata, "photons:highlightRecovery", number(l.highlightRecovery), &report)
@@ -618,15 +652,27 @@ public enum XMPWriter {
         }
     }
 
+    /// Whether a curve can appear in `crs:` at all: non-linear, non-empty and SDR-only.
+    private static func curveIsWritable(_ points: [CurvePoint]) -> Bool {
+        guard !points.isEmpty, points != CurvePoint.linear else { return false }
+        return !XMPCurve.normalize(points).containsHDR
+    }
+
     /// Curves are an `rdf:Seq` of `"x, y"` strings — never one space-separated string
-    /// (docs/xmp-mapping.md §4.3). Identity must leave the key absent (R1).
+    /// (docs/xmp-mapping.md §4.3). Identity or empty removes the key (R1). A curve with any
+    /// control point in the HDR half is omitted entirely (799 F189).
     private static func writeCurve(_ metadata: CGMutableImageMetadata, points: [CurvePoint],
                                    path: String, _ report: inout XMPExportReport) throws {
-        guard points != CurvePoint.linear else {
+        guard !points.isEmpty, points != CurvePoint.linear else {
             try write(metadata, path, nil, &report)
             return
         }
         let normalized = XMPCurve.normalize(points)
+        if normalized.containsHDR {
+            try write(metadata, path, nil, &report)
+            report.notes.append("\(path): HDR 段不能进 crs 曲线，整条省略")
+            return
+        }
         if normalized.dropped > 0 {
             report.notes.append("\(path): \(normalized.dropped) point(s) dropped "
                                 + "(sorted, de-duplicated, thinned to \(normalized.points.count))")
