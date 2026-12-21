@@ -105,15 +105,25 @@ public struct LinearSample: Sendable {
 
     public var size: ImageSize { ImageSize(width: width, height: height) }
 
-    /// One texel's scene-linear RGB, or `nil` when the index is outside the grid.
+    /// The value the sample kernels write for a texel **outside** the photograph's coverage quad
+    /// (372): half-float's most negative finite value, far below any photograph's light.
+    public static let excludedSample: Float16 = -65504
+
+    /// One texel's scene-linear RGB, or `nil` when the index is outside the grid or the texel is
+    /// the coverage sentinel (`excludedSample`).
     ///
     /// The pointer's readout reads here (`PointerPixel(linearRed:…)`): the grid is the measurement's own
     /// input, so the number under the cursor and the bin the plot drew come from one place. Values above
-    /// 1 are legal and are the reason the row has a `+x.x` form at all.
+    /// 1 are legal and are the reason the row has a `+1.x` form at all. An excluded texel is not a
+    /// reading (812) — it is a matte the measurement subtracted, not light the pointer can print.
     public func texel(x: Int, y: Int) -> (red: Float, green: Float, blue: Float)? {
         guard x >= 0, y >= 0, x < width, y < height else { return nil }
         let i = (y * width + x) * 4
         guard i >= 0, i + 3 < rgba.count else { return nil }
+        let excluded = Self.excludedSample
+        if rgba[i] == excluded && rgba[i + 1] == excluded && rgba[i + 2] == excluded {
+            return nil
+        }
         return (Float(rgba[i]), Float(rgba[i + 1]), Float(rgba[i + 2]))
     }
 }
@@ -185,15 +195,30 @@ public struct HistogramChannel: Sendable, Equatable {
     /// overlap is the point: 削底 still means "what a black clamp would eat", while 越界 says "there
     /// is no non-negative value to clamp in the first place".
     public let belowZero: Int
+    /// The `headroom` this channel's stored `clippedScreen` was measured for, or `nil` for a
+    /// hand-built channel (no measurement behind it). 812: when `clippedFraction(atOrAbove:)` is
+    /// asked for this same effective headroom it returns the stored `clippedScreen` bit for bit
+    /// instead of re-deriving from the whole bin that contains the threshold.
+    public let measuredHeadroom: Double?
 
     public init(bins: [Int], hdrBins: [Int] = [], clippedHDR: Double, clippedScreen: Double = 0,
-                clippedBlack: Double, belowZero: Int = 0) {
+                clippedBlack: Double, belowZero: Int = 0, measuredHeadroom: Double? = nil) {
         self.bins = bins
         self.hdrBins = hdrBins
         self.clippedHDR = clippedHDR
         self.clippedScreen = clippedScreen
         self.clippedBlack = clippedBlack
         self.belowZero = belowZero
+        self.measuredHeadroom = measuredHeadroom
+    }
+
+    /// The counted data plus the stored ratios. `measuredHeadroom` is provenance for the
+    /// same-headroom fast path, not a count: a persisted/cached channel that forgot it still holds
+    /// the same measurement, so it does not break field-for-field equality (812).
+    public static func == (lhs: HistogramChannel, rhs: HistogramChannel) -> Bool {
+        lhs.bins == rhs.bins && lhs.hdrBins == rhs.hdrBins
+            && lhs.clippedHDR == rhs.clippedHDR && lhs.clippedScreen == rhs.clippedScreen
+            && lhs.clippedBlack == rhs.clippedBlack && lhs.belowZero == rhs.belowZero
     }
 
     /// Every sample this channel counted: the SDR bins, the tail, **and** the out-of-range negatives.
@@ -223,15 +248,25 @@ public struct HistogramChannel: Sendable, Equatable {
     ///   · above white the tail is 1/64 stop of linear light, so the index is
     ///     `floor(log2(threshold) × 64)`.
     ///
-    /// **Precision.** The bin the threshold falls in is counted whole, so the located threshold is off
-    /// by at most one bin: ≤ 1/256 of a code below white, and ≤ 1/64 stop above it — ≲ 1.1 % relative
-    /// on the tail, invisible at the 「百分之几」 scale these readouts are read at. That is why the bins
-    /// are not made finer for this: the panel query does not deserve a second measurement.
+    /// **Same headroom (812).** When the channel knows the screen it was measured for
+    /// (`measuredHeadroom`) and the asking `headroom` has the same effective ceiling
+    /// (`max(headroom, 1)`, within `1e-9`), this returns the stored `clippedScreen` **exactly** —
+    /// including the half-float slack `screenCeilingFloor` counted it with. Only a *different*
+    /// headroom falls back to deriving from the bins; that approximation counts the whole bin the
+    /// threshold falls in, so it overestimates by at most that one bin's sample mass (≤ one code bin
+    /// below white, ≤ one 1/64-stop bin above it — which can be a large *relative* error when the
+    /// true clipped fraction is a tiny sliver of that bin). The bins are not refined for this: the
+    /// exact same-headroom answer is already stored and the live card only asks for the panel's
+    /// current headroom.
     ///
     /// This is what makes 削顶 follow screen brightness: a headroom change re-derives this from the
     /// same cached `Histogram` instead of re-measuring (which would never happen anyway — no headroom
     /// in `Histogram.cacheKey`).
     public func clippedFraction(atOrAbove headroom: Double) -> Double {
+        if let measured = measuredHeadroom,
+           abs(max(headroom, 1) - max(measured, 1)) <= 1e-9 {
+            return clippedScreen
+        }
         let total = total
         guard total > 0 else {
             // Nothing counted to derive from (a hand-built channel, or a fixture whose bins were
@@ -814,7 +849,8 @@ extension Histogram {
                              clippedHDR: Double(Int(counts[hiIndex])) / n,
                              clippedScreen: Double(Int(counts[ceilIndex])) / n,
                              clippedBlack: Double(Int(counts[loIndex])) / n,
-                             belowZero: Int(counts[belowIndex]))
+                             belowZero: Int(counts[belowIndex]),
+                             measuredHeadroom: headroom)
         }
         return Histogram(binCount: binCount, sampleCount: counted, canvas: frame,
                          roi: rect, sampleSize: frame, primaries: .rec2020,
@@ -1034,7 +1070,8 @@ extension Histogram {
         let binCount = min(max(bins, 2), 1 << 16)
         let zero = HistogramChannel(bins: [Int](repeating: 0, count: binCount),
                                     hdrBins: [Int](repeating: 0, count: hdrBinCount),
-                                    clippedHDR: 0, clippedScreen: 0, clippedBlack: 0)
+                                    clippedHDR: 0, clippedScreen: 0, clippedBlack: 0,
+                                    measuredHeadroom: headroom)
         return Histogram(binCount: binCount, sampleCount: 0, canvas: canvas, roi: roi,
                          sampleSize: ImageSize(width: 1, height: 1), primaries: primaries,
                          headroom: headroom,
@@ -1074,7 +1111,9 @@ extension Histogram {
         // in `belowZero` instead of bin 0. NaN is not negative and still degrades to bin 0. An encoded
         // sample is an S4 code and is non-negative by construction; the one negative it can carry is
         // the sample lattice's `excludedSample` sentinel, whose contract with
-        // `removingExcludedSamples` is bin 0 — so the encoded path keeps the old filing.
+        // `removingExcludedSamples` is bin 0 on that encoded path. The linear path's sentinel also
+        // lands in `belowZero`, and `removingExcludedSamples` subtracts it from `belowZero` there
+        // (never from bin 0) — so only the encoded branch files a sentinel into bin 0.
         if !encoded, v < 0 { return -1 }
         if v > 1 {
             // The tail is in stops of *light*, so a coded sample has to be decoded first; a linear one

@@ -804,10 +804,12 @@ extension LoupeController {
         if let grid = frame.sceneLinearSample {
             let lattice = PointerSampleLattice(picture: frame.photoRect, grid: grid.size)
             let cell = lattice.gridTexel(forTextureX: x, y: y)
-            if let texel = grid.texel(x: cell.x, y: cell.y) {
-                return PointerPixel(linearRed: texel.red, green: texel.green, blue: texel.blue,
-                                    histogram: histogram)
-            }
+            // 812 — a texel outside the photograph's coverage is the sample lattice's `−65504`
+            // sentinel; `LinearSample.texel` returns nil for it. Do not fall through to the
+            // presented texture (the matte there is not a picture pixel either): no reading.
+            guard let texel = grid.texel(x: cell.x, y: cell.y) else { return nil }
+            return PointerPixel(linearRed: texel.red, green: texel.green, blue: texel.blue,
+                                histogram: histogram)
         }
         return sample(frame.texture, x: x, y: y, histogram: histogram)
     }
