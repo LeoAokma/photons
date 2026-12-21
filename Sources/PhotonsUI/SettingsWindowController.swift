@@ -230,6 +230,9 @@ struct SettingsView: View {
             group(L10n.tr("56410fc65314")) {
                 Toggle(L10n.tr("ab39ddf5d95d"), isOn: $preferences.reopenLibrary)
                     .accessibilityIdentifier("settings.reopenLibrary")
+                Toggle(L10n.tr("settings.releaseDiskAccess"), isOn: $preferences.releaseDiskAccess)
+                    .accessibilityIdentifier("settings.releaseDiskAccess")
+                Text(L10n.tr("settings.releaseDiskAccessHint")).settingsHint()
             }
         }
     }

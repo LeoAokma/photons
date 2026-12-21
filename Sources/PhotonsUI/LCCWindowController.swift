@@ -8,6 +8,7 @@ import PhotonsWorkspaceUI
 @MainActor
 public final class LCCWindowController: NSWindowController, NSWindowDelegate {
     private let model: LCCWindowModel
+    var isBusy: Bool { model.busy }
     public var onClose: (() -> Void)?
     public var onExported: (URL, @escaping (String?) -> Void) -> Void {
         get { model.onExported }

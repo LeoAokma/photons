@@ -12,6 +12,8 @@ final class ApplicationPreferencesTests: XCTestCase {
         let preferences = ApplicationPreferences(defaults: store)
         XCTAssertTrue(preferences.hdrPreview)
         XCTAssertTrue(preferences.denoiseGPU)
+        XCTAssertTrue(preferences.releaseDiskAccess)
+        preferences.releaseDiskAccess = false
         preferences.hdrPreview = false
         preferences.denoiseGPU = false
         preferences.reopenLibrary = false
@@ -20,6 +22,7 @@ final class ApplicationPreferencesTests: XCTestCase {
         let restored = ApplicationPreferences(defaults: store)
         XCTAssertFalse(restored.hdrPreview)
         XCTAssertFalse(restored.denoiseGPU)
+        XCTAssertFalse(restored.releaseDiskAccess)
         XCTAssertFalse(restored.reopenLibrary)
         XCTAssertEqual(restored.processing, .economical)
         XCTAssertEqual(restored.appearance, .light)

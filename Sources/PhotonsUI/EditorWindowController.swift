@@ -32,7 +32,7 @@ private final class PhotoEditorWindow: NSWindow {
 ///
 /// No `NSToolbar` (§2b item 1) and no storyboard/XIB anywhere: the window, its content and its
 /// menus are built in code, which is what every surviving editor in the survey does.
-public final class EditorWindowController: NSWindowController {
+public final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     private var pendingGuideIsAutomatic: Bool?
     var transferringLibrary = false
@@ -156,6 +156,7 @@ public final class EditorWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenPrimary]
         super.init(window: window)
+        window.delegate = self
 
         rootView = WorkspaceRootView(session: session)
         window.contentView = rootView
@@ -167,6 +168,54 @@ public final class EditorWindowController: NSWindowController {
     }
 
     public required init?(coder: NSCoder) { fatalError("no nibs in this app") }
+
+    public var onDiskAccessReleased: (() -> Void)?
+
+    var isUsingFiles: Bool {
+        isImporting || transferringLibrary || session.isHDRMergeRunning || session.isDenoiseRunning
+            || exportSheet?.model.phase == .running || BackgroundTasks.shared.hasActiveOutput
+            || toolWindows.contains {
+                ($0 as? SocialMediaSliceWindowController)?.model.exporting == true
+                    || ($0 as? LCCWindowController)?.isBusy == true
+                    || ($0 as? PanoramaWindowController)?.isBusy == true
+            }
+    }
+
+    /// Never tear down a catalog under a writer or orphan an export helper.
+    public func canReleaseDiskAccess(quitting: Bool) -> Bool {
+        guard ApplicationPreferences.shared.releaseDiskAccess else { return true }
+        let toolsOpen = !quitting && !toolWindows.isEmpty
+        guard !toolsOpen && !isUsingFiles else {
+            let alert = NSAlert()
+            alert.messageText = L10n.tr("source.closeBusy")
+            alert.informativeText = L10n.tr(toolsOpen ? "source.closeTools" : "source.closeBusyHint")
+            alert.runModal()
+            return false
+        }
+        return true
+    }
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        canReleaseDiskAccess(quitting: false)
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        guard ApplicationPreferences.shared.releaseDiskAccess, toolWindows.isEmpty, !isUsingFiles else { return }
+        releaseDiskAccess()
+        onDiskAccessReleased?()
+    }
+
+    public func releaseDiskAccess() {
+        rootView.loupeController.cancelPendingFrames()
+        do { try session.closeForDiskRelease() }
+        catch { NSLog("Photons library close failed: %@", error.localizedDescription) }
+    }
+
+    public static func stopAllPreviews() {
+        // Import previews for a previously opened library may still be running.
+        BackgroundTasks.shared.stopPreviews()
+        ThumbnailProvider.stopRequests()
+    }
 
     // MARK: opening
 

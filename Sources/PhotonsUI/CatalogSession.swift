@@ -437,6 +437,11 @@ public final class CatalogSession {
         return catalog
     }
 
+    func anchorMetadata() -> AssetMetadata? {
+        guard let id = anchorAsset?.id else { return nil }
+        return try? catalog?.metadata(assetId: id)
+    }
+
     func catalogForTransfer() throws -> Catalog {
         guard let catalog else { throw CocoaError(.fileNoSuchFile) }
         return catalog
@@ -508,6 +513,25 @@ public final class CatalogSession {
     // MARK: lifecycle
 
     public var isOpen: Bool { catalog != nil }
+
+    /// The window is leaving. Discard runtime access only, keeping the recent
+    /// library, the connection status and all bookmarks for the next launch.
+    func closeForDiskRelease() throws {
+        guard let catalog else { return }
+        endToolSession()
+        flushPendingFilterSave()
+        if let cache = thumbnailCache {
+            BackgroundTasks.shared.stopPreviews(for: cache)
+            ThumbnailProvider.stopRequests(for: cache)
+        }
+        try catalog.close()
+        sourceMonitor = nil
+        previewUpgrade = nil
+        recoveringLibrary = nil
+        self.catalog = nil
+        libraryURL = nil
+        thumbnailCache = nil
+    }
 
     private var recoveringLibrary: ObjectIdentifier?
     @ObservationIgnored private(set) weak var previewUpgrade: PreviewPreparation?

@@ -721,25 +721,3 @@ private struct SpecRowProbeRepresentable: NSViewRepresentable {
         CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
     }
 }
-
-// MARK: - metadata read
-
-/// Reads the exposure row for the anchor photo. The panel is a leaf view, and `CatalogSession`
-/// deliberately exposes no metadata accessor, so the inspector opens its **own** read handle once
-/// per library and keeps it: one extra connection on the same WAL database, no writes, no schema
-/// change. A failed open is remembered, so a broken library does not retry on every redraw.
-public final class InspectorMetadataReader {
-    private var catalog: Catalog?
-    private var libraryURL: URL?
-
-    public init() {}
-
-    public func metadata(library: URL?, assetID: String?) -> AssetMetadata? {
-        guard let library, let assetID else { return nil }
-        if libraryURL != library {
-            libraryURL = library
-            catalog = try? Catalog.open(at: library)
-        }
-        return try? catalog?.metadata(assetId: assetID)
-    }
-}

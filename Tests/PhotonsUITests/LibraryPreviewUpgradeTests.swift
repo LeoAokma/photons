@@ -44,6 +44,47 @@ final class LibraryPreviewUpgradeTests: XCTestCase {
         return cache
     }
 
+    func testDiskReleaseStopsUpgradeAndImportPreviewsAndAllowsReopen() throws {
+        let source = try library(3)
+        let ids = try source.previewAssetIDs()
+        let package = source.layout.packageURL
+        try source.close()
+        let session = CatalogSession(remembersRecentLibrary: false)
+        session.previewBuild = "test-release"
+        try session.open(package)
+        let catalog = try session.catalogForTransfer()
+        let upgrade = try XCTUnwrap(session.previewUpgrade)
+        session.prepareImportedPreviews(ids)
+        let imported = try XCTUnwrap(BackgroundTasks.shared.tasks.last)
+        XCTAssertFalse(imported === upgrade.task)
+        XCTAssertTrue(imported.active)
+        try session.closeForDiskRelease()
+        try session.closeForDiskRelease()
+        XCTAssertFalse(session.isOpen)
+        XCTAssertNil(session.libraryURL)
+        XCTAssertNil(session.thumbnailCache)
+        XCTAssertEqual(upgrade.task.state, .cancelled)
+        XCTAssertEqual(imported.state, .cancelled)
+        XCTAssertThrowsError(try catalog.roots())
+        try session.open(package)
+        XCTAssertEqual(Set(session.assets.map(\.id)), Set(ids))
+        XCTAssertNotNil(session.previewUpgrade)
+        try session.closeForDiskRelease()
+    }
+
+    func testActiveOutputPreventsDiskReleaseUntilFinished() {
+        _ = NSApplication.shared
+        let controller = EditorWindowController()
+        let job = BackgroundTask("Export")
+        BackgroundTasks.shared.tasks.append(job)
+        defer { BackgroundTasks.shared.tasks.removeAll { $0 === job } }
+        XCTAssertTrue(controller.isUsingFiles)
+        job.state = .finished
+        XCTAssertFalse(controller.isUsingFiles)
+        controller.transferringLibrary = true
+        XCTAssertTrue(controller.isUsingFiles)
+    }
+
     func testRebuildsAllStackMembersOncePerBuildWithoutChangingRecords() async throws {
         let catalog = try library(3)
         let ids = try catalog.previewAssetIDs()

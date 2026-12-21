@@ -7,9 +7,7 @@ extension Catalog {
         guard root.managementMode == .reference else { return }
         let access = root.bookmark.flatMap { try? FileAccessStore.resolve($0).access }
             ?? FileAccessStore.shared.access(to: URL(fileURLWithPath: root.pathHint))
-        sourceAccessLock.lock()
-        sourceAccess[root.id] = access
-        sourceAccessLock.unlock()
+        keepSourceAccess(access, for: root.id)
         if let bookmark = root.bookmark { FileAccessStore.shared.rememberBookmark(bookmark, for: access.url) }
     }
 
@@ -21,12 +19,11 @@ extension Catalog {
               root.bookmark == nil || !FileManager.default.isReadableFile(atPath: url.path) else { return nil }
         guard retain else { return FileAccessStore.shared.access(to: url) }
         let key = "file:" + url.standardizedFileURL.path
-        return sourceAccessLock.withLock {
-            if let hit = sourceAccess[key], FileManager.default.isReadableFile(atPath: hit.url.path) { return hit }
-            let access = FileAccessStore.shared.access(to: url)
-            if FileManager.default.isReadableFile(atPath: access.url.path) { sourceAccess[key] = access }
-            return access
-        }
+        if let hit = sourceAccessLock.withLock({ sourceAccess[key] }),
+           FileManager.default.isReadableFile(atPath: hit.url.path) { return hit }
+        let access = FileAccessStore.shared.access(to: url)
+        if FileManager.default.isReadableFile(atPath: access.url.path) { keepSourceAccess(access, for: key) }
+        return access
         #else
         return nil
         #endif

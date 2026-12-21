@@ -38,6 +38,14 @@ final class BackgroundTasks:ObservableObject {
     static let changed=Notification.Name("photons.backgroundTasksChanged")
     func changed() {objectWillChange.send();NotificationCenter.default.post(name:Self.changed,object:self)}
     var activeCount:Int {tasks.filter(\.active).count}
+    var hasActiveOutput: Bool { tasks.contains { $0.active && previewJobs[$0.id] == nil } }
+
+    func stopPreviews(for cache: ThumbnailCache? = nil) {
+        // Cancellation calls finish synchronously and removes the job from previewJobs.
+        for job in Array(previewJobs.values) where cache == nil || job.cache === cache {
+            job.cancel()
+        }
+    }
     @discardableResult
     func preparePreviews(assets:[Asset], provider:ThumbnailProvider, upgrade: Catalog? = nil,
                          source:@escaping (Asset)->URL?) -> PreviewPreparation? {

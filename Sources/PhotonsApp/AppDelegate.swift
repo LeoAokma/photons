@@ -99,6 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func newWindow() -> EditorWindowController {
         let controller = EditorWindowController()
+        controller.onDiskAccessReleased = { [weak self, weak controller] in
+            self?.controllers.removeAll { $0 === controller }
+        }
         controllers.append(controller)
         return controller
     }
@@ -163,6 +166,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let code = bench ? runner.bench(rows: expected) : runner.run()
         fflush(stdout)
         exit(code)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        controllers.allSatisfy { $0.canReleaseDiskAccess(quitting: true) } ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        guard ApplicationPreferences.shared.releaseDiskAccess else { return }
+        EditorWindowController.stopAllPreviews()
+        for controller in controllers { controller.releaseDiskAccess() }
+        controllers.removeAll()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

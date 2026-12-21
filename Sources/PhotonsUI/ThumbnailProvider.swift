@@ -356,6 +356,13 @@ public final class ThumbnailProvider: @unchecked Sendable {
         return made
     }
 
+    static func stopRequests(for cache: ThumbnailCache? = nil) {
+        let providers = registryLock.withLock { registry.compactMap(\.value) }
+        for provider in providers where cache == nil || provider.cache === cache {
+            provider.service.cancelAll()
+        }
+    }
+
     static func updateProcessingPolicy() {
         registryLock.lock()
         let providers = registry.compactMap(\.value).filter(\.followsProcessingPolicy)

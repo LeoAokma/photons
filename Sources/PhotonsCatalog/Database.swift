@@ -78,7 +78,7 @@ public struct LibraryLayout: Sendable {
 public final class Catalog {
     public let layout: LibraryLayout
     public let dbQueue: DatabaseQueue
-    private let libraryAccess: FileAccess
+    private var libraryAccess: FileAccess?
     // Serialize volume events and explicit reconnects without holding the hot file-grant lock during I/O.
     let sourceConnectionLock = NSLock()
     let sourceAccessLock = NSLock()
@@ -107,6 +107,26 @@ public final class Catalog {
     }
 
     // MARK: lifecycle
+
+    /// Terminal close, even if a completed job or a view still holds this catalog.
+    /// GRDB serializes close with in-flight transactions. Keep the package grant
+    /// through SQLite's final WAL writes. Saved bookmarks are never revoked.
+    public func close() throws {
+        try dbQueue.close()
+        sourceAccessLock.withLock {
+            sourceAccess.removeAll()
+            libraryAccess = nil
+        }
+    }
+
+    /// A volume probe may have started before close and finish after it.
+    func keepSourceAccess(_ access: FileAccess, for id: String) {
+        sourceAccessLock.withLock {
+            if libraryAccess != nil { sourceAccess[id] = access }
+        }
+    }
+
+    var isClosed: Bool { sourceAccessLock.withLock { libraryAccess == nil } }
 
     public static func configuration() -> Configuration {
         var config = Configuration()

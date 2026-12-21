@@ -167,6 +167,7 @@ extension Catalog {
         var recoveredIDs: [String: (url: URL, root: String, rel: String)] = [:]
         var relinked = 0
         for row in rows {
+            guard !isClosed else { throw CancellationError() }
             guard let entry = base[row.root], entry.root.status == .online else { continue }
             report.checked += 1
             let url = entry.url.appendingPathComponent(row.rel)

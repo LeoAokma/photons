@@ -10,6 +10,35 @@ final class SourceAccessTests: XCTestCase {
     }
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: directory) }
 
+    func testCloseDropsFolderAndFileGrantsWithoutForgettingTheFolder() throws {
+        let package = directory.appendingPathComponent("Test.photonslibrary")
+        let photos = directory.appendingPathComponent("Photos", isDirectory: true)
+        try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+        let file = photos.appendingPathComponent("one.jpg")
+        try Data([1]).write(to: file)
+        let catalog = try Catalog.create(at: package)
+        let root = try catalog.ensureRoot(for: photos, mode: .reference)
+        var individual = root
+        individual.bookmark = nil
+        weak var folderGrant = catalog.sourceAccess[root.id]
+        weak var fileGrant = catalog.fileGrant(for: file, in: individual, retain: true)
+        XCTAssertNotNil(folderGrant)
+        XCTAssertNotNil(fileGrant)
+        try catalog.close()
+        try catalog.close()
+        XCTAssertNil(folderGrant)
+        XCTAssertNil(fileGrant)
+        XCTAssertThrowsError(try catalog.roots())
+        catalog.retainSourceAccess(root)
+        _ = catalog.fileGrant(for: file, in: individual, retain: true)
+        XCTAssertTrue(catalog.sourceAccess.isEmpty)
+        let reopened = try Catalog.open(at: package)
+        let restored = try XCTUnwrap(reopened.root(id: root.id))
+        XCTAssertEqual(restored.status, .online)
+        XCTAssertNotNil(restored.bookmark)
+        XCTAssertNotNil(reopened.sourceAccess[root.id])
+    }
+
     func testRootBookmarkFollowsRenamedFolderOnReopen() throws {
         let library = directory.appendingPathComponent("Test.photonslibrary")
         let photos = directory.appendingPathComponent("Photos")

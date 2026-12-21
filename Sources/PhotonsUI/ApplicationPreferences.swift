@@ -55,6 +55,7 @@ public final class ApplicationPreferences {
         public static let processing = "photons.processingPolicy"
         public static let denoiseGPU = "photons.denoiseUseGPU"
         public static let reopenLibrary = "photons.reopenLastLibrary"
+        public static let releaseDiskAccess = "photons.releaseDiskAccessOnClose"
         public static let historyDepth = "photons.historyDepth"
     }
     @ObservationIgnored private let defaults: UserDefaults
@@ -80,6 +81,9 @@ public final class ApplicationPreferences {
     public var reopenLibrary: Bool {
         didSet { persist(reopenLibrary, key: Key.reopenLibrary, changed: reopenLibrary != oldValue) }
     }
+    public var releaseDiskAccess: Bool {
+        didSet { persist(releaseDiskAccess, key: Key.releaseDiskAccess, changed: releaseDiskAccess != oldValue) }
+    }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -90,6 +94,7 @@ public final class ApplicationPreferences {
         processing = ProcessingPolicy(rawValue: defaults.string(forKey: Key.processing) ?? "") ?? .automatic
         denoiseGPU = defaults.object(forKey: Key.denoiseGPU) as? Bool ?? true
         reopenLibrary = defaults.object(forKey: Key.reopenLibrary) as? Bool ?? true
+        releaseDiskAccess = defaults.object(forKey: Key.releaseDiskAccess) as? Bool ?? true
     }
 
     private func persist(_ value: Any, key: String, changed: Bool) {

@@ -10,6 +10,7 @@ import PhotonsFileAccess
 final class PreviewPreparation {
     let task: BackgroundTask
     private let provider: ThumbnailProvider
+    var cache: ThumbnailCache { provider.cache }
     private let cacheGeneration: UInt64
     private let entries: [Asset]
     private let source: (Asset) -> URL?

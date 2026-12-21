@@ -9,6 +9,7 @@ import PhotonsWorkspaceUI
 @MainActor
 public final class PanoramaWindowController: NSWindowController, NSWindowDelegate {
     private let model: PanoramaWindowModel
+    var isBusy: Bool { model.busy }
     public var onClose: (() -> Void)?
     public var onExported: (URL,@escaping(String?)->Void)->Void {
         get {model.onExported} set {model.onExported=newValue}

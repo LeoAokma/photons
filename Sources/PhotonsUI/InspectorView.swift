@@ -299,9 +299,7 @@ public struct InspectorView: View {
     /// Seeded from the stored preference, so the card opens on the number the renders are using.
     @State private var highlightCeilingEV = HighlightCeiling.currentEV
 
-    /// The exposure row of the anchor photo (派单 014). Read handle + last read, both view state:
-    /// the catalog stays the source of truth and nothing here is ever written back.
-    @State private var metadataReader = InspectorMetadataReader()
+    /// Snapshot only. The session owns the sole library connection.
     @State private var photoMetadata: AssetMetadata?
 
     /// The preset the user picked last (568: including the explicit 「自定义」). View state on
@@ -630,12 +628,8 @@ public struct InspectorView: View {
         "\(session.libraryURL?.path ?? "-")|\(session.anchorAsset?.id ?? "-")"
     }
 
-    /// One row read per anchor change. `CatalogSession` exposes no metadata accessor on purpose, so
-    /// the reader keeps a single extra read-only handle for the library instead of reopening it.
     private func reloadMetadata() {
-        let assetID = session.anchorAsset?.id
-        guard assetID != nil else { photoMetadata = nil; return }
-        photoMetadata = metadataReader.metadata(library: session.libraryURL, assetID: assetID)
+        photoMetadata = session.anchorMetadata()
     }
 
     // The undo/redo strip that used to sit under the title is gone: an editor's history belongs in

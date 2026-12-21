@@ -94,7 +94,7 @@ extension Catalog {
             let record = updated
             try dbQueue.write { db in try record.update(db) }
         }
-        sourceAccessLock.withLock { sourceAccess[root.id] = access }
+        keepSourceAccess(access, for: root.id)
         if let token = updated.bookmark, resolved != nil || updated.bookmark != root.bookmark {
             FileAccessStore.shared.rememberBookmark(token, for: access.url)
         }
