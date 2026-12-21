@@ -6,22 +6,21 @@ import PhotonsCore
 import PhotonsHDRMerge
 @testable import PhotonsUI
 
-/// §384 + §797 — 「HDR 合成…」 是**右键菜单**里和「堆叠 ▸」同级的一项：顶层永远是
-/// `HDR 合成…` submenu，内含四档 deghost 子项（去鬼影：无/低/中/高），点下去不弹任何窗口。
+/// §384 + §798 — 「HDR 合成…」 是**右键菜单**里和「堆叠 ▸」同级的一行：点击打开独立 HDR 合成窗口，
+/// 去鬼影四档在窗口里选；菜单本身不再有子菜单，也不直接起合成。
 ///
-/// The ticket's acceptance is a table, walked in order:
+/// The ticket's acceptance walks the three browser menus through their real right-click entry point:
 ///
-///   ① 选 3 张 DNG ⇒ 三个面（网格 / 胶片条 / 侧栏）的右键菜单里各有顶层 `HDR 合成…` submenu；
-///      四个子项标题依次 无/低/中/高、tag 0…3、全部 enabled；服务没有工具门（isAvailable == true）；
-///   ② 选 1 张、或 2 张里有一张 JPEG ⇒ 顶层与四个子项全部灰掉，并写清原因；
-///   ③ 逐级点击四个子项 ⇒ `mergeOverride` 收到的 `deghost` 与 `HDRMergeReport.deghost` 一致，
-///      资产入库、结果堆叠置顶并选中、后台任务 finished；
+///   ① 选 3 张 DNG ⇒ 三个面各有**恰好一行**可点 `HDR 合成…`，无子菜单，tooltip 写清张数，
+///      target 是 `HDRMenuTarget`，仍是「合成全景」的前一行、不是「堆叠」子项；
+///   ② 选 1 张、或 2 张里有一张 JPEG ⇒ 行灰掉并写清原因；
+///   ③ 点击行 ⇒ 把当前选择交给窗口，`hdrMergeRunCount` 仍为 0、`isHDRMergeRunning == false`；
 ///   ⑥ 失败路径（非 DNG 非法选择 / mergeOverride 抛 incompatibleFrames）⇒ 无新 asset、task failed；
 ///   ⑦ 合成跑在**非主线程**（`hdrMergeRanOffMain == true`），主线程只收结果；
 ///   ⑧ 真跑一次（有样本或提交的 bracket fixture 时）：产物数字与最终堆叠的置顶。
 ///
 /// Every menu assertion goes through the controllers' own right-click entry point — not through
-/// `HDRMenuBuilder` directly — because "漏挂了一面" is exactly the failure this table exists to catch.
+/// `HDRMenuBuilder` directly — because "漏挂了一面" is exactly the failure this table catches.
 @MainActor
 final class HDRMergeMenu384Tests: XCTestCase {
 
@@ -68,15 +67,8 @@ final class HDRMergeMenu384Tests: XCTestCase {
     }
 
     private static var fixtureURL: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()   // PhotonsUITests
-            .deletingLastPathComponent()   // Tests
-            .deletingLastPathComponent()   // package root
-            .appendingPathComponent("Tests/Fixtures/small-rggb.dng")
+        fixture("small-rggb.dng")
     }
-
-    private static let deghostLevels: [HDRMergeDeghost] = [.none, .low, .medium, .high]
-    private static let deghostTitles = ["去鬼影：无", "去鬼影：低", "去鬼影：中", "去鬼影：高"]
 
     private var catalog: Catalog!
     private var session: CatalogSession!
@@ -203,36 +195,23 @@ final class HDRMergeMenu384Tests: XCTestCase {
         menu.items.first { $0.title == HDRMenuBuilder.title }
     }
 
-    private func assertSubmenu(_ row: NSMenuItem, enabled: Bool, tooltip: String?,
-                               context: String) throws {
-        XCTAssertEqual(row.title, "HDR 合成…", "\(context)：顶层仍是「HDR 合成…」")
-        let submenu = try XCTUnwrap(row.submenu, "\(context)：`HDR 合成…` 必须是 submenu")
-        XCTAssertEqual(submenu.items.count, 4, "\(context)：四档 deghost")
-        XCTAssertEqual(submenu.items.map(\.title), Self.deghostTitles,
-                       "\(context)：子项顺序固定为 无/低/中/高")
-        XCTAssertEqual(submenu.items.map(\.tag), [0, 1, 2, 3], "\(context)：tag 0…3")
-        XCTAssertEqual(row.isEnabled, enabled, "\(context)：父项 enabled=\(enabled)")
-        if let tooltip {
-            XCTAssertEqual(row.toolTip, tooltip, "\(context)：父项 tooltip")
-        }
-        for child in submenu.items {
-            XCTAssertEqual(child.isEnabled, enabled, "\(context)：子项 \(child.title) enabled=\(enabled)")
-            XCTAssertNotNil(child.target as? HDRMenuTarget, "\(context)：子项 target 是 HDRMenuTarget")
-            XCTAssertNotNil(child.action, "\(context)：子项有 action selector")
-            if let tooltip {
-                if enabled {
-                    XCTAssertTrue((child.toolTip ?? "").isEmpty,
-                                  "\(context)：可点子项 tooltip 可为空")
-                } else {
-                    XCTAssertEqual(child.toolTip, tooltip, "\(context)：子项 tooltip")
-                }
-            }
-        }
+    private func hdrRows(in menu: NSMenu) -> [NSMenuItem] {
+        menu.items.filter { $0.title == HDRMenuBuilder.title }
     }
 
-    // MARK: - ① 三面各一行 submenu，四档都 enabled
+    private func assertSingleRow(_ row: NSMenuItem, enabled: Bool, tooltip: String,
+                                 context: String) throws {
+        XCTAssertEqual(row.title, "HDR 合成…", "\(context)：仍是「HDR 合成…」")
+        XCTAssertNil(row.submenu, "\(context)：单入口没有子菜单")
+        XCTAssertEqual(row.isEnabled, enabled, "\(context)：enabled=\(enabled)")
+        XCTAssertEqual(row.toolTip, tooltip, "\(context)：tooltip")
+        XCTAssertNotNil(row.target as? HDRMenuTarget, "\(context)：target 是 HDRMenuTarget")
+        XCTAssertNotNil(row.action, "\(context)：行有 action selector")
+    }
 
-    func testTheHDRSubmenuIsEnabledInAllThreeBrowsers() throws {
+    // MARK: - ① 三面各恰好一行，可点，无子菜单
+
+    func testTheHDRRowIsEnabledInAllThreeBrowsers() throws {
         let assets = try makeSession()
         let chosen = Array(assets.filter { $0.ext == "dng" }.prefix(3))
         // Surfaces first, selection second: building the views seeds the anchor, so a selection made
@@ -244,23 +223,33 @@ final class HDRMergeMenu384Tests: XCTestCase {
         XCTAssertEqual(session.hdrMergeService.isAvailable, true)
         XCTAssertEqual(session.isHDRMergeAvailable, true, "① 新服务无外部工具门")
 
-        let menus = try self.menus(surfaces)
-        XCTAssertEqual(menus.count, 3)
+        let firstMenus = try menus(surfaces)
+        let secondMenus = try menus(surfaces)
+        XCTAssertEqual(firstMenus.count, 3)
         let tip = "把选中的 3 张 DNG 合成一张，结果与参与的照片组成新堆叠"
         for name in ["grid", "filmstrip", "browser"] {
-            let menu = try XCTUnwrap(menus[name])
-            let row = try XCTUnwrap(hdrRow(in: menu), "① \(name) 的右键菜单里没有「HDR 合成…」")
-            try assertSubmenu(row, enabled: true, tooltip: tip, context: "① \(name)")
+            let menu = try XCTUnwrap(firstMenus[name])
+            let again = try XCTUnwrap(secondMenus[name])
+            let rows = hdrRows(in: menu)
+            XCTAssertEqual(rows.count, 1, "① \(name)：恰好一行「HDR 合成…」")
+            XCTAssertEqual(hdrRows(in: again).count, 1, "① \(name)：重复打开菜单仍是一行")
+            let row = try XCTUnwrap(rows.first)
+            try assertSingleRow(row, enabled: true, tooltip: tip, context: "① \(name)")
             print("① \(name)：row=\"\(row.title)\" enabled=\(row.isEnabled) "
                   + "submenu=\(row.submenu?.items.map(\.title) ?? []) 并列项=\(menu.items.map(\.title))")
             // 同级：它不在 「堆叠」 的子菜单里。
             let stackHolder = menu.items.first { $0.title == StackMenuBuilder.title }
             XCTAssertFalse(stackHolder?.submenu?.items.contains { $0.title == HDRMenuBuilder.title } ?? false,
                            "① \(name)：HDR 行必须是「堆叠 ▸」的兄弟，不是它的子项")
+            // 仍是「合成全景」之前的 HDR 入口（Denoise 行在二者之间，不改变 HDR 先于全景的次序）。
+            let hdrIndex = try XCTUnwrap(menu.items.firstIndex { $0 === row })
+            let panoramaIndex = try XCTUnwrap(menu.items.firstIndex { $0.title == "合成全景" })
+            XCTAssertLessThan(hdrIndex, panoramaIndex,
+                              "① \(name)：HDR 行仍在「合成全景」之前")
         }
     }
 
-    // MARK: - ② 不足两张 / 有非 DNG ⇒ 顶层与四子项全灰
+    // MARK: - ② 不足两张 / 有非 DNG ⇒ 行灰 + 原因
 
     func testTheRowIsGreyWithOnePhotoAndWithAJPEGInTheSelection() throws {
         let assets = try makeSession()
@@ -275,10 +264,11 @@ final class HDRMergeMenu384Tests: XCTestCase {
         let one = HDRMenuBuilder.item(session: session, target: oneTarget,
                                       selectedIDs: session.selectedAssets.map(\.id))
         print("②a 选 1 张 ⇒ title=\"\(one.title)\" enabled=\(one.isEnabled) tooltip=\(one.toolTip ?? "nil")")
-        try assertSubmenu(one, enabled: false, tooltip: "至少需要选中两张 DNG", context: "②a direct")
+        try assertSingleRow(one, enabled: false, tooltip: "至少需要选中两张 DNG", context: "②a direct")
         for (name, menu) in try menus(surfaces) {
             let row = try XCTUnwrap(hdrRow(in: menu))
-            try assertSubmenu(row, enabled: false, tooltip: "至少需要选中两张 DNG", context: "②a \(name)")
+            try assertSingleRow(row, enabled: false, tooltip: "至少需要选中两张 DNG",
+                                context: "②a \(name)")
         }
 
         // 2b 2 张里有一张 JPEG
@@ -288,10 +278,45 @@ final class HDRMergeMenu384Tests: XCTestCase {
         let mixed = HDRMenuBuilder.item(session: session, target: mixedTarget,
                                         selectedIDs: session.selectedAssets.map(\.id))
         print("②b DNG+JPEG ⇒ enabled=\(mixed.isEnabled) tooltip=\(mixed.toolTip ?? "nil")")
-        try assertSubmenu(mixed, enabled: false, tooltip: "只支持 DNG：\(jpeg.filename)", context: "②b direct")
+        try assertSingleRow(mixed, enabled: false, tooltip: "只支持 DNG：\(jpeg.filename)",
+                            context: "②b direct")
         for (name, menu) in try menus(surfaces) {
             let row = try XCTUnwrap(hdrRow(in: menu))
-            try assertSubmenu(row, enabled: false, tooltip: "只支持 DNG：\(jpeg.filename)", context: "②b \(name)")
+            try assertSingleRow(row, enabled: false, tooltip: "只支持 DNG：\(jpeg.filename)",
+                                context: "②b \(name)")
+        }
+    }
+
+    // MARK: - ③ 点击行只打开窗口，不直接起合成
+
+    func testClickingTheRowOpensTheWindowWithSelectionAndDoesNotStartAMerge() throws {
+        let assets = try makeSession()
+        let chosen = Array(assets.filter { $0.ext == "dng" }.prefix(3))
+        let surfaces = makeSurfaces()
+        session.setSelection(Set(chosen.map(\.id)), anchor: chosen[0].id)
+        pump(0.1)
+        let selectedIDs = session.selectedAssets.map(\.id)
+        XCTAssertEqual(selectedIDs.count, 3)
+
+        let target = HDRMenuTarget(session: session)
+        var captured: [Asset] = []
+        target.openHandler = { captured = $0 }
+
+        let menus = try self.menus(surfaces)
+        for name in ["grid", "filmstrip", "browser"] {
+            let menu = try XCTUnwrap(menus[name])
+            let row = try XCTUnwrap(hdrRow(in: menu))
+            // Hand the same test seam to the controller's own row target, then click the real row.
+            if let rowTarget = row.target as? HDRMenuTarget {
+                rowTarget.openHandler = target.openHandler
+            }
+            captured = []
+            _ = row.target?.perform(row.action, with: row)
+            XCTAssertEqual(captured.map(\.id), selectedIDs,
+                           "③ \(name)：点击只把当前选择交给窗口")
+            XCTAssertEqual(session.hdrMergeRunCount, 0, "③ \(name)：菜单点击不得直接起合成")
+            XCTAssertFalse(session.isHDRMergeRunning, "③ \(name)：不得进入 running")
+            print("③ \(name)：captured=\(captured.map(\.filename)) runCount=\(session.hdrMergeRunCount)")
         }
     }
 
@@ -353,82 +378,6 @@ final class HDRMergeMenu384Tests: XCTestCase {
         XCTAssertEqual(task.state, .failed)
         XCTAssertGreaterThanOrEqual(task.failureCount, 1)
         XCTAssertFalse(task.state == .running, "任务不许永远停在 running")
-    }
-
-    // MARK: - ①/③/⑥ 四档逐级点击：成功流
-
-    func testClickingEachDeghostSubmenuRunsWithThatLevelAndStacksTheResult() throws {
-        let assets = try makeSession(dng: 3, jpeg: 0, useFixtureContents: true)
-        let surfaces = makeSurfaces()
-        let participantIDs = assets.map(\.id)
-        session.setSelection(Set(participantIDs), anchor: participantIDs[0])
-        pump(0.1)
-
-        for (index, expected) in Self.deghostLevels.enumerated() {
-            session.setSelection(Set(participantIDs), anchor: participantIDs[0])
-            pump(0.05)
-            let menus = try self.menus(surfaces)
-            let gridMenu = try XCTUnwrap(menus["grid"])
-            let row = try XCTUnwrap(hdrRow(in: gridMenu), "③ 第 \(index) 档找不到顶层「HDR 合成…」")
-            let submenu = try XCTUnwrap(row.submenu)
-            let child = submenu.items[index]
-            XCTAssertEqual(child.title, Self.deghostTitles[index])
-            XCTAssertTrue(child.isEnabled)
-
-            let recorder = DeghostRecorder()
-            let service = HDRMergeService()
-            service.mergeOverride = makeOverride(outputName: "L\(index)-merged.dng",
-                                                 marker: UInt8(index + 1),
-                                                 recorder: recorder)
-            session.hdrMergeService = service
-            let beforeRows = try rowCount()
-            let beforeCompletion = session.hdrMergeCompletionCount
-            let beforeTasks = session.backgroundTasks.tasks.count
-
-            // The click goes through the real child NSMenuItem → HDRMenuTarget.mergePressed(_:).
-            _ = child.target?.perform(child.action, with: child)
-            waitForMerge(from: beforeCompletion)
-
-            XCTAssertEqual(recorder.levels, [expected],
-                           "③ 子项 \(index) 传给服务的 deghost 必须是 \(expected)")
-            XCTAssertNil(session.lastHDRMergeError)
-            let report = try XCTUnwrap(session.lastHDRMergeReport)
-            XCTAssertEqual(report.deghost, expected, "③ lastHDRMergeReport.deghost")
-            XCTAssertEqual(session.hdrMergeDeghost, expected)
-            XCTAssertEqual(report.frameCount, 3)
-            XCTAssertEqual(report.width, 1024)
-            XCTAssertEqual(report.height, 1024)
-            XCTAssertEqual(report.whiteLevel, 65535)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: report.output.path),
-                          "③ 产物文件应存在")
-            XCTAssertEqual(try rowCount(), beforeRows + 1, "③ 资产入库只多一行")
-            XCTAssertNotNil(session.assets.first { $0.id == report.assetID },
-                            "③ 合成结果必须是当前投影里的可见行")
-            let stack = try XCTUnwrap(session.stacksByTopID[report.stackTopID])
-            XCTAssertEqual(stack.topID, report.assetID, "③ 结果必须是新堆叠的置顶")
-            XCTAssertEqual(stack.count, 4, "③ 结果 + 3 张原帧")
-            XCTAssertEqual(report.stackCount, 4)
-            XCTAssertTrue(Set(participantIDs).isSubset(of: Set(stack.memberIDs)))
-            XCTAssertEqual(session.selection, [report.assetID], "③ 完成后选中的是结果")
-            XCTAssertEqual(session.hdrMergeRanOffMain, true)
-            XCTAssertEqual(session.hdrMergeCompletionCount, beforeCompletion + 1)
-            XCTAssertEqual(session.backgroundTasks.tasks.count, beforeTasks + 1)
-            let task = try XCTUnwrap(session.backgroundTasks.tasks.last)
-            XCTAssertEqual(task.kind, .hdrMerge)
-            XCTAssertEqual(task.total, 3)
-            XCTAssertEqual(task.state, .finished)
-            XCTAssertEqual(task.completed, task.total)
-            XCTAssertEqual(task.failureCount, 0)
-            print("③-\(index) deghost=\(expected) output=\(report.output.lastPathComponent) "
-                  + "asset=\(report.assetID.prefix(8)) top=\(report.stackTopID.prefix(8)) "
-                  + "count=\(report.stackCount) task=\(task.state.rawValue)")
-
-            // Ungroup before the next level so the three participant rows are visible/selectable again.
-            if index < Self.deghostLevels.count - 1 {
-                _ = try catalog.ungroup(stackIDs: [stack.id])
-                session.reload()
-            }
-        }
     }
 
     // MARK: - ② 直接调用 hdrMergeSelection(deghost:) 同样接线

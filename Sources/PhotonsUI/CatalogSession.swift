@@ -1782,13 +1782,13 @@ public final class CatalogSession {
         }
     }
 
-    // MARK: HDR 合成 (§384) — 右键菜单一个动词，不弹窗口
+    // MARK: HDR 合成 (§384/798) — 右键菜单单入口打开 HDR 合成窗口
     //
-    // The user's contract: 「不用弹窗口，直接和堆叠一样，在右键菜单入口」 and 「参与合成的照片 = 用户
-    // 自己确认的方式就是先选好，再点菜单项」. So there is no sheet, no frame picker and no second
-    // dialog: the selection *is* the choice, and the whole job is one verb that reports into
-    // `lastHDRMergeError` / `lastHDRMergeProgress` — the same "a failure is never silent" contract
-    // `lastStackError` keeps.
+    // The user's contract (2026-12-21): 「HDR合成只有一个入口，选择后弹出HDR合成窗口，然后可选择不同的
+    // 去鬼影程度。窗口中有一个低清预览图，鬼影存在的位置用红色遮罩标示出来」. The window captures the
+    // selected assets at open time, so a later selection change cannot alter the job; every compose
+    // reports into `lastHDRMergeError` / `lastHDRMergeProgress` — the same "a failure is never
+    // silent" contract `lastStackError` keeps.
     //
     // Threading cannot be relaxed: `inspect` ≈2.8 s/frame, `merge` ≈15 s per 60 MP frame, and
     // `ImportService.run` is synchronous with its own disk I/O. The whole body therefore runs on
@@ -1798,7 +1798,7 @@ public final class CatalogSession {
 
     /// Why the last HDR merge did not happen, in the service's own Chinese prose
     /// (`HDRMergeService.Failure.description`) — or the pipeline's compatibility sentence, which is
-    /// already specific (「尺寸不一致：…」). Nil after a success. Never a sheet: no windows.
+    /// already specific (「尺寸不一致：…」). Nil after a success. The window shows it as a banner.
     public private(set) var lastHDRMergeError: String?
 
     /// The last progress line (`解码 1/3…`), then a one-line summary after a success. One string the
@@ -1856,7 +1856,7 @@ public final class CatalogSession {
 
     public private(set) var lastHDRMergeReport: HDRMergeReport?
 
-    /// 797 — 当前 / 最近一次合成选择的去鬼影级别（菜单子项传入）。
+    /// 798 — 当前 / 最近一次合成选择的去鬼影级别（HDR 合成窗口的去鬼影选择器传入，默认「中」）。
     public private(set) var hdrMergeDeghost: HDRMergeDeghost = .none
 
     /// The MIT native in-process merge service. Injectable so tests can install `mergeOverride`.
@@ -1873,12 +1873,14 @@ public final class CatalogSession {
     public var hdrMergeQueue = DispatchQueue(label: "photons.hdr.merge", qos: .userInitiated)
 
     /// 合成所选的照片: 结果 + 参与的原帧 = 一个新堆叠，**结果为置顶**，参与的原帧抽离旧堆叠。
-    /// `deghost` 来自右键「HDR 合成…」子菜单的四档（无 / 低 / 中 / 高）。
+    /// `deghost` 来自 HDR 合成窗口的四档选择器（无 / 低 / 中 / 高）。`assets` 由 HDR 合成窗口传入；
+    /// nil 时沿用当前选择（旧菜单/测试路径）。
     ///
     /// Returns the participating asset ids (empty when the verb refused to start), so a test can name
     /// the frames without re-reading the selection.
     @discardableResult
-    public func hdrMergeSelection(deghost: HDRMergeDeghost = .none) -> [String] {
+    public func hdrMergeSelection(deghost: HDRMergeDeghost = .none,
+                                  assets: [Asset]? = nil) -> [String] {
         hdrMergeRunCount += 1
         hdrMergeDeghost = deghost
         lastHDRMergeError = nil
@@ -1899,7 +1901,7 @@ public final class CatalogSession {
         }
         // The two gates the menu greys on, re-checked here: a stale menu or a keyboard path must not
         // be able to start a job the tool would refuse 3 s later.
-        let chosen = selectedAssets
+        let chosen = assets ?? selectedAssets
         var frames: [URL] = []
         var participants: [String] = []
         for asset in chosen {
