@@ -217,7 +217,8 @@ public struct HistogramStore: Sendable {
                                     clippedHDR: meta.clipHigh[index],
                                     clippedScreen: meta.clipCeiling[index],
                                     clippedBlack: meta.clipLow[index],
-                                    belowZero: belowZero[index])
+                                    belowZero: belowZero[index],
+                                    measuredHeadroom: meta.headroom)
         }
         return Histogram(binCount: meta.binCount, sampleCount: meta.sampleCount,
                          canvas: meta.canvas, roi: meta.roi, sampleSize: meta.sampleSize,

@@ -1311,7 +1311,7 @@ public enum HealHarmonic615 {
 
 /// Mirror of `Kernels/histogram_sample.metal`, byte for byte: the picture's rect inside the frame
 /// (in texels), the stride each output texel jumps, and 372's photograph coverage.
-private struct HistSampleParams {
+struct HistSampleParams {
     var a: SIMD4<Float>   // origin.xy, size.xy
     var b: SIMD4<Float>   // step.xy, dstSize.xy
     var c: SIMD4<Float>   // canvasSize.xy, coverage enabled, 0
@@ -1338,9 +1338,9 @@ public enum HistogramMatte372 {
 /// `nil` means "nothing to exclude": no quad, a degenerate one, or one that contains the whole
 /// canvas. That last case is every neutral document — its quad *is* the canvas rect — and it is why
 /// the pre-372 arithmetic and bytes are untouched there.
-private struct HistogramCoverage {
+struct HistogramCoverage {
     /// A value no photograph can hold (see `histogram_matte_sample()` in the kernel).
-    static let excludedSample = Float16(-65504)
+    static let excludedSample = LinearSample.excludedSample
 
     let canvas: SIMD2<Float>
     let planes: [SIMD4<Float>]
@@ -1380,22 +1380,36 @@ private struct HistogramCoverage {
         self.planes = built
     }
 
+    /// Whether a texel centre `(x, y)` in the render's canvas is inside the photograph's quad —
+    /// the CPU mirror of `histogram_sample_covered` in `histogram_sample.metal`. Used by the
+    /// whole-canvas `collectHistogram` fallback (no grid) so it excludes the same matte corners.
+    func contains(texelX x: Int, texelY y: Int) -> Bool {
+        let invX = 1 / max(canvas.x, 1), invY = 1 / max(canvas.y, 1)
+        let qx = (Float(x) + 0.5) * invX
+        let qy = (Float(y) + 0.5) * invY
+        for plane in planes where qx * plane.x + qy * plane.y > plane.z { return false }
+        return true
+    }
+
     func params(origin: SIMD4<Float>, step: SIMD4<Float>) -> HistSampleParams {
         HistSampleParams(a: origin, b: step,
                          c: SIMD4<Float>(canvas.x, canvas.y, 1, 0),
                          p0: planes[0], p1: planes[1], p2: planes[2], p3: planes[3])
     }
 
-    /// The readback still contains the excluded texels (written as `excludedSample`, which lands in
-    /// bin 0 of every series and in `clippedBlack`). Remove exactly those samples from the measured
-    /// counts, so the plot is the photograph's distribution and `sampleCount` is the number of
-    /// photograph samples — "not counted in any bin", not "counted as black".
+    /// The readback still contains the excluded texels (written as `excludedSample`). Where they
+    /// landed depends on the measurement domain (`encoded`): an **encoded** sample files a negative
+    /// into bin 0 (the pre-596 filing), while a **scene-linear** sample counts it in `belowZero` and
+    /// in no bin (596). Remove exactly those sentinel samples from the matching counter — bin 0 on
+    /// the encoded path, `belowZero` on the linear path — so the plot is the photograph's
+    /// distribution, `sampleCount` is the number of photograph samples and `total == sampleCount`
+    /// stays true. Never subtract a sentinel from a real black bin on the linear path (812).
     ///
     /// The sentinel is a value the photograph cannot produce, so it is counted from the bytes rather
     /// than re-deriving the geometry on the CPU: the GPU's decision and this subtraction cannot
     /// disagree by even one sample.
     func removingExcludedSamples(from histogram: Histogram, rgba: [Float16],
-                                 width: Int, rect: ImageRect) -> Histogram {
+                                 width: Int, rect: ImageRect, encoded: Bool) -> Histogram {
         var excluded = 0
         for y in rect.y..<rect.maxY {
             let row = y * width
@@ -1407,15 +1421,24 @@ private struct HistogramCoverage {
 
         let rawCount = Double(histogram.sampleCount)
         let realCount = Double(max(histogram.sampleCount - excluded, 1))
+        // A linear sample counts the sentinel in `belowZero`; the encoded sample (and the test-only
+        // pre-596 gate, which puts linear negatives back into bin 0) files it in bin 0.
+        let sentinelInBelowZero = !encoded && !HistogramBelowZero596.filesNegativesIntoBinZero
         func fixed(_ channel: HistogramChannel) -> HistogramChannel {
             var bins = channel.bins
-            if !bins.isEmpty { bins[0] = max(0, bins[0] - excluded) }
+            var belowZero = channel.belowZero
+            if sentinelInBelowZero {
+                belowZero = max(0, belowZero - excluded)
+            } else if !bins.isEmpty {
+                bins[0] = max(0, bins[0] - excluded)
+            }
             let lowCount = (channel.clippedBlack * rawCount).rounded() - Double(excluded)
             return HistogramChannel(
                 bins: bins, hdrBins: channel.hdrBins,
                 clippedHDR: channel.clippedHDR * rawCount / realCount,
                 clippedScreen: channel.clippedScreen * rawCount / realCount,
-                clippedBlack: max(0, lowCount) / realCount)
+                clippedBlack: max(0, lowCount) / realCount,
+                belowZero: belowZero, measuredHeadroom: channel.measuredHeadroom)
         }
         return Histogram(binCount: histogram.binCount,
                          sampleCount: histogram.sampleCount - excluded,
@@ -3561,7 +3584,8 @@ public final class RenderGraph {
                     if let coverage = histogramCoverage {
                         measured = coverage.removingExcludedSamples(
                             from: measured, rgba: sample.rgba, width: sample.width,
-                            rect: ImageRect(x: 0, y: 0, width: sample.width, height: sample.height))
+                            rect: ImageRect(x: 0, y: 0, width: sample.width, height: sample.height),
+                            encoded: false)
                     }
                     histogramPayload = measured.relabelled(canvas: pixels, roi: own)
                     histogramCost.binningNanoseconds =
@@ -3571,9 +3595,35 @@ public final class RenderGraph {
                 pool.recycle(grid.texture)
             } else if options.collectHistogram {
                 let sample = readSample(source)
-                histogramPayload = Histogram.compute(sample, bins: bins, rect: picture,
-                                                     headroom: options.display.headroom)
-                    .relabelled(canvas: plan.canvas, roi: picture)
+                let sampleRect = picture.clamped(
+                    in: ImageSize(width: sample.width, height: sample.height))
+                if let coverage = histogramCoverage {
+                    // 812 — the whole-canvas readback has no GPU coverage pass, so mask the texels
+                    // outside the photograph's quad with the same sentinel and subtract them through
+                    // the one removal rule (linear path: from `belowZero`, never from bin 0).
+                    var rgba = sample.rgba
+                    for y in sampleRect.y..<sampleRect.maxY {
+                        let row = y * sample.width
+                        for x in sampleRect.x..<sampleRect.maxX
+                        where !coverage.contains(texelX: x, texelY: y) {
+                            let o = (row + x) * 4
+                            rgba[o] = LinearSample.excludedSample
+                            rgba[o + 1] = LinearSample.excludedSample
+                            rgba[o + 2] = LinearSample.excludedSample
+                            rgba[o + 3] = LinearSample.excludedSample
+                        }
+                    }
+                    let masked = LinearSample(width: sample.width, height: sample.height, rgba: rgba)
+                    let measured = coverage.removingExcludedSamples(
+                        from: Histogram.compute(masked, bins: bins, rect: sampleRect,
+                                                headroom: options.display.headroom),
+                        rgba: rgba, width: sample.width, rect: sampleRect, encoded: false)
+                    histogramPayload = measured.relabelled(canvas: plan.canvas, roi: picture)
+                } else {
+                    histogramPayload = Histogram.compute(sample, bins: bins, rect: picture,
+                                                         headroom: options.display.headroom)
+                        .relabelled(canvas: plan.canvas, roi: picture)
+                }
             }
         }
 
@@ -3758,7 +3808,12 @@ public final class RenderGraph {
             display: DisplayOptions(primaries: .sRGB, bitDepth: 16, headroom: headroom,
                                     highlightCeiling: ceiling),
             useCache: false, wantsPixels: false,
-            collectHistogram: true, histogramBins: bins)
+            collectHistogram: true, histogramBins: bins,
+            // 812 — route the picture measurement through the sample-grid path so the photograph's
+            // coverage quad excludes the `000000` corners a straighten/keystone opens. The grid is
+            // the render's own (≤ 1024 long edge, the picture's whole rect), never coarser than the
+            // canvas this render already produced at thumbnail scale.
+            histogramSampleLongEdge: Histogram.maxLongEdge)
         let result = try render(edit, options: options)
         if let texture = result.output { recycle(output: texture) }
         guard let measured = result.histogram else {
@@ -4002,7 +4057,7 @@ public final class RenderGraph {
             coverage.removingExcludedSamples(
                 from: Histogram.computeFrameSample(display, bins: binCount, rect: counted,
                                                    headroom: headroom),
-                rgba: rgba, width: grid.width, rect: counted)
+                rgba: rgba, width: grid.width, rect: counted, encoded: true)
         } ?? Histogram.computeFrameSample(display, bins: binCount, rect: counted,
                                           headroom: headroom)
         let corrected = histogram.relabelled(

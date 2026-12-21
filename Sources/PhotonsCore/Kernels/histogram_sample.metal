@@ -37,9 +37,10 @@ struct HistSampleParams {
     float4 p3;
 };
 
-// 372 — excluded samples are written as this value and subtracted from bin 0 by the CPU (a value
-// that cannot be a photograph: S4 codes are ≥ 0 and scene-linear light is finite well above it).
-// It reads as black to the pointer's readout (`max(value, 0)`), which is what the matte was before.
+// 372 — excluded samples are written as this value and removed from the counts by the CPU (bin 0
+// on the encoded sample path, `belowZero` on the scene-linear path — 812). The pointer readout
+// treats the exact sentinel as no reading (`LinearSample.texel` returns nil), so it is not printed
+// as `−65504 越界` or as black.
 static inline float4 histogram_matte_sample() {
     return float4(-65504.0, -65504.0, -65504.0, -65504.0);
 }
