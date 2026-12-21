@@ -10,6 +10,7 @@ import ImageIO
 //                          [--ids id… | --rating N] [--limit N] [--concurrency 2] [--json]
 //                          [--sharpen-amount <num>] [--sharpen-radius <num>]
 //                          [--sharpen-masking <num>] [--resampling <area|lanczos3>]
+//                          [--ceiling EV]
 //
 // 679 — `--preset` also accepts a file name (with or without `.json`) from the default preset
 // directory (`~/Library/Application Support/Photons/export-presets`).
@@ -60,7 +61,8 @@ func cmdExportBatch(_ a: Args) throws {
         die("export batch <pkg> --out <dir> --preset <file.json> "
             + "[--ids id… | --rating N] [--limit N] [--json] "
             + "[--sharpen-amount <num>] [--sharpen-radius <num>] "
-            + "[--sharpen-masking <num>] [--resampling <area|lanczos3>]")
+            + "[--sharpen-masking <num>] [--resampling <area|lanczos3>] "
+            + "[--ceiling EV]")
     }
     guard let outPath = a.value("--out") else { die("export batch needs --out <dir>") }
     guard let presetPath = exportFlag("--preset") else {
@@ -97,6 +99,18 @@ func cmdExportBatch(_ a: Args) throws {
         sharpeningMasking: doubleOverride("--sharpen-masking"),
         resampling: resamplingOverride)
     overrides.apply(to: &preset)
+
+    // 800 — export follows the screen's picture ceiling (`HighlightCeiling.current`); an explicit
+    // `--ceiling EV` overrides it for this invocation, matching the render verb's unit.
+    let highlightCeiling: Double
+    if let raw = a.value("--ceiling") ?? exportFlag("--ceiling") {
+        guard let ev = Double(raw), ev.isFinite else {
+            die("--ceiling expects a number (EV above white)")
+        }
+        highlightCeiling = HighlightCeiling.linear(ev: ev)
+    } else {
+        highlightCeiling = HighlightCeiling.current
+    }
 
     let outDir = URL(fileURLWithPath: (outPath as NSString).expandingTildeInPath)
     let catalog = openLibrary(a, index: 1)
@@ -206,10 +220,10 @@ func cmdExportBatch(_ a: Args) throws {
         defer { graph.releaseAllTextures() }
         let renderScale = scale / Double(decodeScale)
         let linearRender: () throws -> DisplayImage = {
-            let linearDisplay = DisplayOptions(primaries: preset.colorSpace,
-                                               bitDepth: 16,
-                                               headroom: 1,
-                                               linearOutput: true)
+            let linearDisplay = ExportDisplayOptions.make(primaries: preset.colorSpace,
+                                                          bitDepth: 16,
+                                                          linearOutput: true,
+                                                          ceiling: highlightCeiling)
             let linearResult = try graph.render(edit, options: RenderOptions(canvas: nil,
                                                                              scale: renderScale,
                                                                              display: linearDisplay,
@@ -232,9 +246,9 @@ func cmdExportBatch(_ a: Args) throws {
                                 bitDepth: preset.effectiveBitDepth,
                                 linear: LinearPixels(linear))
         }
-        let display = DisplayOptions(primaries: preset.colorSpace,
-                                     bitDepth: preset.effectiveBitDepth,
-                                     headroom: 1)
+        let display = ExportDisplayOptions.make(primaries: preset.colorSpace,
+                                                bitDepth: preset.effectiveBitDepth,
+                                                ceiling: highlightCeiling)
         let options = RenderOptions(canvas: nil,
                                     scale: renderScale,
                                     display: display,

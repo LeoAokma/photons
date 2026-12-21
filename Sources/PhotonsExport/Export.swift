@@ -234,6 +234,23 @@ public enum ExportError: LocalizedError {
     }
 }
 
+// MARK: - export display options
+
+/// The one `DisplayOptions` builder every export entry (UI sheet and CLI) hands to S4.
+///
+/// 800 — export and screen share the picture's ceiling: the default reads
+/// `HighlightCeiling.current` at call time, and only an explicit override (CLI `--ceiling`) passes
+/// a different value. Keeping the construction here makes all export paths agree on headroom 1 and
+/// on the same ceiling.
+public enum ExportDisplayOptions {
+    public static func make(primaries: OutputPrimaries, bitDepth: Int,
+                            linearOutput: Bool = false,
+                            ceiling: Double = HighlightCeiling.current) -> DisplayOptions {
+        DisplayOptions(primaries: primaries, bitDepth: bitDepth, headroom: 1,
+                       linearOutput: linearOutput, highlightCeiling: ceiling)
+    }
+}
+
 // MARK: - encoder
 
 /// Turns display-encoded pixels into a file. Everything here is ImageIO: no libheif, no x265, no
@@ -248,7 +265,7 @@ public enum Exporter {
         case .sRGB: return CGColorSpace(name: CGColorSpace.sRGB)
         case .displayP3: return CGColorSpace(name: CGColorSpace.displayP3)
         // Rec.2020 primaries, sRGB transfer — the tag a 16-bit TIFF/PNG (or 10-bit HEIC) should carry.
-        case .rec2020: return CGColorSpace(name: CGColorSpace.itur_2020)
+        case .rec2020: return CGColorSpace(name: CGColorSpace.itur_2020_sRGBGamma)
         }
     }
 

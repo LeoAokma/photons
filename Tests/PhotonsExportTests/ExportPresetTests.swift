@@ -193,9 +193,9 @@ final class ExportPresetTests: XCTestCase {
         XCTAssertEqual(ExportFormat.png.clampedBitDepth(10), 16)
     }
 
-    func testRec2020IsTaggedAsITUR2020AndNamedInTheSummary() throws {
+    func testRec2020IsTaggedAsITUR2020SRGBGammaAndNamedInTheSummary() throws {
         let space = try XCTUnwrap(Exporter.colorSpace(for: .rec2020))
-        XCTAssertEqual(space.name as String?, "kCGColorSpaceITUR_2020")
+        XCTAssertEqual(space.name as String?, "kCGColorSpaceITUR_2020_sRGBGamma")
         XCTAssertTrue(ExportPreset(format: .heic, colorSpace: .rec2020).summary
             .contains("Rec2020"))
     }
