@@ -80,7 +80,7 @@ final class HDRColorSpaceTests: XCTestCase {
     /// The table's three rows, with the exact strings this OS reads back (probe 2026-10-30).
     private let rows: [Row] = [
         Row(base: .sRGB,
-            sdrProfile: "Rec. ITU-R BT.709-5", sdrSpace: "kCGColorSpaceITUR_709",
+            sdrProfile: "sRGB IEC61966-2.1", sdrSpace: "kCGColorSpaceSRGB",
             pqProfile: "Rec. ITU-R BT.709-5; SMPTE ST 2084 PQ", pqSpace: "kCGColorSpaceITUR_709_PQ",
             hlgProfile: "Rec. ITU-R BT.709-5; ARIB STD-B67 HLG", hlgSpace: "kCGColorSpaceITUR_709_HLG"),
         Row(base: .displayP3,
@@ -130,7 +130,7 @@ final class HDRColorSpaceTests: XCTestCase {
     /// The mapping itself: same family in, same family out — never a silent Rec.2100 rewrite.
     func testTargetColorSpaceComesFromTheBaseFamily() throws {
         XCTAssertEqual(HDREncoding.sdrColorSpace(for: .sRGB)?.name as String?,
-                       "kCGColorSpaceITUR_709")
+                       "kCGColorSpaceSRGB")
         XCTAssertEqual(HDREncoding.sdrColorSpace(for: .displayP3)?.name as String?,
                        "kCGColorSpaceDisplayP3")
         XCTAssertEqual(HDREncoding.sdrColorSpace(for: .rec2020)?.name as String?,
@@ -148,6 +148,32 @@ final class HDRColorSpaceTests: XCTestCase {
         XCTAssertEqual(HDREncoding.targetColorSpace(for: .rec2020, kind: .hlg)?.name as String?,
                        "kCGColorSpaceITUR_2100_HLG")
         XCTAssertNil(HDREncoding.targetColorSpace(for: .sRGB, kind: .gainMap))
+    }
+
+    /// 800 — S4 writes the sRGB piecewise OETF for all three primaries, so every SDR tag must decode
+    /// code 0.5 to the same linear value as sRGB (measured: 0.214041), not the BT.709/BT.2020 TRC
+    /// (0.189465 on this OS).
+    func testSDRColorSpacesShareS4SRGBTransfer() throws {
+        let linear = try XCTUnwrap(CGColorSpace(name: CGColorSpace.linearSRGB))
+        func decoded(_ cs: CGColorSpace?) throws -> Double {
+            let cs = try XCTUnwrap(cs)
+            let c = try XCTUnwrap(CGColor(colorSpace: cs, components: [0.5, 0.5, 0.5, 1]))
+            let out = try XCTUnwrap(c.converted(to: linear, intent: .defaultIntent, options: nil))
+            let comps = try XCTUnwrap(out.components)
+            return Double(comps[0])
+        }
+        let sRGB = try decoded(HDREncoding.sdrColorSpace(for: .sRGB))
+        let p3 = try decoded(HDREncoding.sdrColorSpace(for: .displayP3))
+        let r2020 = try decoded(HDREncoding.sdrColorSpace(for: .rec2020))
+        let exportR2020 = try decoded(Exporter.colorSpace(for: .rec2020))
+        XCTAssertEqual(sRGB, 0.214041, accuracy: 1e-5)
+        XCTAssertEqual(p3, sRGB, accuracy: 1e-5)
+        XCTAssertEqual(r2020, sRGB, accuracy: 1e-5)
+        XCTAssertEqual(exportR2020, sRGB, accuracy: 1e-5)
+        XCTAssertEqual(Exporter.colorSpace(for: .sRGB)?.name as String?, "kCGColorSpaceSRGB")
+        XCTAssertEqual(Exporter.colorSpace(for: .displayP3)?.name as String?, "kCGColorSpaceDisplayP3")
+        XCTAssertEqual(Exporter.colorSpace(for: .rec2020)?.name as String?,
+                       "kCGColorSpaceITUR_2020_sRGBGamma")
     }
 
     /// Three cross-family presets must throw, not be rewritten into the base family.

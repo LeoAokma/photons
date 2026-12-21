@@ -38,7 +38,7 @@ public enum HDREncoding {
     ///
     /// | base              | SDR space                 | PQ                  | HLG                  |
     /// |-------------------|---------------------------|---------------------|----------------------|
-    /// | sRGB / Rec.709    | `itur_709`                | `itur_709_PQ`       | `itur_709_HLG`       |
+    /// | sRGB / Rec.709    | `sRGB`                    | `itur_709_PQ`       | `itur_709_HLG`       |
     /// | Display P3        | `displayP3`               | `displayP3_PQ`      | `displayP3_HLG`      |
     /// | Rec.2020          | `itur_2020_sRGBGamma`     | `itur_2100_PQ`      | `itur_2100_HLG`      |
     ///
@@ -56,11 +56,12 @@ public enum HDREncoding {
         }
     }
 
-    /// The SDR base a gain map / PQ / HLG export is tagged with. Plain SDR exports keep the historic
-    /// `Exporter.colorSpace(for:)` tags (byte identity); only the HDR pair uses this table.
+    /// The SDR base a gain map / PQ / HLG export is tagged with. 800 — S4 writes the sRGB OETF for all
+    /// three primaries, so the labels are sRGB / Display P3 / Rec.2020 with sRGB gamma, matching
+    /// `Exporter.colorSpace(for:)`.
     public static func sdrColorSpace(for primaries: OutputPrimaries) -> CGColorSpace? {
         switch primaries {
-        case .sRGB: return CGColorSpace(name: CGColorSpace.itur_709)
+        case .sRGB: return CGColorSpace(name: CGColorSpace.sRGB)
         case .displayP3: return CGColorSpace(name: CGColorSpace.displayP3)
         case .rec2020: return CGColorSpace(name: CGColorSpace.itur_2020_sRGBGamma)
         }

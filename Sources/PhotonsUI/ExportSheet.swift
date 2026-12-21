@@ -113,10 +113,10 @@ public enum UIExportRenderer {
         if preset.isHDR {
             let hdr = RenderOptions(canvas: nil,
                                     scale: scale / Double(decodeScale),
-                                    display: DisplayOptions(primaries: preset.colorSpace,
-                                                            bitDepth: preset.effectiveBitDepth,
-                                                            headroom: 1,
-                                                            linearOutput: true),
+                                    display: ExportDisplayOptions.make(
+                                        primaries: preset.colorSpace,
+                                        bitDepth: preset.effectiveBitDepth,
+                                        linearOutput: true),
                                     useCache: false,
                                     wantsPixels: true)
             guard let frame = try graph.render(edit, options: hdr).display else {
@@ -143,10 +143,10 @@ public enum UIExportRenderer {
         if preset.appliesSDRToneMap {
             let linearOptions = RenderOptions(canvas: nil,
                                               scale: scale / Double(decodeScale),
-                                              display: DisplayOptions(primaries: preset.colorSpace,
-                                                                      bitDepth: preset.effectiveBitDepth,
-                                                                      headroom: 1,
-                                                                      linearOutput: true),
+                                              display: ExportDisplayOptions.make(
+                                                  primaries: preset.colorSpace,
+                                                  bitDepth: preset.effectiveBitDepth,
+                                                  linearOutput: true),
                                               useCache: false,
                                               wantsPixels: true)
             guard let frame = try graph.render(edit, options: linearOptions).display else {
@@ -157,9 +157,9 @@ public enum UIExportRenderer {
         }
         let options = RenderOptions(canvas: nil,
                                     scale: scale / Double(decodeScale),
-                                    display: DisplayOptions(primaries: preset.colorSpace,
-                                                            bitDepth: preset.effectiveBitDepth,
-                                                            headroom: 1),
+                                    display: ExportDisplayOptions.make(
+                                        primaries: preset.colorSpace,
+                                        bitDepth: preset.effectiveBitDepth),
                                     useCache: false,
                                     wantsPixels: true)
         let result = try graph.render(edit, options: options)
