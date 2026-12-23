@@ -281,7 +281,12 @@ public final class ExportSheetModel {
     }
 
     public func chooseOutputDirectory(_ url: URL) {
-        do { try FileAccessStore.shared.rememberSelection(url); outputDirectory = url; errorText = nil }
+        do {
+            try FileAccessStore.shared.rememberSelection(url)
+            outputDirectory = url
+            if isSliceExport { preset.destination = .chosenFolder }
+            errorText = nil
+        }
         catch { errorText = L10n.tr("3576a63b4da7" , String(describing: (error.localizedDescription))) }
     }
 
@@ -314,6 +319,40 @@ public final class ExportSheetModel {
         didSet { if allowsLinearDNG && hdrEnabled {usesLinearDNG=hdrTabDNG} }
     }
     var exportOperation: PhotoExportOperation = .standard
+    private(set) var sliceSources: [URL] = []
+    var isSliceExport: Bool { exportOperation == .slices }
+
+    /// One file per tile, one automatically named folder per source. The size estimator and
+    /// format controls must see the actual tile dimensions, even after loading a resize preset.
+    func configureSlices(sources: [URL], tileSize: ImageSize, count: Int) {
+        exportOperation = .slices
+        sliceSources = sources
+        selectionCount = count
+        selectionContents = Array(repeating: tileSize, count: count)
+        applyPreset(preset)
+    }
+
+    var sliceParentDirectory: URL? {
+        preset.destination == .sourceFolder ? nil : outputDirectory
+    }
+
+    var sliceOutputExample: URL? {
+        guard let source = sliceSources.first else { return nil }
+        let folder = SocialMediaSliceExporter.outputDirectory(source: source, parent: sliceParentDirectory)
+        return folder.appendingPathComponent(SocialMediaSliceExporter.fileName(source: source, number: 1, format: preset.format))
+    }
+
+    var directoryLabel: String {
+        guard preset.destination == .sourceFolder else { return outputDirectory.path }
+        guard isSliceExport else { return L10n.tr("eed4ef2c6677") }
+        if sliceSources.count == 1, let source = sliceSources.first { return source.deletingLastPathComponent().path }
+        return L10n.tr("slices.eachSource")
+    }
+
+    func showSliceError(_ error: Error) {
+        errorText = error.localizedDescription
+    }
+
     public var usesLinearDNG = false
     private var hdrTabPreset: ExportPreset?
     private var sdrTabPreset: ExportPreset?
@@ -531,7 +570,13 @@ public final class ExportSheetModel {
     /// The kinds this container may carry, in display order. JPEG offers only the gain map (no 8-bit
     /// PQ/HLG); PNG/TIFF offer only the two transfer curves; HEIC/AVIF offer all three.
     public var availableHDRKinds: [HDRKind] {
-        preset.format.hdrKinds.filter { $0 != .none }
+        preset.format.hdrKinds.filter { kind in
+            if isSliceExport, kind == .gainMap {
+                if #available(macOS 15, *) { return true }
+                return SliceDynamicRange.hdrAvailable && preset.format != .avif
+            }
+            return kind != .none
+        }
     }
 
     /// 163 §1.3 — choosing PQ/HLG locks the bit depth to the container's one legal value (HEIF 10,
@@ -541,9 +586,10 @@ public final class ExportSheetModel {
             setHDR(false)
             return
         }
-        guard preset.format.supports(kind) else { return }
+        guard availableHDRKinds.contains(kind) else { return }
         hdrPreferredKinds[preset.format] = kind
         updateHDR { $0.kind = kind }
+        normalizeSliceGainMap()
         if let locked = preset.format.hdrTransferBitDepth(for: kind) {
             preset.bitDepth = locked
         }
@@ -640,15 +686,26 @@ public final class ExportSheetModel {
         // 216 — the container's remembered kind, else its table default. The fallback never writes
         // back into the memory: another container's choice must not leak into this one.
         let remembered = hdrPreferredKind
-        let kind = preset.format.supports(remembered)
-            ? remembered : preset.format.defaultHDRKind
+        let fallback = preset.format.defaultHDRKind
+        let kind = availableHDRKinds.contains(remembered) ? remembered
+            : availableHDRKinds.contains(fallback) ? fallback : availableHDRKinds.first ?? .none
         guard kind != .none else {
             updateHDR { $0.enabled = false }
             return
         }
         updateHDR { $0.kind = kind }
+        normalizeSliceGainMap()
         if let locked = preset.format.hdrTransferBitDepth(for: kind) {
             preset.bitDepth = locked
+        }
+    }
+
+    private func normalizeSliceGainMap() {
+        guard isSliceExport, preset.hdrKind == .gainMap else { return }
+        if preset.format == .avif, preset.hdr?.gainMap == .apple {
+            preset.hdr?.gainMap = .iso
+        } else if preset.hdr?.isWritableHere == false {
+            preset.hdr?.gainMap = HDRExport.defaultGainMap
         }
     }
 
@@ -824,6 +881,7 @@ public final class ExportSheetModel {
     /// `didSet`). It only acts on a finished report: during `.running` the report is live and must not
     /// be cleared, and an untouched sheet keeps its 完成 line.
     private func resetFinishedReportAfterConfigurationChange() {
+        if isSliceExport, phase == .idle { errorText = nil }
         guard phase == .finished else { return }
         phase = .idle
         total = 0
@@ -870,6 +928,7 @@ public final class ExportSheetModel {
 
     public var canRun: Bool {
         phase != .running && selectionCount > 0
+            && (!isSliceExport || availableFormats.contains(preset.format))
             && !preset.nameTemplate.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
@@ -1070,20 +1129,36 @@ public final class ExportSheetModel {
 
     public func loadPreset(named name: String) {
         do {
-            preset = try presetStore.load(named: name)
-            replayHDRPreference()
+            applyPreset(try presetStore.load(named: name))
             presetError = nil
             return
         } catch {
             // A built-in has no file; fall back to it by name before surfacing the file error.
             if let builtIn = Self.builtInPresets.first(where: { $0.name == name }) {
-                preset = builtIn
-                replayHDRPreference()
+                applyPreset(builtIn)
                 presetError = nil
                 return
             }
             presetError = error.localizedDescription
         }
+    }
+
+    private func applyPreset(_ value: ExportPreset) {
+        var loaded = value
+        if isSliceExport {
+            // Preserve the chosen parent. Geometry, numbering and replacement belong to the
+            // slice group, so normal preset templates must not introduce a second resize/folder.
+            loaded.destination = preset.destination
+            loaded.sizingMode = .none
+            loaded.longEdge = nil
+            loaded.percent = nil
+            loaded.nameTemplate = "{name}"
+            loaded.subfolder = ""
+            loaded.conflict = .rename
+            if loaded.hdr == nil { loaded.hdr = HDRExport(enabled: false) }
+        }
+        preset = loaded
+        replayHDRPreference()
     }
 
     /// 216 — a loaded preset is a choice for **its** container: remember its kind there, take its
@@ -1235,11 +1310,16 @@ public struct ExportSheetView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 12) {
-                Text(L10n.tr("76420433f22d"))
+                Text(model.isSliceExport ? L10n.tr("slices.exportTitle") : L10n.tr("76420433f22d"))
                     .font(.system(size: ExportRowGrid.Font.title, weight: .semibold))
                 Spacer(minLength: 8)
-                ToolTutorialButton()
+                if !model.isSliceExport { ToolTutorialButton() }
                 presetControls
+            }
+            if model.isSliceExport, let tile = model.selectionContents.first {
+                Text(L10n.tr("slices.exportSummary", "\(model.sliceSources.count)", "\(model.selectionCount)",
+                             "\(tile.width)", "\(tile.height)"))
+                    .font(.system(size: ExportRowGrid.Font.control)).foregroundStyle(.secondary)
             }
             if let errorText = model.errorText {
                 Text(errorText)
@@ -1264,7 +1344,7 @@ public struct ExportSheetView: View {
     private var presetControls: some View {
         HStack(spacing: 6) {
             Picker("", selection: presetSelection) {
-                Text(L10n.tr("5d4140e4c5e3")).tag("")
+                Text(model.isSliceExport ? L10n.tr("slices.selectPreset") : L10n.tr("5d4140e4c5e3")).tag("")
                 ForEach(model.presetPickerNames, id: \.self) { name in
                     Text(name).tag(name)
                 }
@@ -1325,6 +1405,21 @@ public struct ExportSheetView: View {
     /// 322 —— 322 之前这里是 7 行：水印不透明度曾经常驻，现在它是水印段里的第三行。
     @ViewBuilder
     private var residentRows: some View {
+        if model.isSliceExport {
+            ExportRowGridRow(
+                rowID: "export.slices.range",
+                label: { rowLabel(L10n.tr("slices.dynamicRange")) },
+                control: {
+                    Picker(L10n.tr("slices.dynamicRange"), selection: hdrEnabledBinding) {
+                        Text("HDR").tag(true).disabled(model.availableHDRKinds.isEmpty)
+                        Text("SDR").tag(false)
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .exportControlFont("export.slices.range", kind: .picker)
+                    .frame(width: ExportRowGrid.menuWidth, alignment: .leading)
+                },
+                value: { EmptyView() }, unit: { EmptyView() }, accessory: { EmptyView() })
+        }
         formatRow.tourTarget("output.format")
         if model.preset.format == .tiff && !model.usesLinearDNG {
             ExportRowGridRow(
@@ -1353,15 +1448,17 @@ public struct ExportSheetView: View {
         // 302 —— 质量：容器没有质量档时这一行仍在（滑杆/数值禁用）。**为什么不对 PNG / TIFF 直接
         // 抽掉**：250 的真实点击测试靠行位置稳定（先点 PPI 再换格式），少一行会让探针 frame 过期。
         // 收窄发生在选项层：位深、HDR 类型都按容器给（不出现没有的选项）。
-        exportSliderRow(label: L10n.tr("55847d2e5bed"), value: model.preset.quality * 100,
-                        range: 10 ... 100, format: "%.0f", decimals: 0,
-                        unit: "%", enabled: model.phase != .running
-                            && (model.preset.format.supportsQuality || (model.preset.format == .tiff && model.selectedTIFFCompression == .jpeg))
-                            && !model.usesLinearDNG,
-                        axID: "export.quality") { typed in
-            model.setQuality(typed / 100)
+        let supportsQuality = model.preset.format.supportsQuality
+            || (model.preset.format == .tiff && model.selectedTIFFCompression == .jpeg)
+        if !model.isSliceExport || supportsQuality {
+            exportSliderRow(label: L10n.tr("55847d2e5bed"), value: model.preset.quality * 100,
+                            range: 10 ... 100, format: "%.0f", decimals: 0,
+                            unit: "%", enabled: model.phase != .running && supportsQuality && !model.usesLinearDNG,
+                            axID: "export.quality") { typed in
+                model.setQuality(typed / 100)
+            }
         }
-        sizeRow.tourTarget("output.size")
+        if !model.isSliceExport { sizeRow.tourTarget("output.size") }
         if !model.usesLinearDNG {
         exportSliderRow(label: "PPI", value: Double(model.preset.effectivePPI ?? 240),
                         range: 72 ... 600, format: "%.0f", decimals: 0,
@@ -1377,7 +1474,26 @@ public struct ExportSheetView: View {
         // 322 —— 水印不透明度不再是常驻行：它是水印的三件事之一（文字 → 位置 → 不透明度），
         // 现在整个在水印折叠段里。常驻行因此 7 → 6。
         directoryRow
-        namingRow
+        if model.isSliceExport {
+            if let example = model.sliceOutputExample {
+                ExportRowGridRow(
+                    rowID: "export.slices.example",
+                    label: { rowLabel(L10n.tr("slices.fileExample")) },
+                    control: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: example.deletingLastPathComponent().lastPathComponent + "/" + example.lastPathComponent)
+                                .font(.system(size: ExportRowGrid.Font.control, design: .monospaced))
+                                .lineLimit(1).truncationMode(.middle).help(example.path)
+                            Text(L10n.tr("slices.subfolderHint"))
+                                .font(.system(size: ExportRowGrid.Font.hint)).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    },
+                    value: { EmptyView() }, unit: { EmptyView() }, accessory: { EmptyView() })
+            }
+        } else {
+            namingRow
+        }
     }
 
     /// 109 §2 —— 只列有编码器的格式（缺编码器 = 缺一项，不是灰一项）。HDR 开关是格式行的修饰，
@@ -1406,16 +1522,18 @@ public struct ExportSheetView: View {
             value: { EmptyView() },
             unit: { EmptyView() },
             accessory: {
-                Toggle(isOn: hdrEnabledBinding) {
-                    Text("HDR")
-                        .font(.system(size: ExportRowGrid.Font.label, weight: .medium))
-                        .foregroundStyle(model.availableHDRKinds.isEmpty
-                                         ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                if !model.isSliceExport {
+                    Toggle(isOn: hdrEnabledBinding) {
+                        Text("HDR")
+                            .font(.system(size: ExportRowGrid.Font.label, weight: .medium))
+                            .foregroundStyle(model.availableHDRKinds.isEmpty
+                                             ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                    }
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .disabled(model.phase == .running || model.availableHDRKinds.isEmpty)
+                    .help("HDR 输出；曲线与增益图在「HDR 与色调映射」里选")
                 }
-                .toggleStyle(.checkbox)
-                .controlSize(.small)
-                .disabled(model.phase == .running || model.availableHDRKinds.isEmpty)
-                .help("HDR 输出；曲线与增益图在「HDR 与色调映射」里选")
             })
             .background(ExportLayoutProbeHost(kind: .hdrRow))
     }
@@ -1504,7 +1622,7 @@ public struct ExportSheetView: View {
     private var directoryRow: some View {
         ExportRowGridRow(
             rowID: "export.location.directory",
-            label: { rowLabel(L10n.tr("531bccd8f330")) },
+            label: { rowLabel(model.isSliceExport ? L10n.tr("slices.parentFolder") : L10n.tr("531bccd8f330")) },
             control: {
                 // 335 —— 按钮回到主列**左端**（138 起），文案去掉省略号（「更改…」→「更改」：
                 // 它开的是同一个目录面板，省略号在这里只占了 15 pt 的宽度）。路径拿剩下的宽度。
@@ -1514,12 +1632,12 @@ public struct ExportSheetView: View {
                         .controlSize(.small)
                         .background(ExportRowGridProbeHost(kind: .button,
                                                            rowID: "export.location.directory.change"))
-                    Text(model.preset.destination == .sourceFolder ? L10n.tr("eed4ef2c6677") : model.outputDirectory.path)
+                    Text(model.directoryLabel)
                         .font(.system(size: ExportRowGrid.Font.hint, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(model.outputDirectory.path)
+                        .help(model.directoryLabel)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(ExportRowGridProbeHost(kind: .accessory,
                                                            rowID: "export.location.directory.path"))
@@ -1528,7 +1646,7 @@ public struct ExportSheetView: View {
                     // 「更改」按钮仍从主列起点 138 起排（335），且路径拿到足够宽度不被截（322）。
                     Picker(L10n.tr("f6727cfa6281"), selection: $model.preset.destination) {
                         ForEach(ExportDestination.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                    }.labelsHidden().frame(width: 90)
+                    }.labelsHidden().frame(width: model.isSliceExport ? 152 : 90)
                 }
             },
             value: { EmptyView() },
@@ -1704,6 +1822,7 @@ public struct ExportSheetView: View {
                                 Picker("", selection: gainMapColorBinding) {
                                     ForEach(GainMapColorModel.allCases, id: \.self) { colorModel in
                                         Text(colorModel.displayName).tag(colorModel)
+                                            .disabled(model.isSliceExport && colorModel == .rgb && HDRExport.defaultGainMap == .apple)
                                     }
                                 }
                                 .pickerStyle(.segmented)
@@ -1714,6 +1833,8 @@ public struct ExportSheetView: View {
                                 Picker("", selection: gainMapVersionBinding) {
                                     ForEach(GainMapVersion.allCases, id: \.self) { version in
                                         Text(version.displayName).tag(version)
+                                            .disabled(model.isSliceExport && (version == .apple
+                                                ? model.preset.format == .avif : HDRExport.defaultGainMap == .apple))
                                     }
                                 }
                                 .pickerStyle(.segmented)
@@ -1763,41 +1884,44 @@ public struct ExportSheetView: View {
     // MARK: 输出后
 
     private var afterSectionView: some View {
-        ExportCollapsibleSection(Self.afterSection, summary: L10n.tr("78fa88728927"),
+        ExportCollapsibleSection(model.isSliceExport ? L10n.tr("aa9f217c8186") : Self.afterSection,
+                                 summary: model.isSliceExport ? L10n.tr("slices.watermarkSummary") : L10n.tr("78fa88728927"),
                                  isExpanded: isExpanded(Self.afterSection),
                                  toggle: { toggleSection(Self.afterSection) }) {
-            ExportRowGridRow(
-                rowID: "export.location.subfolder",
-                label: { rowLabel(L10n.tr("e23ca17e6026")) },
-                control: {
-                    TextField("{date}/{camera}", text: $model.preset.subfolder)
-                        .textFieldStyle(.roundedBorder)
-                        .exportControlFont("export.location.subfolder", kind: .textField,
-                                           design: .monospaced)
-                        .frame(maxWidth: .infinity)
-                        .disabled(model.phase == .running)
-                },
-                value: { EmptyView() },
-                unit: { EmptyView() },
-                accessory: { EmptyView() })
-            ExportRowGridRow(
-                rowID: "export.location.conflict",
-                label: { rowLabel(L10n.tr("c2d4b5ca3438")) },
-                control: {
-                    Picker("", selection: $model.preset.conflict) {
-                        ForEach(ExportConflict.allCases, id: \.self) { policy in
-                            Text(policy.displayName).tag(policy)
+            if !model.isSliceExport {
+                ExportRowGridRow(
+                    rowID: "export.location.subfolder",
+                    label: { rowLabel(L10n.tr("e23ca17e6026")) },
+                    control: {
+                        TextField("{date}/{camera}", text: $model.preset.subfolder)
+                            .textFieldStyle(.roundedBorder)
+                            .exportControlFont("export.location.subfolder", kind: .textField,
+                                               design: .monospaced)
+                            .frame(maxWidth: .infinity)
+                            .disabled(model.phase == .running)
+                    },
+                    value: { EmptyView() },
+                    unit: { EmptyView() },
+                    accessory: { EmptyView() })
+                ExportRowGridRow(
+                    rowID: "export.location.conflict",
+                    label: { rowLabel(L10n.tr("c2d4b5ca3438")) },
+                    control: {
+                        Picker("", selection: $model.preset.conflict) {
+                            ForEach(ExportConflict.allCases, id: \.self) { policy in
+                                Text(policy.displayName).tag(policy)
+                            }
                         }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .exportControlFont("export.location.conflict", kind: .picker)
-                    .frame(maxWidth: ExportRowGrid.menuWidth, alignment: .leading)
-                    .disabled(model.phase == .running)
-                },
-                value: { EmptyView() },
-                unit: { EmptyView() },
-                accessory: { EmptyView() })
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .exportControlFont("export.location.conflict", kind: .picker)
+                        .frame(maxWidth: ExportRowGrid.menuWidth, alignment: .leading)
+                        .disabled(model.phase == .running)
+                    },
+                    value: { EmptyView() },
+                    unit: { EmptyView() },
+                    accessory: { EmptyView() })
+            }
             ExportRowGridRow(
                 rowID: "export.watermark.text",
                 label: { rowLabel(L10n.tr("454aca5e7137")) },
@@ -1978,6 +2102,10 @@ public struct ExportSheetView: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!item.isEnabled || authorization.busy)
+        } else if model.isSliceExport && item.kind == .close {
+            Button(L10n.tr("slices.cancel")) { perform(.close) }
+                .controlSize(.large)
+                .keyboardShortcut(.cancelAction)
         } else {
             Button(item.title) { perform(item.kind) }
                 .controlSize(.large)
@@ -2316,6 +2444,12 @@ public final class ExportSheetController: NSObject {
         if let existing = sheetWindow, existing.sheetParent != nil {
             return
         }
+        let window = Self.makeWindow(hosting: hosting, title: L10n.tr("ab95f2111084", "\(model.selectionCount)"))
+        parent.beginSheet(window)
+        sheetWindow = window
+    }
+
+    static func makeWindow<Content: View>(hosting: NSHostingController<Content>, title: String) -> NSWindow {
         // 302 —— 面板固定 560 宽（内容自适应上限 640），不再用 620×900 的列表画布。
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0,
                                                   width: ExportRowGrid.panelWidth,
@@ -2323,7 +2457,7 @@ public final class ExportSheetController: NSObject {
                               styleMask: [.titled],
                               backing: .buffered,
                               defer: false)
-        window.title = L10n.tr("ab95f2111084" , String(describing: (model.selectionCount)))
+        window.title = title
         // 321 —— 面板尺寸是**应用**的决定，不是 SwiftUI 的 ideal 尺寸。
         //
         // 这里以前只给了 contentRect，紧跟着的 `window.contentViewController = hosting` 让 AppKit
@@ -2336,8 +2470,7 @@ public final class ExportSheetController: NSObject {
         window.setContentSize(NSSize(width: ExportRowGrid.panelWidth,
                                      height: ExportRowGrid.contentMaxHeight))
         window.isReleasedWhenClosed = false
-        parent.beginSheet(window)
-        sheetWindow = window
+        return window
     }
 
     public func dismiss() {

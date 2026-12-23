@@ -5,7 +5,6 @@ import PhotonsCore
 import PhotonsExport
 import PhotonsFileAccess
 import PhotonsLocalization
-import PhotonsWorkspaceUI
 
 @MainActor
 public final class SocialMediaSliceWindowController: NSWindowController, NSWindowDelegate {
@@ -36,7 +35,10 @@ public final class SocialMediaSliceWindowController: NSWindowController, NSWindo
 final class SocialMediaSliceModel: ObservableObject {
     let items: [ExportItem]
     private let sourceAccess: [FileAccess]
-    private var destinationAccess: FileAccess?
+    private var optionsWindow: NSWindow?
+    private let sections = ExportSectionCollapseStore.memory([ExportSheetView.colourSection: true])
+    private var chosenParent: URL?
+    @Published private(set) var exportOptions: ExportSheetModel?
     weak var window: NSWindow?
     @Published var currentIndex = 0
     @Published var settings = SliceSettings()
@@ -51,7 +53,6 @@ final class SocialMediaSliceModel: ObservableObject {
     @Published var status = L10n.tr("slices.loading")
     @Published var error: String?
     @Published var progress = 0.0
-    @Published var outputParent: URL?
     @Published var lastOutputs: [URL] = []
     private let queue = DispatchQueue(label: "Photons.socialMediaSlices", qos: .userInitiated)
     private var cancellation = CancellationToken()
@@ -108,20 +109,21 @@ final class SocialMediaSliceModel: ObservableObject {
     func estimatedFileSize(currentOnly: Bool = false) -> ExportFileSizeEstimate? {
         let selected = currentOnly ? current.map { [$0] } ?? [] : items
         guard !selected.isEmpty else { return nil }
+        let preset = exportOptions?.effectivePreset ?? settings.exportPreset
         var estimates: [ExportFileSizeEstimate] = []
         for item in selected {
             let settings = settings(for: item)
             guard let size = sizes[item.id], let layout = try? SliceLayout.plan(size: size, settings: settings) else { return nil }
-            let preset = ExportPreset(format: .jpeg, quality: Double(settings.quality) / 100, colorSpace: .sRGB,
-                hdr: settings.dynamicRange == .hdr ? HDRExport(gainMap: .iso, halfSize: false) : nil,
-                writeXMP: false)
             guard let estimate = ExportFileSizeEstimator.file(output: ImageSize(width: layout.tileWidth, height: layout.tileHeight), preset: preset) else { return nil }
             estimates.append(contentsOf: repeatElement(estimate, count: layout.count))
         }
         return .total(estimates)
     }
 
-    var destination: URL? { current?.sourceURL.map { SocialMediaSliceExporter.outputDirectory(source: $0, parent: outputParent) } }
+    var previewMode: SliceDynamicRange {
+        guard let exportOptions else { return settings.dynamicRange }
+        return exportOptions.hdrEnabled ? .hdr : .sdr
+    }
 
     func prepare() {
         let items = self.items, access = sourceAccess
@@ -153,20 +155,22 @@ final class SocialMediaSliceModel: ObservableObject {
         currentIndex = index; loadPreview()
     }
     func loadPreview() {
+        guard !closed else { return }
         previewCancellation.cancel(); previewCancellation = CancellationToken()
         let token = previewCancellation
         let generation = UUID(); previewGeneration = generation
         preview = nil
         guard let item = current, sizes[item.id] != nil else { previewLoading = false; return }
         previewLoading = true
-        let cached = previewFrames[item.id], mode = settings.dynamicRange, access = sourceAccess
+        let cached = previewFrames[item.id], mode = previewMode, access = sourceAccess
         queue.async { [weak self] in
             do {
                 if token.isCancelled { return }
                 let result: (DisplayImage, CGImage) = try withExtendedLifetime(access) {
-                    // One whole-photo projection for both HDR and SDR previews, just as in export.
+                    // Cache one linear frame per photo so switching the sheet's HDR/SDR control
+                    // can update the composition preview without another RAW decode.
                     let frame = try cached ?? UIExportRenderer.render(item: item,
-                        preset: ExportPreset(format: .jpeg, longEdge: 1600, colorSpace: .sRGB, hdr: HDRExport()), native: nil)
+                        preset: ExportPreset(longEdge: 1600, colorSpace: .sRGB, hdr: HDRExport()), native: nil)
                     let cg = try Self.previewImage(frame, mode: mode)
                     return (frame, cg)
                 }
@@ -187,7 +191,10 @@ final class SocialMediaSliceModel: ObservableObject {
     }
 
     nonisolated static func previewImage(_ image: DisplayImage, mode: SliceDynamicRange) throws -> CGImage {
-        if mode == .sdr { return try Exporter.cgImage(image, bitDepth: 8) }
+        if mode == .sdr {
+            let sdr = image.linear?.displaySDR(bitDepth: 8, toneMap: .standard) ?? image
+            return try Exporter.cgImage(sdr, bitDepth: 8)
+        }
         guard let linear = image.linear else { throw SliceError.invalid("slices.error.noHDR") }
         let data = linear.rgba.withUnsafeBufferPointer { Data(buffer: $0) }
         let ci = CIImage(bitmapData: data, bytesPerRow: image.width * 8,
@@ -199,74 +206,138 @@ final class SocialMediaSliceModel: ObservableObject {
         return cg
     }
 
-    func chooseDirectory() {
-        guard let window, !exporting else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        panel.message = L10n.tr("slices.chooseDestination")
-        panel.directoryURL = outputParent ?? current?.sourceURL?.deletingLastPathComponent()
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url, let self else { return }
-            do {
-                try FileAccessStore.shared.rememberSelection(url)
-                self.destinationAccess = FileAccessStore.shared.access(to: url)
-                self.outputParent = self.destinationAccess?.url
-            } catch { self.error = error.localizedDescription }
-        }
-    }
-
     func requestExport(currentOnly: Bool = false) {
-        guard !preparing, !exporting, !closed else { return }
+        guard let window, !preparing, !exporting, !closed, exportOptions == nil else { return }
         let selected = currentOnly ? current.map { [$0] } ?? [] : items
-        guard !selected.isEmpty else { return }
         do {
-            let jobs: [SliceJob] = try selected.map { item in
+            // Freeze the requested selection and each photo's border before opening the sheet.
+            let plans = try selected.map { item in
                 guard let source = item.sourceURL, let size = sizes[item.id] else {
                     throw UIExportError.noSourceFile(item.name)
                 }
                 let settings = self.settings(for: item)
-                return SliceJob(item: item, settings: settings, layout: try SliceLayout.plan(size: size, settings: settings),
-                    destination: SocialMediaSliceExporter.outputDirectory(source: source, parent: outputParent))
+                return SliceJob(item: item, source: source, settings: settings,
+                                layout: try SliceLayout.plan(size: size, settings: settings))
             }
-            let paths = jobs.map { $0.destination.standardizedFileURL.path.lowercased() }
-            guard Set(paths).count == paths.count else { throw SliceError.invalid("slices.error.duplicate") }
-            let existing = jobs.filter { FileManager.default.fileExists(atPath: $0.destination.path) }
-            if existing.isEmpty { run(jobs, replace: false); return }
-            guard let window else { return }
-            let alert = NSAlert()
-            alert.messageText = L10n.tr("slices.replace.title")
-            alert.informativeText = L10n.tr("slices.replace.detail", "\(existing.count)")
-            alert.addButton(withTitle: L10n.tr("slices.replace"))
-            alert.addButton(withTitle: L10n.tr("slices.cancel"))
-            alert.beginSheetModal(for: window) { [weak self] response in
-                if response == .alertFirstButtonReturn { self?.run(jobs, replace: true) }
+            guard let first = plans.first else { return }
+            let options = ExportSheetModel(preset: settings.exportPreset,
+                outputDirectory: chosenParent ?? first.source.deletingLastPathComponent())
+            options.configureSlices(sources: plans.map(\.source),
+                tileSize: ImageSize(width: first.layout.tileWidth, height: first.layout.tileHeight),
+                count: plans.reduce(0) { $0 + $1.layout.count })
+            options.onClose = { [weak self] in self?.dismissOptions() }
+            options.onChooseDirectory = { [weak self] in self?.chooseDirectory() }
+            options.onExportRequest = { [weak self, weak options] in
+                guard let self, let options, self.exportOptions === options else { return }
+                self.confirmExport(plans, options: options)
             }
+            let hosting = NSHostingController(rootView: ExportSheetView(model: options, sectionStore: sections))
+            let sheet = ExportSheetController.makeWindow(hosting: hosting, title: L10n.tr("slices.exportTitle"))
+            exportOptions = options
+            optionsWindow = sheet
+            window.beginSheet(sheet)
+            // An auto-selected number field keeps its own editing buffer while the slider
+            // or a loaded preset changes the value. Start with no field being edited.
+            sheet.makeFirstResponder(nil)
         } catch { self.error = error.localizedDescription }
     }
 
-    private func run(_ jobs: [SliceJob], replace: Bool) {
+    private func dismissOptions() {
+        exportOptions?.onClose = nil
+        exportOptions?.onChooseDirectory = nil
+        exportOptions?.onExportRequest = nil
+        exportOptions = nil
+        if let sheet = optionsWindow {
+            sheet.sheetParent?.endSheet(sheet)
+            sheet.orderOut(nil)
+            optionsWindow = nil
+        }
+    }
+
+    private func chooseDirectory() {
+        guard let sheet = optionsWindow, let options = exportOptions else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.message = L10n.tr("slices.chooseDestination")
+        panel.directoryURL = options.sliceParentDirectory ?? options.sliceSources.first?.deletingLastPathComponent()
+        panel.beginSheetModal(for: sheet) { [weak options] response in
+            if response == .OK, let url = panel.url { options?.chooseOutputDirectory(url) }
+        }
+    }
+
+    private func confirmExport(_ plans: [SliceJob], options: ExportSheetModel) {
+        guard let sheet = optionsWindow, !closed, !exporting, options.canRun else { return }
+        do {
+            let preset = try options.effectivePreset.validated()
+            // Access to an original may be scoped to that file alone. Resolve and retain each
+            // parent folder's own grant through confirmation and publication of the entire batch.
+            var parents: [URL: FileAccess] = [:]
+            var jobs = plans
+            for index in jobs.indices {
+                let parent = options.sliceParentDirectory ?? jobs[index].source.deletingLastPathComponent()
+                if parents[parent] == nil {
+                    let access = FileAccessStore.shared.access(to: parent)
+                    if SandboxEnvironment.isSandboxed && !FileManager.default.isWritableFile(atPath: access.url.path) {
+                        throw SliceError.invalid("e8183b25e9ba")
+                    }
+                    parents[parent] = access
+                }
+                jobs[index].settings.exportPreset = preset
+                jobs[index].parentAccess = parents[parent]
+                jobs[index].replace = FileManager.default.fileExists(atPath: jobs[index].destination.path)
+            }
+            let paths = jobs.map { $0.destination.standardizedFileURL.path.lowercased() }
+            guard Set(paths).count == paths.count else { throw SliceError.invalid("slices.error.duplicate") }
+            let start = { [weak self, weak options, jobs] in
+                guard let self, let options, self.exportOptions === options, !self.closed else { return }
+                self.settings.exportPreset = preset
+                self.chosenParent = options.outputDirectory
+                self.dismissOptions()
+                self.run(jobs)
+            }
+            let existingCount = jobs.filter(\.replace).count
+            guard existingCount > 0 else { start(); return }
+            let alert = NSAlert()
+            alert.messageText = L10n.tr("slices.replace.title")
+            alert.informativeText = L10n.tr("slices.replace.detail", "\(existingCount)")
+            alert.addButton(withTitle: L10n.tr("slices.replace"))
+            alert.addButton(withTitle: L10n.tr("slices.cancel"))
+            alert.beginSheetModal(for: sheet) { response in
+                if response == .alertFirstButtonReturn { start() }
+            }
+        } catch { options.showSliceError(error) }
+    }
+
+    private func run(_ jobs: [SliceJob]) {
         guard !exporting, !closed else { return }
         cancellation = CancellationToken()
-        let token = cancellation, access = sourceAccess, outputAccess = destinationAccess
+        let token = cancellation, access = sourceAccess
         exporting = true; progress = 0; error = nil; lastOutputs = []
         status = L10n.tr("slices.exporting", jobs.first?.item.name ?? "")
         queue.async { [weak self] in
             var outputs: [URL] = [], failures: [String] = [], completed = 0
             let total = jobs.reduce(0) { $0 + $1.layout.count }
-            withExtendedLifetime((access, outputAccess)) {
+            withExtendedLifetime(access) {
                 for job in jobs {
                     if token.isCancelled { break }
                     let start = completed
                     do {
                         try autoreleasepool {
                             DispatchQueue.main.async { self?.status = L10n.tr("slices.exporting", job.item.name) }
-                            let frame = try UIExportRenderer.render(item: job.item,
-                                preset: ExportPreset(format: .jpeg, longEdge: max(job.layout.photoWidth, job.layout.photoHeight),
-                                    colorSpace: .sRGB, hdr: HDRExport()), native: nil, deferResampling: true)
+                            // Use the whole photo's target extent for the decode scale only.
+                            // PreparedSlices applies the chosen resampler once before cutting.
+                            var renderPreset = job.settings.exportPreset
+                            renderPreset.sizingMode = .longEdge
+                            renderPreset.longEdge = max(job.layout.photoWidth, job.layout.photoHeight)
+                            renderPreset.noUpscale = true
+                            let frame = try UIExportRenderer.render(item: job.item, preset: renderPreset,
+                                native: nil, deferResampling: true)
                             if token.isCancelled { throw CancellationError() }
                             let group = try PreparedSlices(photo: frame, layout: job.layout, settings: job.settings)
-                            try SocialMediaSliceExporter.write(group: group, source: job.item.sourceURL!, settings: job.settings,
-                                to: job.destination, replace: replace, cancellation: token) { done, _ in
+                            try SocialMediaSliceExporter.write(group: group, item: job.item,
+                                to: job.destination, replace: job.replace, cancellation: token) { done, _ in
                                 DispatchQueue.main.async { self?.progress = Double(start + done) / Double(total) }
                             }
                             outputs.append(job.destination)
@@ -287,20 +358,28 @@ final class SocialMediaSliceModel: ObservableObject {
     }
 
     func cancel() { cancellation.cancel(); status = L10n.tr("slices.cancelling") }
-    func close() { closed = true; cancellation.cancel(); previewCancellation.cancel(); previewGeneration = UUID() }
+    func close() {
+        closed = true
+        dismissOptions()
+        cancellation.cancel()
+        previewCancellation.cancel()
+        previewGeneration = UUID()
+    }
     func reveal() { NSWorkspace.shared.activateFileViewerSelecting(lastOutputs) }
 }
 
 private struct SliceJob {
     let item: ExportItem
-    let settings: SliceSettings
+    let source: URL
+    var settings: SliceSettings
     let layout: SliceLayout
-    let destination: URL
+    var parentAccess: FileAccess?
+    var replace = false
+    var destination: URL { SocialMediaSliceExporter.outputDirectory(source: source, parent: parentAccess?.url) }
 }
 
 struct SocialMediaSliceWorkspace: View {
     @ObservedObject var model: SocialMediaSliceModel
-    @StateObject private var authorization = PhotoExportAuthorization()
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -320,14 +399,14 @@ struct SocialMediaSliceWorkspace: View {
                 } else {
                     if model.items.count > 1 {
                         Button(L10n.tr("slices.exportCurrent")) {
-                            authorization.request(.slices) { [model] in model.requestExport(currentOnly: true) }
+                            model.requestExport(currentOnly: true)
                         }
                             .help(ExportFileSizeText.summary(model.estimatedFileSize(currentOnly: true)))
                             .disabled(model.preparing || model.layout == nil)
                     }
                     Button(L10n.tr("3fd47edce45b")) { model.window?.performClose(nil) }
                     Button(L10n.tr("slices.exportSelection", "\(model.items.count)")) {
-                        authorization.request(.slices) { [model] in model.requestExport() }
+                        model.requestExport()
                     }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.preparing || model.totalSlices == 0)
@@ -336,8 +415,7 @@ struct SocialMediaSliceWorkspace: View {
 
         }
         .background(.regularMaterial)
-        .disabled(authorization.busy)
-        .exportSubscriptions(authorization)
+        .onChange(of: model.previewMode) { _, _ in model.loadPreview() }
         .alert(L10n.tr("slices.exportError"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(L10n.tr("slices.ok")) { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -365,7 +443,7 @@ struct SocialMediaSliceWorkspace: View {
                     let scale = min(max(1, proxy.size.width - 48) / CGFloat(layout.canvasWidth),
                                     max(1, proxy.size.height - 48) / CGFloat(layout.tileHeight))
                     SlicePreviewCanvas(image: image, layout: layout, scale: scale, tile: nil,
-                                       guides: model.guides, hdr: model.settings.dynamicRange == .hdr)
+                                       guides: model.guides, hdr: model.previewMode == .hdr)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if model.preparing || model.previewLoading {
                     ProgressView(L10n.tr("slices.loading")).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -385,7 +463,7 @@ struct SocialMediaSliceWorkspace: View {
                         ForEach(0..<layout.count, id: \.self) { index in
                             VStack(spacing: 9) {
                                 SlicePreviewCanvas(image: image, layout: layout, scale: 180 / CGFloat(layout.tileHeight),
-                                    tile: index, guides: false, hdr: model.settings.dynamicRange == .hdr)
+                                    tile: index, guides: false, hdr: model.previewMode == .hdr)
                                 Text(String(format: "%03d", index + 1)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
@@ -440,23 +518,10 @@ struct SocialMediaSliceWorkspace: View {
                             }
                         }.padding(3).background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
                     }
-                    field(L10n.tr("slices.dynamicRange")) {
-                        Picker("", selection: $model.settings.dynamicRange) {
-                            Text("HDR").tag(SliceDynamicRange.hdr).disabled(!SliceDynamicRange.hdrAvailable)
-                            Text("SDR").tag(SliceDynamicRange.sdr)
-                        }.pickerStyle(.segmented).onChange(of: model.settings.dynamicRange) { _, _ in model.loadPreview() }
-                        Text(L10n.tr(model.settings.dynamicRange == .hdr ? "slices.hdrHint" : "slices.sdrHint"))
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
                     field(L10n.tr("slices.resampling")) {
                         Picker("", selection: $model.settings.resampling) {
                             ForEach(SliceResampling.allCases, id: \.self) { Text($0.title).tag($0) }
                         }.labelsHidden()
-                    }
-                    VStack(spacing: 7) {
-                        HStack { Text(L10n.tr("slices.quality")); Spacer(); Text("\(model.settings.quality)").monospacedDigit() }
-                        AdjustmentSlider(value: Binding(get: { Double(model.settings.quality) }, set: { model.settings.quality = Int($0) }), in: 60...100, step: 1)
-                            .accessibilityLabel(L10n.tr("slices.quality"))
                     }
                     Divider()
                     Text(L10n.tr("slices.currentFrame")).font(.headline)
@@ -478,22 +543,11 @@ struct SocialMediaSliceWorkspace: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(.horizontal, 20).padding(.bottom, 20)
             }.disabled(model.exporting || model.preparing)
-            Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(L10n.tr("slices.destination")).font(.headline)
-                    Spacer()
-                    Button(L10n.tr("slices.change")) { model.chooseDirectory() }.disabled(model.exporting)
-                }
-                Text(model.outputParent?.path ?? L10n.tr("slices.besideSource"))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
-                    .help(model.destination?.path ?? "")
-                if model.outputParent != nil {
-                    Button(L10n.tr("slices.useSource")) { model.outputParent = nil }.disabled(model.exporting)
-                }
+            if !model.lastOutputs.isEmpty {
+                Divider()
                 Button(L10n.tr("slices.reveal"), systemImage: "folder") { model.reveal() }
-                    .disabled(model.exporting || model.lastOutputs.isEmpty)
-            }.padding(20)
+                    .padding(20)
+            }
         }
     }
 

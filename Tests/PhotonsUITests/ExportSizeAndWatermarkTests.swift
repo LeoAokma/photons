@@ -3,12 +3,20 @@ import SwiftUI
 import PhotonsCore
 import PhotonsExport
 import PhotonsLocalization
+import PhotonsWorkspaceUI
 @testable import PhotonsUI
 
 @MainActor
 final class ExportSizeAndWatermarkTests: XCTestCase {
     private func model() -> ExportSheetModel {
         ExportSheetModel(draftStore: ExportSheetFooterTests.MemoryDraftStore())
+    }
+
+    private func gridProbes(in view: NSView) -> [ExportRowGridProbe] {
+        view.subviews.flatMap { child in
+            if let probe = child as? ExportRowGridProbe { return [probe] }
+            return gridProbes(in: child)
+        }
     }
 
     func testEstimateWaitsForWholeSelectionAndUpdatesWithSettings() throws {
@@ -79,6 +87,65 @@ final class ExportSizeAndWatermarkTests: XCTestCase {
         XCTAssertNotNil(model.estimatedFileSize(currentOnly: true))
     }
 
+    func testSlicePresetKeepsParentAndEstimatesEveryTileAtThePlannedSize() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sheet = ExportSheetModel(presetStore: ExportPresetStore(directory: root),
+                                     draftStore: ExportSheetFooterTests.MemoryDraftStore())
+        let tile = ImageSize(width: 3000, height: 4000)
+        let sources = ["A/pano.dng", "B/second.jpg"].map { root.appendingPathComponent($0) }
+        sheet.configureSlices(sources: sources, tileSize: tile, count: 5)
+        XCTAssertEqual(sheet.exportOperation, .slices)
+        sheet.preset.destination = .sourceFolder
+        let parent = root.appendingPathComponent("Exports")
+        sheet.outputDirectory = parent
+        sheet.selectFormat(.jpeg)
+        sheet.loadPreset(named: try XCTUnwrap(ExportSheetModel.network2048Preset.name))
+        XCTAssertNil(sheet.presetError)
+        XCTAssertEqual(sheet.effectivePreset.format, .heic)
+        XCTAssertEqual(sheet.effectivePreset.destination, .sourceFolder)
+        XCTAssertEqual(sheet.effectivePreset.sizingMode, .none)
+        XCTAssertNil(sheet.effectivePreset.longEdge)
+        XCTAssertEqual(sheet.sliceOutputExample?.path, root.appendingPathComponent("A/slice_pano/pano_slice_001.heic").path)
+
+        sheet.preset.destination = .chosenFolder
+        sheet.setHDR(false)
+        for format in [ExportFormat.jpeg, .png] {
+            sheet.selectFormat(format)
+            let example = parent.appendingPathComponent("slice_pano/pano_slice_001.\(format.fileExtension)")
+            XCTAssertEqual(sheet.sliceOutputExample?.path, example.path)
+            let one = try XCTUnwrap(ExportFileSizeEstimator.file(output: tile, preset: sheet.effectivePreset))
+            XCTAssertEqual(sheet.estimatedFileSize, ExportFileSizeEstimate.total(Array(repeating: one, count: 5)))
+        }
+    }
+
+    func testSliceSheetShowsRangeAndOutputExampleAlongsideSharedEncodingControls() {
+        let sheet = model()
+        sheet.configureSlices(sources: [URL(fileURLWithPath: "/tmp/pano.dng")],
+                              tileSize: .init(width: 1800, height: 2400), count: 3)
+        sheet.setHDR(true)
+        let store = ExportSectionCollapseStore.memory([
+            ExportSheetView.colourSection: true, ExportSheetView.hdrSection: true, ExportSheetView.afterSection: true
+        ])
+        let host = NSHostingView(rootView: ExportSheetView(model: sheet, sectionStore: store))
+        host.frame = NSRect(x: 0, y: 0, width: ExportRowGrid.panelWidth, height: ExportRowGrid.contentMaxHeight)
+        let window = TestWindows.make(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.close() }
+        window.contentView = host
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        host.layoutSubtreeIfNeeded()
+        let rows = Set(gridProbes(in: host).filter { $0.kind == .row }.map(\.rowID))
+        for id in ["export.slices.range", "export.slices.example", "export.location.directory", "export.format",
+                   "export.quality", "export.ppi", "export.colorSpace", "export.bitDepth", "export.metadata.level",
+                   "export.hdr.kind", "export.watermark.text"] {
+            XCTAssertTrue(rows.contains(id), id)
+        }
+        for id in ["export.naming.template", "export.location.subfolder", "export.location.conflict",
+                   "export.size.original", "export.size.longEdge", "export.size.percent"] {
+            XCTAssertFalse(rows.contains(id), id)
+        }
+    }
+
     func testExportFooterFitsBesideButtonsInNormalAndDNGWindows() throws {
         let sheet = model()
         sheet.selectionCount = 1
@@ -95,8 +162,7 @@ final class ExportSizeAndWatermarkTests: XCTestCase {
             defer { window.close() }
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             host.layoutSubtreeIfNeeded()
-            func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
-            let probes = descendants(host).compactMap { $0 as? ExportRowGridProbe }
+            let probes = gridProbes(in: host)
             let summary = try XCTUnwrap(probes.first { $0.kind == .summary })
             let buttons = try XCTUnwrap(probes.first { $0.kind == .buttons })
             let left = summary.convert(summary.bounds, to: host), right = buttons.convert(buttons.bounds, to: host)

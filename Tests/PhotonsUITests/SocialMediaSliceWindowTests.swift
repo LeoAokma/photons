@@ -115,27 +115,157 @@ final class SocialMediaSliceWindowTests: XCTestCase {
             content.cacheDisplay(in: content.bounds, to: rep)
             try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
         }
-        // Exercise the same asynchronous command as the window's export button. The optional
-        // fixture is read-only; both output modes always go into this test's temporary folder.
+        // Only the sheet's authorized confirmation may start writing. The optional fixture
+        // stays read-only, with both modes directed to this test's temporary folder.
         controller.model.settings.width = 1800; controller.model.settings.height = 2400
         controller.model.clampFills()
         for mode in SliceDynamicRange.allCases where mode != .hdr || SliceDynamicRange.hdrAvailable {
-            controller.model.settings.dynamicRange = mode
-            controller.model.outputParent = directory.appendingPathComponent(mode.rawValue)
             controller.model.requestExport(currentOnly: true)
+            let options = try XCTUnwrap(controller.model.exportOptions)
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            XCTAssertFalse(controller.model.exporting)
+            XCTAssertEqual(options.sliceSources, [source])
+            XCTAssertEqual(options.selectionCount, controller.model.layout?.count)
+            let parent = directory.appendingPathComponent(mode.rawValue)
+            options.outputDirectory = parent
+            options.preset.destination = .chosenFolder
+            let format: ExportFormat = mode == .hdr ? .heic : .png
+            options.setHDR(mode == .hdr)
+            options.selectFormat(format)
+            options.setQuality(0.48)
+            options.preset.colorSpace = .displayP3
+            if mode == .sdr { options.selectBitDepth(16) }
+            XCTAssertEqual(controller.model.previewMode, mode)
+            try await Task.sleep(for: .milliseconds(400))
+            let form = try XCTUnwrap(sheet.contentView)
+            form.layoutSubtreeIfNeeded()
+            XCTAssertEqual(form.bounds.width, ExportRowGrid.panelWidth, accuracy: 1)
+            XCTAssertGreaterThan(form.bounds.height, 400)
+            func qualityField(in view: NSView) -> NumberTextField? {
+                if let field = view as? NumberTextField, field.accessibilityIdentifier() == "export.quality" { return field }
+                for child in view.subviews {
+                    if let match = qualityField(in: child) { return match }
+                }
+                return nil
+            }
+            if format.supportsQuality {
+                XCTAssertEqual(qualityField(in: form)?.stringValue, "48")
+            } else {
+                XCTAssertNil(qualityField(in: form))
+            }
+            if let path = ProcessInfo.processInfo.environment["PHOTONS_SLICE_OPTIONS_SCREENSHOT"] {
+                let rep = try XCTUnwrap(form.bitmapImageRepForCachingDisplay(in: form.bounds))
+                form.cacheDisplay(in: form.bounds, to: rep)
+                try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+                    .write(to: URL(fileURLWithPath: path + "-\(mode.rawValue).png"))
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: parent.path))
+            options.onExportRequest?()
+            XCTAssertNil(controller.model.exportOptions)
             XCTAssertTrue(controller.model.exporting)
-            let exportLimit = Date().addingTimeInterval(60)
+            let exportLimit = Date().addingTimeInterval(120)
             while controller.model.exporting && Date() < exportLimit { try await Task.sleep(nanoseconds: 30_000_000) }
             XCTAssertFalse(controller.model.exporting)
             XCTAssertNil(controller.model.error)
             let output = try XCTUnwrap(controller.model.lastOutputs.first)
+            XCTAssertEqual(output, SocialMediaSliceExporter.outputDirectory(source: source, parent: parent))
             let manifest = try JSONDecoder().decode(SliceManifest.self, from: Data(contentsOf: output.appendingPathComponent("slices.json")))
             XCTAssertEqual(manifest.settings.dynamicRange, mode)
+            XCTAssertEqual(manifest.settings.exportPreset.colorSpace, .displayP3)
+            XCTAssertEqual(manifest.settings.quality, 48)
             XCTAssertEqual(manifest.files.count, controller.model.layout?.count)
             XCTAssertEqual(manifest.hdr != nil, mode == .hdr)
             for name in manifest.files {
-                XCTAssertTrue(FileManager.default.fileExists(atPath: output.appendingPathComponent(name).path))
+                let url = output.appendingPathComponent(name)
+                XCTAssertEqual(url.pathExtension, format.fileExtension)
+                let io = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+                XCTAssertEqual(CGImageSourceGetType(io) as String?, format.utType.identifier)
+                let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(io, 0, nil) as? [CFString: Any])
+                XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 1800)
+                XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 2400)
+                XCTAssertEqual(properties[kCGImagePropertyDepth] as? Int, mode == .hdr ? 8 : 16)
+                XCTAssertEqual(properties[kCGImagePropertyProfileName] as? String, "Display P3")
             }
+        }
+    }
+
+    func testSelectionSheetCancellationDuplicateFoldersAndSourceRelativeExport() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("photons-slice-options-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let items = try ["one", "two"].map { id in
+            let url = directory.appendingPathComponent("\(id)/portrait.jpg")
+            try Exporter.write(fixture(width: 90, height: 120), to: url, options: .init())
+            return ExportItem(id: id, name: "portrait", edit: .neutral, sourceURL: url)
+        }
+        let controller = SocialMediaSliceWindowController(items: items)
+        let window = try XCTUnwrap(controller.window)
+        TestWindows.show(window, key: true)
+        defer { controller.close() }
+        let model = controller.model
+        let limit = Date().addingTimeInterval(30)
+        while model.preparing && Date() < limit { try await Task.sleep(for: .milliseconds(30)) }
+        model.settings.width = 1800
+        model.settings.height = 2400
+        model.currentFill = 55
+        model.select(1)
+        model.currentFill = 65
+        let original = model.settings
+        model.requestExport(currentOnly: true)
+        let discarded = try XCTUnwrap(model.exportOptions)
+        XCTAssertEqual(discarded.sliceSources, [try XCTUnwrap(items[1].sourceURL)])
+        discarded.setHDR(false)
+        discarded.selectFormat(.tiff)
+        discarded.onClose?()
+        XCTAssertEqual(model.settings, original)
+        XCTAssertNil(model.exportOptions)
+        try await Task.sleep(for: .milliseconds(400))
+        model.requestExport()
+        let options = try XCTUnwrap(model.exportOptions)
+        discarded.onExportRequest?()
+        XCTAssertFalse(model.exporting)
+        XCTAssertEqual(options.sliceSources, items.compactMap(\.sourceURL))
+        XCTAssertEqual(options.preset.destination, .sourceFolder)
+        XCTAssertEqual(options.selectionCount, 2)
+        options.preset.destination = .chosenFolder
+        options.outputDirectory = directory
+        options.setHDR(false)
+        options.onExportRequest?()
+        XCTAssertNotNil(options.errorText)
+        XCTAssertTrue(model.exportOptions === options)
+        XCTAssertFalse(model.exporting)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("slice_portrait").path))
+        options.preset.destination = .sourceFolder
+        XCTAssertNil(options.errorText)
+        let first = try XCTUnwrap(options.sliceOutputExample).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
+        let keep = first.appendingPathComponent("note.txt")
+        try Data("keep".utf8).write(to: keep)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        options.onExportRequest?()
+        let alert = try XCTUnwrap(sheet.attachedSheet)
+        XCTAssertFalse(model.exporting)
+        sheet.endSheet(alert, returnCode: .alertSecondButtonReturn)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(model.exportOptions === options)
+        XCTAssertFalse(model.exporting)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: first.path), ["note.txt"])
+        options.onExportRequest?()
+        sheet.endSheet(try XCTUnwrap(sheet.attachedSheet), returnCode: .alertFirstButtonReturn)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(model.exporting)
+        let exportLimit = Date().addingTimeInterval(60)
+        while model.exporting && Date() < exportLimit { try await Task.sleep(for: .milliseconds(30)) }
+        XCTAssertNil(model.error)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("keep".utf8))
+        XCTAssertEqual(model.lastOutputs.count, 2)
+        for (index, item) in items.enumerated() {
+            let folder = SocialMediaSliceExporter.outputDirectory(source: try XCTUnwrap(item.sourceURL))
+            let data = try Data(contentsOf: folder.appendingPathComponent("slices.json"))
+            let manifest = try JSONDecoder().decode(SliceManifest.self, from: data)
+            XCTAssertEqual(manifest.settings.fill, index == 0 ? 55 : 65)
+            XCTAssertEqual(manifest.files, ["portrait_slice_001.jpg"])
+            XCTAssertNil(manifest.hdr)
         }
     }
 
