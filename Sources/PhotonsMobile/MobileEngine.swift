@@ -21,6 +21,19 @@ struct MobilePhoto: Identifiable, Sendable {
     var width: Int
     var height: Int
 }
+struct MobileSliceSource: Identifiable, Sendable {
+    let photo: MobilePhoto
+    let edit: EditModel
+    let size: ImageSize
+    var id: String { photo.id }
+}
+struct MobileSliceJob: Sendable {
+    let source: MobileSliceSource
+    let settings: SliceSettings
+    let layout: SliceLayout
+    let destination: URL
+    let replace: Bool
+}
 struct MobileRAWControls: Codable, Equatable, Sendable {
     let axes: DetailAxes
     let baseline: DetailBaseline
@@ -201,6 +214,16 @@ actor MobileEngine {
         let size = try ImageSourceDecoder.size(at: url)
         sourceSizes[url] = size
         return size
+    }
+    /// Keep the active editor's pending edits. Other selected photos have independent
+    /// development settings and may still carry thumbnail dimensions in the catalog.
+    func sliceSources(_ photos: [MobilePhoto], activeID: String?, activeEdit: EditModel) throws -> [MobileSliceSource] {
+        try photos.map { photo in
+            try Task.checkCancellation()
+            let values = try photo.id == activeID ? activeEdit : edit(photo.id)
+            let size = values.geometry.outputPixels(in: try uprightSize(at: photo.url))
+            return MobileSliceSource(photo: photo, edit: values, size: size)
+        }
     }
     private func renderKey(_ photo: MobilePhoto, _ edit: EditModel, edge: Int, signature: String? = nil) throws -> String {
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
@@ -599,6 +622,65 @@ actor MobileEngine {
             frames: frames, sensorLongEdge: max(sensor.width, sensor.height), sensorShortEdge: min(sensor.width, sensor.height),
             cancellation: cancellation, progress: { progress($0, nil) })
         _ = try LCCProfileStore().save(profile)
+    }
+    func exportSlice(_ job: MobileSliceJob, cancellation: CancellationToken,
+                     progress: @escaping @Sendable (Int, Int) -> Void) throws -> URL {
+        func check() throws {
+            try Task.checkCancellation()
+            if cancellation.isCancelled { throw CancellationError() }
+        }
+        try check()
+        releaseWorkingMemory()
+        defer { releaseWorkingMemory() }
+        let source = job.source, photo = source.photo, layout = job.layout
+        let native = try uprightSize(at: photo.url)
+        guard source.edit.geometry.outputPixels(in: native) == source.size,
+              try SliceLayout.plan(size: source.size, settings: job.settings) == layout else {
+            throw SliceError.invalid("slices.error.changed")
+        }
+        let preset = try job.settings.exportPreset.validated()
+        // The decoder's edge is measured on the original. The slice layout describes
+        // the developed crop, so converting its scale back to the original matters.
+        let scale = min(1, max(Double(layout.photoWidth) / Double(source.size.width),
+                               Double(layout.photoHeight) / Double(source.size.height)))
+        let edge = Int(ceil(Double(max(native.width, native.height)) * scale))
+        // Budget the peaks independently. Rendering, resizing a linear frame and writing
+        // one tile at a time never require the entire padded canvas in memory.
+        let original = Double(native.width) * Double(native.height)
+        let decoded = original * scale * scale
+        let rendered = Double(source.size.width) * Double(source.size.height) * scale * scale
+        let resized = Double(layout.photoWidth) * Double(layout.photoHeight)
+        let tile = Double(layout.tileWidth) * Double(layout.tileHeight)
+        let required = max(original * 8 + decoded * 48, rendered * 24 + resized * 32,
+                           resized * 16 + tile * 48) + 256_000_000
+        let budget = exportMemoryBudget()
+        guard required < budget else {
+            func bytes(_ n: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .memory) }
+            throw MobileError.message(L10n.tr("ipad.export.memoryBudget", bytes(required), bytes(budget)))
+        }
+        try check()
+        let group = try autoreleasepool {
+            let frame = try autoreleasepool {
+                try render(photo.url, edit: source.edit, edge: edge, hdr: true, histogram: false,
+                           linear: true, primaries: preset.colorSpace).display
+            }
+            releaseWorkingMemory()
+            guard let frame else { throw MobileError.message(L10n.tr("ipad.581ba110257c")) }
+            try check()
+            // PreparedSlices projects the whole photo to SDR after resizing its linear
+            // companion. Share the backing pixels and avoid allocating a discarded proof.
+            let image = frame.withLinear(LinearPixels(frame))
+            return try PreparedSlices(photo: image, layout: layout, settings: job.settings)
+        }
+        try check()
+        let item = ExportItem(id: photo.id, name: photo.url.deletingPathExtension().lastPathComponent,
+                              rating: photo.rating, edit: source.edit, sourceURL: photo.url)
+        try SocialMediaSliceExporter.write(group: group, item: item, to: job.destination,
+                                          replace: job.replace, cancellation: cancellation) { done, total in
+            if Task.isCancelled { cancellation.cancel() }
+            progress(done, total)
+        }
+        return job.destination
     }
     func export(photo: MobilePhoto?, edit: EditModel, plan: PanoramaPlan?, manifest: PanoramaManifest?,
                 settings: MobileExportSettings, cancellation: PanoramaCancellation,

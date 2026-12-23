@@ -1,7 +1,8 @@
 #if os(iOS)
 import PhotonsLocalization
 import SwiftUI
-import PhotonsLocalization
+import PhotonsExport
+import PhotonsFileAccess
 import UIKit
 import os
 import PhotonsCore
@@ -174,6 +175,8 @@ final class MobileWorkspaceModel: ObservableObject {
     }
 
     var selectedPhotos: [MobilePhoto] { photos.filter { selected.contains($0.id) } }
+    // The editor retains its last active photo when a grid checkbox is cleared.
+    var slicePhotos: [MobilePhoto] { showGrid ? selectedPhotos : active.map { [$0] } ?? [] }
     var canExport: Bool { plan != nil || active != nil }
     func start() async {
         // SwiftUI can restart the root .task after dismissing a full-screen workspace.
@@ -612,6 +615,39 @@ final class MobileWorkspaceModel: ObservableObject {
         run(L10n.tr("ipad.5f845b591681")) {
             try await self.engine.createProfile(name: name, frames: frames, sensor: sensor, cancellation: self.cancellation, progress: self.report)
             self.profiles = try await self.engine.profiles()
+        }
+    }
+    func exportSlices(_ jobs: [MobileSliceJob], parent: FileAccess?,
+                      onFailure: @escaping (String) -> Void, onSaved: @escaping () -> Void) {
+        guard !busy, !jobs.isEmpty else { return }
+        let token = CancellationToken()
+        let total = jobs.reduce(0) { $0 + $1.layout.count }
+        run(L10n.tr("ipad.eb9b51193618"), onFailure: onFailure) {
+            defer { withExtendedLifetime(parent) {} }
+            let report = self.report
+            await withTaskCancellationHandler {
+                var completed = 0
+                for (index, job) in jobs.enumerated() {
+                    do {
+                        try Task.checkCancellation()
+                        let start = completed
+                        let label = L10n.tr("slices.exporting", job.source.photo.name)
+                        report(label, Double(start) / Double(total))
+                        _ = try await self.engine.exportSlice(job, cancellation: token) { done, _ in
+                            report(label, Double(start + done) / Double(total))
+                        }
+                        completed += job.layout.count
+                    } catch is CancellationError {
+                        onFailure(L10n.tr("slices.cancelled", String(index)))
+                        return
+                    } catch {
+                        let count = L10n.tr("slices.completed", String(index))
+                        onFailure("\(job.source.photo.name) · \(error.localizedDescription)\n\(count)")
+                        return
+                    }
+                }
+                onSaved()
+            } onCancel: { token.cancel() }
         }
     }
     func export(_ settings: MobileExportSettings, onFailure: ((String) -> Void)? = nil, onSaved: @escaping () -> Void = {}) {

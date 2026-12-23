@@ -414,6 +414,73 @@ struct MobileProfilesSheet: View {
             }
     }
 }
+/// Common controls for a single image, panorama or fixed-size slice group.
+struct MobileExportEncoding: View {
+    @Binding var settings: MobileExportSettings
+    let size: ImageSize?
+    var panorama: CGSize?
+    var slices = false
+
+    private var formats: [String] {
+        if slices { return ExportFormat.availableHere.map(\.rawValue) }
+        return settings.hdr ? ["heic", "jpeg", "tiff", "png", "dng"] : ["jpeg", "heic", "tiff", "png"]
+    }
+    private var tiffChoices: [TIFFCompression] {
+        settings.tiffChoices(sourceLongEdge: max(size?.width ?? 0, size?.height ?? 0))
+    }
+
+    var body: some View {
+        Picker(L10n.tr("ipad.ceab5645f7ee"), selection: $settings.hdr) {
+            Text("HDR").tag(true)
+            Text("SDR").tag(false)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier(slices ? "slices-range" : "export-range")
+        .onChange(of: settings.hdr) { _, hdr in
+            if !hdr && settings.format == "dng" { settings.format = "tiff" }
+        }
+        Picker(L10n.tr("0e8b1c78c5f3"), selection: $settings.format) {
+            ForEach(formats, id: \.self) {
+                Text($0 == "dng" ? L10n.tr("ipad.d593198f3a9f") : $0.uppercased()).tag($0)
+            }
+        }.accessibilityIdentifier("export-format").tourTarget("output.format").id("output.format")
+        if settings.format == "tiff" {
+            if !settings.hdr {
+                Picker(L10n.tr("09220325fb3e"), selection: $settings.tiffBitDepth) {
+                    ForEach([8, 16], id: \.self) { depth in
+                        Text(L10n.tr("60dcc1d0f458", String(depth))).tag(depth)
+                    }
+                }
+            }
+            Picker(L10n.tr("tiff.compression"), selection: $settings.tiffCompression) {
+                ForEach(tiffChoices, id: \.self) { mode in Text(mode.displayName).tag(mode) }
+            }
+            .onChange(of: tiffChoices, initial: true) { _, choices in
+                if !choices.contains(settings.tiffCompression) { settings.tiffCompression = .zip }
+            }
+        }
+        if !slices {
+            Picker(L10n.tr("dc4ffb23c9a3"), selection: $settings.longEdge) {
+                Text(L10n.tr("ipad.961306829a55")).tag(0)
+                Text(L10n.tr("ipad.650d29374447")).tag(2048); Text(L10n.tr("ipad.a4cc512bd538")).tag(4096); Text(L10n.tr("ipad.f702ee55003d")).tag(6000)
+            }.accessibilityIdentifier("export-size").tourTarget("output.size").id("output.size")
+            if settings.longEdge == 0, let size = panorama {
+                Text(L10n.tr("ipad.e637f11069bb", String(describing: (Int(size.width))), String(describing: (Int(size.height))))).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if ExportFormat(rawValue: settings.format)?.supportsQuality == true
+            || (settings.format == "tiff" && settings.tiffCompression == .jpeg) {
+            if slices {
+                LabeledContent(L10n.tr("55847d2e5bed"), value: settings.quality.formatted(.percent.precision(.fractionLength(0))))
+                Slider(value: $settings.quality, in: 0.1...1, step: 0.01) { Text(L10n.tr("55847d2e5bed")) }
+                    .accessibilityIdentifier("slices-quality")
+            } else {
+                Slider(value: $settings.quality, in: 0.5...1) { Text(L10n.tr("55847d2e5bed")) }
+            }
+        }
+    }
+}
+
 struct MobileExportSheet: View {
     @Environment(\.locale) private var interfaceLocale
     @ObservedObject var model: MobileWorkspaceModel
@@ -453,10 +520,6 @@ struct MobileExportSheet: View {
         guard let photo = model.active, photo.width > 0, photo.height > 0 else { return nil }
         return model.edit.geometry.outputPixels(in: ImageSize(width: photo.width, height: photo.height))
     }
-    private var tiffChoices: [TIFFCompression] {
-        let size = contentSize
-        return settings.tiffChoices(sourceLongEdge: max(size?.width ?? 0, size?.height ?? 0))
-    }
     private var estimatedSizeLabel: some View {
         let request = ExportSizeRequest(contents: contentSize.map { [$0] } ?? [], preset: settings.preset,
                                         linearDNG: settings.format == "dng", preview: model.frame?.image ?? model.plan?.preview)
@@ -474,36 +537,7 @@ struct MobileExportSheet: View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         Form {
             Section {
-                Picker(L10n.tr("ipad.ceab5645f7ee"), selection: $settings.hdr) { Text("HDR").tag(true); Text("SDR").tag(false) }.pickerStyle(.segmented)
-                    .onChange(of: settings.hdr) { _,hdr in if !hdr && settings.format == "dng" { settings.format = "tiff" } }
-                Picker(L10n.tr("0e8b1c78c5f3"), selection: $settings.format) {
-                    ForEach(settings.hdr ? ["heic", "jpeg", "tiff", "png", "dng"] : ["jpeg", "heic", "tiff", "png"], id: \.self) {
-                        Text($0 == "dng" ? L10n.tr("ipad.d593198f3a9f") : $0.uppercased()).tag($0)
-                    }
-                }.accessibilityIdentifier("export-format").tourTarget("output.format").id("output.format")
-                if settings.format == "tiff" {
-                    if !settings.hdr {
-                        Picker(L10n.tr("09220325fb3e"), selection: $settings.tiffBitDepth) {
-                            ForEach([8, 16], id: \.self) { depth in
-                                Text(L10n.tr("60dcc1d0f458", String(depth))).tag(depth)
-                            }
-                        }
-                    }
-                    Picker(L10n.tr("tiff.compression"), selection: $settings.tiffCompression) {
-                        ForEach(tiffChoices, id: \.self) { mode in Text(mode.displayName).tag(mode) }
-                    }
-                    .onChange(of: tiffChoices, initial: true) { _, choices in
-                        if !choices.contains(settings.tiffCompression) { settings.tiffCompression = .zip }
-                    }
-                }
-                Picker(L10n.tr("dc4ffb23c9a3"), selection: $settings.longEdge) {
-                    Text(L10n.tr("ipad.961306829a55")).tag(0)
-                    Text(L10n.tr("ipad.650d29374447")).tag(2048); Text(L10n.tr("ipad.a4cc512bd538")).tag(4096); Text(L10n.tr("ipad.f702ee55003d")).tag(6000)
-                }.accessibilityIdentifier("export-size").tourTarget("output.size").id("output.size")
-                if settings.longEdge == 0, let size = model.plan?.outputSize {
-                    Text(L10n.tr("ipad.e637f11069bb", String(describing: (Int(size.width))), String(describing: (Int(size.height))))).font(.caption).foregroundStyle(.secondary)
-                }
-                if settings.format == "jpeg" || settings.format == "heic" || (settings.format == "tiff" && settings.tiffCompression == .jpeg) { Slider(value: $settings.quality, in: 0.5...1) { Text(L10n.tr("55847d2e5bed")) } }
+                MobileExportEncoding(settings: $settings, size: contentSize, panorama: model.plan?.outputSize)
             } footer: { Text(L10n.tr("ipad.112c02e83fc1")) }
             .disabled(model.busy)
             Section {

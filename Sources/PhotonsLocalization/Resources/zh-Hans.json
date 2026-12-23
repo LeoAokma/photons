@@ -1592,6 +1592,7 @@
   "slices.exportTitle": "导出切片",
   "slices.selectPreset": "选择预设",
   "slices.exportSummary": "{0} 张照片 · 共 {1} 张切片 · 每张 {2} × {3} px",
+  "slices.resetParent": "恢复到应用的 Exports 文件夹",
   "slices.parentFolder": "父文件夹",
   "slices.eachSource": "各自的原片目录",
   "slices.fileExample": "文件示例",

@@ -1592,6 +1592,7 @@
   "slices.exportTitle": "Export Slices",
   "slices.selectPreset": "Choose preset",
   "slices.exportSummary": "Photos {0} · Slices {1} · {2} × {3} px each",
+  "slices.resetParent": "Use the app’s Exports folder",
   "slices.parentFolder": "Parent folder",
   "slices.eachSource": "Beside each original",
   "slices.fileExample": "Example file",

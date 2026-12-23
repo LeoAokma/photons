@@ -33,6 +33,70 @@ final class IPadUITests: XCTestCase {
         XCTAssertFalse(app.buttons["subscription-close"].exists)
         XCTAssertTrue(store.allTransactions().isEmpty)
     }
+
+    @MainActor
+    func testSliceConfirmWritesGroupWithOpenBeta() throws {
+        continueAfterFailure = false
+        let store = try subscriptionSession()
+        defer { store.clearTransactions() }
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let first = app.buttons["photo-Sample-01.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        first.tap()
+        app.buttons["tools-menu"].tap()
+        let tool = app.buttons["slices-tool"]
+        XCTAssertTrue(tool.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        tool.tap()
+
+        let size = app.buttons["slices-size"]
+        XCTAssertTrue(size.waitForExistence(timeout: 30))
+        size.tap()
+        app.buttons["1800 × 2400"].tap()
+        let export = app.buttons["slices-export-selection"]
+        export.tap()
+        let range = app.segmentedControls["slices-range"]
+        XCTAssertTrue(range.waitForExistence(timeout: 10))
+        range.buttons["SDR"].tap()
+        app.buttons["export-format"].tap()
+        app.buttons["PNG"].tap()
+
+        let confirm = app.buttons["confirm-export"]
+        let example = app.staticTexts["slices-example"]
+        func confirmSampleGroup() {
+            let summary = app.staticTexts.matching(NSPredicate(
+                format: "label CONTAINS 'Photos 1 ·' AND label CONTAINS '1800 × 2400'")).firstMatch
+            XCTAssertTrue(summary.waitForExistence(timeout: 10))
+            XCTAssertTrue(range.buttons["SDR"].isSelected)
+            XCTAssertTrue(example.wait(for: \.label, toEqual: "slice_Sample-01/Sample-01_slice_001.png", timeout: 5))
+            for _ in 0..<3 where !confirm.isHittable { app.swipeUp() }
+            XCTAssertTrue(confirm.isHittable)
+            confirm.tap()
+        }
+        confirmSampleGroup()
+        // The demo library is reset between runs, but its sibling Exports folder can persist.
+        let alert = app.alerts["Replace existing slices?"]
+        if alert.waitForExistence(timeout: 5) { alert.buttons["Replace"].tap() }
+        let completed = app.staticTexts["slices-completed"]
+        XCTAssertTrue(completed.waitForExistence(timeout: 90))
+        XCTAssertTrue(completed.label.contains("Exports"), completed.label)
+        XCTAssertTrue(export.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        export.tap()
+        confirmSampleGroup()
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        app.buttons["slices-options-cancel"].tap()
+        XCTAssertTrue(completed.waitForExistence(timeout: 10))
+        app.buttons["slices-close"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["subscription-close"].exists)
+        XCTAssertTrue(store.allTransactions().isEmpty)
+    }
     #else
     @MainActor
     func testBasicPurchaseResumesOneStandardExport() async throws {
@@ -1217,6 +1281,73 @@ final class IPadUITests: XCTestCase {
         app.buttons["toggle-inspector"].tap()
         selection("Not selected")
     }
+    @MainActor
+    func testSliceExportShowsOptionsAndCancelsBackToComposition() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--reset-demo"]
+        app.launchEnvironment["PHOTONS_LANGUAGE"] = "en"
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let first = app.buttons["photo-Sample-01.tiff"]
+        let second = app.buttons["photo-Sample-02.tiff"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        first.press(forDuration: 0.7)
+        second.tap()
+        XCTAssertEqual(second.value as? String, "Selected")
+        app.buttons["tools-menu"].tap()
+        let tool = app.buttons["slices-tool"]
+        XCTAssertTrue(tool.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        tool.tap()
+
+        let export = app.buttons["slices-export-selection"]
+        let range = app.segmentedControls["slices-range"]
+        let quality = app.sliders["slices-quality"]
+        let format = app.buttons["export-format"]
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        XCTAssertFalse(range.exists)
+        XCTAssertFalse(quality.exists)
+        XCTAssertFalse(format.exists)
+        let composition = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        composition.name = "Slice composition"
+        composition.lifetime = .keepAlways
+        add(composition)
+        export.tap()
+
+        XCTAssertTrue(range.waitForExistence(timeout: 10))
+        range.buttons["HDR"].tap()
+        XCTAssertTrue(quality.exists)
+        XCTAssertFalse(app.buttons["export-size"].exists)
+        format.tap()
+        let png = app.buttons["PNG"]
+        XCTAssertTrue(png.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["16-bit lossless linear DNG"].exists)
+        png.tap()
+        range.buttons["SDR"].tap()
+        XCTAssertTrue(range.buttons["SDR"].isSelected)
+        XCTAssertFalse(quality.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["slices-parent"].firstMatch.exists)
+        let example = app.staticTexts["slices-example"]
+        XCTAssertTrue(example.waitForExistence(timeout: 5))
+        XCTAssertTrue(example.label.contains("slice_Sample-"), example.label)
+        XCTAssertTrue(example.label.hasSuffix("_slice_001.png"), example.label)
+        let confirm = app.buttons["confirm-export"]
+        for _ in 0..<3 where !confirm.isHittable { app.swipeUp() }
+        XCTAssertTrue(confirm.isHittable)
+        XCTAssertTrue(confirm.isEnabled)
+        let options = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        options.name = "SDR PNG slice export options"
+        options.lifetime = .keepAlways
+        add(options)
+        app.buttons["slices-options-cancel"].tap()
+        XCTAssertTrue(export.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertFalse(confirm.exists)
+        app.buttons["slices-close"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertEqual(first.value as? String, "Selected")
+        XCTAssertEqual(second.value as? String, "Selected")
+    }
+
     @MainActor
     func testPhotoExportShowsSampledEstimateAndRespondsToFormat() throws {
         let app = XCUIApplication()

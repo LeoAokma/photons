@@ -18,6 +18,7 @@ public struct MobileWorkspaceView: View {
     @State private var importer = false
     @State private var dropTargeted = false
     @State private var panoramaWorkspace = false
+    @State private var slicing = false
     @State private var settingsWorkspace = false
     @State private var touringSettings = false
     @State private var replayGuideAfterSettings = false
@@ -109,6 +110,9 @@ public struct MobileWorkspaceView: View {
         .fileImporter(isPresented: $importer, allowedContentTypes: MobilePhotoDrop.photoTypes + [.folder], allowsMultipleSelection: true) { result in
             do { model.importPhotos(try result.get()) } catch { model.error = error.localizedDescription }
         }
+        .fullScreenCover(isPresented: $slicing) {
+            MobileSlicesView(model: model).preferredColorScheme(.dark).tint(.orange)
+        }
         .fullScreenCover(isPresented: $panoramaWorkspace, onDismiss: { model.endPanorama() }) { MobilePanoramaFlow(model: model) }
         .fullScreenCover(isPresented: $settingsWorkspace, onDismiss: {
             touringSettings = false
@@ -146,7 +150,7 @@ public struct MobileWorkspaceView: View {
             preference: ProcessInfo.processInfo.environment["PHOTONS_LANGUAGE"] ?? languagePreference,
             preferredLanguages: preferredLanguages)))
         // Leave the shared RAW graph with the editor during single-image and stitch work.
-        .onChange(of: scenePhase == .active && model.showGrid && model.plan == nil && !model.busy,
+        .onChange(of: scenePhase == .active && model.showGrid && model.plan == nil && !model.busy && !slicing,
                   initial: true) { _, canPrepare in
             model.setWorkspaceActive(canPrepare)
         }
@@ -193,6 +197,9 @@ public struct MobileWorkspaceView: View {
                     .tourTarget("workspace.panorama",in: guide)
             }
             Menu {
+                Button(L10n.tr("slices.title"), systemImage: "rectangle.split.3x1") { slicing = true }
+                    .disabled(model.plan != nil || model.selectionLoading || (model.showGrid ? model.selected.isEmpty : model.active == nil))
+                    .accessibilityIdentifier("slices-tool")
                 Button(L10n.tr("ipad.40c527f3f714"), systemImage: "camera.filters") { tool = .lcc }.disabled(model.active == nil)
                 Button(L10n.tr("ipad.bf744e98a728"), systemImage: "camera.aperture") { tool = .profiles }
                 Divider()

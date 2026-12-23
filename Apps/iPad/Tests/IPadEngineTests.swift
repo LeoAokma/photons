@@ -3,6 +3,7 @@ import StoreKit
 import StoreKitTest
 import CoreImage
 import ImageIO
+import UniformTypeIdentifiers
 import CryptoKit
 import UIKit
 import Metal
@@ -10,6 +11,7 @@ import os
 import PhotonsWorkspaceUI
 import PhotonsLocalization
 import PhotonsCore
+import PhotonsExport
 import PhotonsCatalog
 import PhotonsPanorama
 @testable import PhotonsMobile
@@ -1286,6 +1288,212 @@ final class IPadEngineTests: XCTestCase {
         }
         XCTAssertEqual(try catalog.repairDNGPreviewDimensions(),0)
         XCTAssertEqual(try catalog.assets().first { $0.filename == "small.dng" }?.width,96)
+    }
+
+    @MainActor
+    func testSliceTargetsMatchGridAndSingleView() {
+        let model = MobileWorkspaceModel()
+        let a = MobilePhoto(id: "a", name: "A", url: folder.appendingPathComponent("a.tif"), rating: 0, width: 768, height: 512)
+        let b = MobilePhoto(id: "b", name: "B", url: folder.appendingPathComponent("b.tif"), rating: 0, width: 768, height: 512)
+        model.photos = [a, b]
+        model.active = a
+        model.showGrid = true
+        model.selected = [a.id]
+        model.toggleSelection(a)
+        XCTAssertTrue(model.slicePhotos.isEmpty)
+        model.toggleSelection(b)
+        XCTAssertEqual(model.slicePhotos.map(\.id), [b.id])
+        model.showGrid = false
+        XCTAssertEqual(model.slicePhotos.map(\.id), [a.id])
+    }
+
+    func testSliceOutputSettingsRespectContainerAndDepth() throws {
+        var options = SliceOutputOptions()
+        for format in ExportFormat.availableHere {
+            options.encoding.format = format.rawValue
+            for kind in options.availableKinds + [.none] {
+                options.encoding.hdr = kind != .none
+                options.hdrKinds[format] = kind
+                let preset = try options.preset.validated()
+                XCTAssertEqual(preset.hdrKind, kind)
+                XCTAssertEqual(preset.bitDepth, preset.effectiveBitDepth)
+                XCTAssertNil(preset.longEdge)
+                XCTAssertEqual(preset.metadataLevel, .none)
+                if kind == .gainMap {
+                    XCTAssertNotEqual(format, .avif)
+                    XCTAssertEqual(preset.hdr?.gainMap, .apple)
+                }
+            }
+        }
+        options.encoding.format = "tiff"
+        options.encoding.tiffBitDepth = 8
+        options.encoding.hdr = true
+        XCTAssertEqual(try options.preset.validated().bitDepth, 16)
+    }
+
+    func testSliceSourcesUseUprightDimensionsAndEachPhotosEdits() async throws {
+        let worker = engine()
+        let urls = try MobileSamples.create(in: folder.appendingPathComponent("slice-input"))
+        _ = try await worker.importPhotos(Array(urls.prefix(2)), skipDuplicates: true, progress: { _, _ in })
+        var photos = try await worker.photos()
+        let first = try XCTUnwrap(photos.first)
+        XCTAssertEqual(photos.count, 2)
+        let second = try XCTUnwrap(photos.last)
+        var saved = EditModel.neutral
+        saved.light.exposure = -0.75
+        saved.geometry.crop = .init(x: 0.25, y: 0, width: 0.5, height: 1)
+        try await worker.save(saved, history: .init(baseline: saved), id: second.id)
+        var active = EditModel.neutral
+        active.geometry.quarterTurns = 1
+        active.light.exposure = 0.5
+        // Simulate catalog sizes recorded from embedded previews.
+        photos[0].width = 32
+        photos[0].height = 24
+        let sources = try await worker.sliceSources(photos, activeID: first.id, activeEdit: active)
+        XCTAssertEqual(sources.map(\.id), [first.id, second.id])
+        XCTAssertEqual(sources.first?.size, ImageSize(width: 512, height: 768))
+        XCTAssertEqual(sources.first?.edit.light.exposure, 0.5)
+        XCTAssertEqual(sources.last?.size, ImageSize(width: 384, height: 512))
+        XCTAssertEqual(sources.last?.edit.light.exposure, -0.75)
+    }
+
+    func testSliceExportWritesHDRAndSDRGroupsAndProtectsCancelledReplacement() async throws {
+        let worker = engine()
+        let url = try makeFlat(name: "mosaic.dng", exposure: 1)
+        let photo = MobilePhoto(id: "raw", name: "mosaic.dng", url: url, rating: 0, width: 32, height: 24)
+        var edit = EditModel.neutral
+        edit.light.exposure = 2.5
+        let sources = try await worker.sliceSources([photo], activeID: photo.id, activeEdit: edit)
+        let source = try XCTUnwrap(sources.first)
+        let parent = folder.appendingPathComponent("Exports")
+        let destination = SocialMediaSliceExporter.outputDirectory(source: url, parent: parent)
+        XCTAssertEqual(destination.lastPathComponent, "slice_mosaic")
+        var settings = SliceSettings()
+        settings.width = 1800
+        settings.height = 2400
+        settings.fill = 20
+        let layout = try SliceLayout.plan(size: source.size, settings: settings)
+        XCTAssertEqual(layout.count, 2)
+        func job(_ format: ExportFormat, hdr: Bool, replace: Bool) -> MobileSliceJob {
+            var options = settings
+            var output = SliceOutputOptions()
+            output.encoding.format = format.rawValue
+            output.encoding.hdr = hdr
+            output.encoding.quality = 0.68
+            output.color = .displayP3
+            options.exportPreset = output.preset
+            return MobileSliceJob(source: source, settings: options, layout: layout, destination: destination, replace: replace)
+        }
+        let manifestURL = destination.appendingPathComponent("slices.json")
+        let note = destination.appendingPathComponent("note.txt")
+        let hdr = job(.heic, hdr: true, replace: false)
+        let sdr = job(.png, hdr: false, replace: true)
+        for request in [hdr, sdr] {
+            let preset = request.settings.exportPreset
+            if request.replace {
+                let previous = try Data(contentsOf: manifestURL)
+                try Data("keep".utf8).write(to: note)
+                let token = CancellationToken()
+                do {
+                    _ = try await worker.exportSlice(request, cancellation: token) { done, _ in
+                        if done == 1 { token.cancel() }
+                    }
+                    XCTFail("Cancelled replacement was published")
+                } catch is CancellationError {}
+                XCTAssertEqual(try Data(contentsOf: manifestURL), previous)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: destination.appendingPathComponent("mosaic_slice_001.heic").path))
+                XCTAssertFalse(FileManager.default.fileExists(atPath: destination.appendingPathComponent("mosaic_slice_001.png").path))
+            }
+            let progress = OSAllocatedUnfairLock(initialState: [Int]())
+            let output = try await worker.exportSlice(request, cancellation: .init()) { done, total in
+                XCTAssertEqual(total, 2)
+                progress.withLock { $0.append(done) }
+            }
+            XCTAssertEqual(output, destination)
+            XCTAssertEqual(progress.withLock { $0 }, [1, 2])
+            let manifest = try JSONDecoder().decode(SliceManifest.self, from: Data(contentsOf: manifestURL))
+            XCTAssertEqual(manifest.files, ["mosaic_slice_001", "mosaic_slice_002"].map { $0 + "." + preset.format.fileExtension })
+            XCTAssertEqual(manifest.settings.fill, 20)
+            XCTAssertEqual(manifest.settings.exportPreset.quality, 0.68)
+            XCTAssertEqual(manifest.hdr != nil, preset.isHDR)
+            for name in manifest.files {
+                let file = destination.appendingPathComponent(name)
+                let image = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+                XCTAssertEqual(CGImageSourceGetType(image) as String?, preset.format.utType.identifier)
+                let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any])
+                XCTAssertEqual(props[kCGImagePropertyPixelWidth] as? Int, 1800)
+                XCTAssertEqual(props[kCGImagePropertyPixelHeight] as? Int, 2400)
+                XCTAssertEqual(props[kCGImagePropertyDepth] as? Int, preset.effectiveBitDepth)
+                XCTAssertEqual(props[kCGImagePropertyProfileName] as? String, "Display P3")
+                if preset.isHDR {
+                    XCTAssertNotNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(image, 0, kCGImageAuxiliaryDataTypeHDRGainMap))
+                }
+            }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.appendingPathComponent("mosaic_slice_002.heic").path))
+        XCTAssertEqual(try Data(contentsOf: note), Data("keep".utf8))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: parent.path), ["slice_mosaic"])
+    }
+
+    func testSliceDefaultJPEGIncludesHDRAndNoSourceMetadata() async throws {
+        let worker = engine()
+        let url = try makeFlat(name: "sample.dng", exposure: 1, orientation: 6)
+        let photo = MobilePhoto(id: "portrait", name: "sample.dng", url: url, rating: 0, width: 320, height: 240)
+        let sources = try await worker.sliceSources([photo], activeID: photo.id, activeEdit: .neutral)
+        let source = try XCTUnwrap(sources.first)
+        var settings = SliceSettings()
+        settings.width = 1800
+        settings.height = 2400
+        settings.fill = 20
+        settings.exportPreset = SliceOutputOptions().preset
+        let destination = SocialMediaSliceExporter.outputDirectory(source: url, parent: folder)
+        let layout = try SliceLayout.plan(size: source.size, settings: settings)
+        let job = MobileSliceJob(source: source, settings: settings, layout: layout, destination: destination, replace: false)
+        _ = try await worker.exportSlice(job, cancellation: .init(), progress: { _, _ in })
+        let file = destination.appendingPathComponent("sample_slice_001.jpg")
+        let image = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+        XCTAssertNotNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(image, 0, kCGImageAuxiliaryDataTypeHDRGainMap))
+        let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any])
+        XCTAssertNil(props[kCGImagePropertyGPSDictionary])
+        XCTAssertEqual(settings.exportPreset.metadataLevel, .none)
+        XCTAssertEqual(settings.quality, 95)
+    }
+
+    func testSliceBudgetAndPreflightRejectBeforeRenderingOrWriting() async throws {
+        let worker = MobileEngine(libraryURL: folder.appendingPathComponent("Test.photonslibrary"),
+                                  exportMemoryBudget: { 300_000_000 })
+        let url = try makeFlat(name: "portrait.dng", exposure: 1, orientation: 6)
+        let photo = MobilePhoto(id: "portrait", name: "portrait.dng", url: url, rating: 0, width: 320, height: 240)
+        let sources = try await worker.sliceSources([photo], activeID: photo.id, activeEdit: .neutral)
+        let source = try XCTUnwrap(sources.first)
+        XCTAssertEqual(source.size, ImageSize(width: 240, height: 320))
+        let destination = SocialMediaSliceExporter.outputDirectory(source: url, parent: folder)
+        let settings = SliceSettings()
+        let layout = try SliceLayout.plan(size: source.size, settings: settings)
+        func request(_ settings: SliceSettings) -> MobileSliceJob {
+            .init(source: source, settings: settings, layout: layout, destination: destination, replace: false)
+        }
+        let cancelled = CancellationToken()
+        cancelled.cancel()
+        do {
+            _ = try await worker.exportSlice(request(settings), cancellation: cancelled, progress: { _, _ in })
+            XCTFail("Cancelled requests must stop before decoding")
+        } catch is CancellationError {}
+        var changed = settings
+        changed.fill = 60
+        do {
+            _ = try await worker.exportSlice(request(changed), cancellation: .init(), progress: { _, _ in })
+            XCTFail("The layout is stale")
+        } catch SliceError.invalid(let key) { XCTAssertEqual(key, "slices.error.changed") }
+        do {
+            _ = try await worker.exportSlice(request(settings), cancellation: .init(), progress: { _, _ in })
+            XCTFail("The output tile exceeds the device's budget")
+        } catch MobileError.message(let reason) {
+            XCTAssertTrue(reason.contains(ByteCountFormatter.string(fromByteCount: 300_000_000, countStyle: .memory)))
+        }
+        let renders = await worker.renderCount
+        XCTAssertEqual(renders, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 
     func testTIFFCompressionOnPhotoExport() async throws {
