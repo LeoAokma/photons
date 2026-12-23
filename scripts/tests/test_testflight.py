@@ -52,6 +52,13 @@ class DistributionSigningTests(unittest.TestCase):
         self.values['OPEN_TESTFLIGHT'] = '0.4.5-5'
         with self.assertRaises(ValueError):
             distribution.open_testflight_build('0.4.5', '5')
+        self.values['OPEN_TESTFLIGHT'] = '0.4.5-6'
+        self.assertEqual(distribution.open_testflight_build('0.4.5', '6'), '0.4.5-6')
+        with self.assertRaises(ValueError):
+            distribution.open_testflight_build('0.4.5', '4')
+        self.values['OPEN_TESTFLIGHT'] = '0.4.5-7'
+        with self.assertRaises(ValueError):
+            distribution.open_testflight_build('0.4.5', '7')
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

@@ -2,7 +2,7 @@
 
 ## 0.4.5 临时开放导出
 
-本轮 Mac 和 iPad 统一使用 0.4.5（4）。仅给这两个 TestFlight 归档传入 `PHOTONS_OPEN_TESTFLIGHT=0.4.5-4`，核对签名包的 `PhotonsOpenTestFlight`、版本、构建号及 Studio 标识 `com.leoaokma.photons`。Mac Local 同号包沿用原本机标识。之前的版本规则不变。普通构建省略标记，默认启用订阅。双端记录见[胶片双直方图及 TestFlight](reports/film-histogram-testflight-045-4.md)。
+本轮 Mac 和 iPad 统一使用 0.4.5（6）。仅给这两个 TestFlight 归档传入 `PHOTONS_OPEN_TESTFLIGHT=0.4.5-6`，核对签名包的 `PhotonsOpenTestFlight`、版本、构建号及 Studio 标识 `com.leoaokma.photons`。原 Mac Local（5）的规则保持不变。普通构建省略标记，默认启用订阅。见[双端切片及 TestFlight 记录](reports/slice-ipad-testflight.md)和[上一轮 0.4.5（4）](reports/film-histogram-testflight-045-4.md)。
 
 **这个归档只用于 TestFlight，请勿将它选作正式上架构建。** 开关属于签名包，安装后不查询 Apple 的运行环境。恢复内购时使用新构建号并省略开关，检查订阅入口和未购买时的导出提示。无需改动线上商品。
 
