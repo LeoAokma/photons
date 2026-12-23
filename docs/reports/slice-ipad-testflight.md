@@ -5,9 +5,10 @@
 | 编号 | 目标 | 依赖 | 提交 |
 | --- | --- | --- | --- |
 | SLICE-03 | iPad 切片构图、选项及整组导出 | SLICE-01 | `6308605f` |
-| SLICE-04 | 双端版本号、专用 TestFlight 测试标记 | SLICE-02、SLICE-03 | 本节所在提交 |
-| SLICE-05 | Mac 签名、上传、Developer Beta 和 Private Beta 审核 | SLICE-04 | 待实施 |
-| SLICE-06 | iPad 签名、上传、Developer Beta 和 Private Beta 审核 | SLICE-04 | 待实施 |
+| SLICE-04 | 双端版本号、专用 TestFlight 测试标记 | SLICE-02、SLICE-03 | `ac8ea068` |
+| SLICE-05 | Mac 签名、上传、Developer Beta 和 Private Beta 审核 | SLICE-04 | 本节所在提交 |
+| SLICE-06 | iPad 签名、上传、Developer Beta 和 Private Beta 审核 | SLICE-04 | 已上传，等待 Apple 处理 |
+| SLICE-07 | [Mac 本机版打包和启动](slice-local-045-6.md) | SLICE-04 | `0320655b`、`cf25d608` |
 
 ## SLICE-03　iPad 触控工作区和导出
 
@@ -47,3 +48,16 @@ xcodebuild -project Apps/iPad/PhotonsIPad.xcodeproj -scheme 'Photons iPad Previe
 - `plutil -lint scripts/App-Info.plist Apps/iPad/PhotonsIPad.xcodeproj/project.pbxproj` 两份均合法。`python3 -B -m unittest discover -s scripts/tests -p test_testflight.py` 12/12 通过。
 - `PHOTONS_LANGUAGE=zh-Hans swift test --disable-automatic-resolution --filter PhotonsSubscriptionTests` 11/11 通过，含标记与包标识不匹配的拒绝测试。
 - 沿用 SLICE-03 的 Studio 模拟器命令，标记改为 `0.4.5-6`，仅运行 `testOpenBetaExportsWithoutStoreOrSubscriptionControls`，1/1 通过，无交易且可导出。回读测试宿主为 Studio、0.4.5（6）和匹配的测试标记。`git diff --cached --check` 通过。
+
+## SLICE-05　Mac 归档和 TestFlight
+
+两份归档都取自干净的 SLICE-04 `ac8ea0682472f995008e5df862520b9badc5ba20`。与上一轮 0.4.5（4）相比，Mac 还包含 PH-01 的磁盘访问释放和 PH-02 的离线文件夹重新链接。未改动其他工作区、已安装的 Mac Local 或先前归档。发布资料分别保存在仓库下被忽略的 `.build/testflight-045-6/` 和 `local/testflight-045-6/`，包括源提交号、发行包、校验、上传日志和两端中英文测试说明。沿用本机上轮 `local/testflight-045-4/{archive-mac,verify}.py`，仅为新目录和编号制作副本。
+
+- 对主包、`Vendor/hdrmerge-swift` 和 `Vendor/ansel-denoise-swift` 运行 `swift build --package-path <包> -c release --disable-automatic-resolution` 全部成功。运行 `PHOTONS_OPEN_TESTFLIGHT=0.4.5-6 python3 -B local/testflight-045-6/archive-mac.py` 生成发行签名包与 `Photons-Studio-Mac-0.4.5-6.xcarchive`。
+- `python3 -B local/testflight-045-6/verify.py macos local/testflight-045-6` 通过签名、描述文件、沙盒诊断、全景工作进程、主程序及 4 个助手的 dSYM 和资源排除检查。修订号 `ac8ea06`。两端签名包的 Studio 标识、版本、构建号、测试标记及 11 份 LCC 摘要一致。`scripts/package-film-data.sh verify` 两端各核验 14 份色表和 11 份 MTF 表。未测试实际 TestFlight 安装。
+- 2026-12-22 23:30:44 EST，`xcodebuild -exportArchive -archivePath .build/testflight-045-6/Photons-Studio-Mac-0.4.5-6.xcarchive -exportPath .build/testflight-045-6/macos-export -exportOptionsPlist local/testflight-035-26/macos-upload.plist` 返回 Upload succeeded 和 EXPORT SUCCEEDED，退出码为 0。保留构建号。打包时本地生成的 `mac/Photons-Studio.pkg` SHA-256 为 `9038079b2c500344967c6726b74ee3ca781e2d9d8979d7ab703b4121e3bdd0ce`。
+
+用内置浏览器在 App Store Connect 确认[Mac 0.4.5（6）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/7a0444f3-fb48-4890-b21e-ac73511a4402)从 Processing 转为 Ready to Submit。保存双语 What to Test，包含 HDR HEIC 与 SDR PNG、拼接顺序、亮度、父目录、取消替换和重新链接。先加内部组，再加外部组并勾选审核通过后自动通知，点击 Submit for Review。详情显示 Remove from Review 和两个关联组。在两组 Builds 中按 macOS 和构建链接确认结果。
+
+- [Developer Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9) 6 人，Testing。
+- [Private Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624) 1 人，Waiting for Review。外测须经 Apple 批准。未使（4）过期、未变更成员或提交正式上架。撤回记录不会改变服务端，后续替换须使用新构建号。
