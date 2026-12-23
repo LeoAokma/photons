@@ -6,8 +6,8 @@
 | --- | --- | --- | --- |
 | SLICE-03 | iPad 切片构图、选项及整组导出 | SLICE-01 | `6308605f` |
 | SLICE-04 | 双端版本号、专用 TestFlight 测试标记 | SLICE-02、SLICE-03 | `ac8ea068` |
-| SLICE-05 | Mac 签名、上传、Developer Beta 和 Private Beta 审核 | SLICE-04 | 本节所在提交 |
-| SLICE-06 | iPad 签名、上传、Developer Beta 和 Private Beta 审核 | SLICE-04 | 已上传，等待 Apple 处理 |
+| SLICE-05 | Mac 签名、上传、Developer Beta 和 Private Beta 审核 | SLICE-04 | `7beb5030` |
+| SLICE-06 | iPad 签名、上传、Developer Beta 和 Private Beta 审核 | SLICE-04 | 本节所在提交 `SLICE-06` |
 | SLICE-07 | [Mac 本机版打包和启动](slice-local-045-6.md) | SLICE-04 | `0320655b`、`cf25d608` |
 
 ## SLICE-03　iPad 触控工作区和导出
@@ -61,3 +61,27 @@ xcodebuild -project Apps/iPad/PhotonsIPad.xcodeproj -scheme 'Photons iPad Previe
 
 - [Developer Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9) 6 人，Testing。
 - [Private Beta](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624) 1 人，Waiting for Review。外测须经 Apple 批准。未使（4）过期、未变更成员或提交正式上架。撤回记录不会改变服务端，后续替换须使用新构建号。
+
+## SLICE-06　iPad 归档和 TestFlight
+
+依赖 SLICE-04 `ac8ea068`，与 SLICE-05 的 Mac 版本同源。沿用 `Apps/iPad/PhotonsIPad.xcodeproj` 的 Photons iPad Preview 方案和 `Apps/iPad/Studio.xcconfig` 生成 Studio。苹果后台将仅支持 iPad 的构建列在 iOS 下。归档命令在仓库根目录执行。
+
+```sh
+xcodebuild -project Apps/iPad/PhotonsIPad.xcodeproj -scheme 'Photons iPad Preview' \
+  -configuration Release -xcconfig Apps/iPad/Studio.xcconfig -destination generic/platform=iOS \
+  -derivedDataPath .build/ipad-device -archivePath .build/testflight-045-6/Photons-Studio-iPad-0.4.5-6.xcarchive \
+  -disableAutomaticPackageResolution PHOTONS_INCLUDE_BOSTON_SAMPLES=NO PHOTONS_IPAD_SIGN_STYLE=Manual \
+  'PHOTONS_IPAD_SIGN_IDENTITY=Apple Distribution' 'PHOTONS_IPAD_PROFILE=Photons Studio iOS App Store' \
+  PHOTONS_OPEN_TESTFLIGHT=0.4.5-6 MARKETING_VERSION=0.4.5 CURRENT_PROJECT_VERSION=6 archive
+```
+
+归档成功，`python3 -B local/testflight-045-6/verify.py ios local/testflight-045-6`、`scripts/package-film-data.sh verify` 通过。发行签名、描述文件、dSYM、设备族 [2]、最低 iPadOS 18.0、测试标记及资源包核验通过，包中未带样片和测试资源。2026-12-22 23:33:08 EST，`xcodebuild -exportArchive -archivePath .build/testflight-045-6/Photons-Studio-iPad-0.4.5-6.xcarchive -exportPath .build/testflight-045-6/ios-export -exportOptionsPlist local/testflight-035-26/ios-upload.plist` 返回 Upload succeeded 和 EXPORT SUCCEEDED，退出码为 0。
+
+在内置浏览器中确认 [iPad 0.4.5（6）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/2218bf68-c605-4d8e-804a-9671908957d1) 从 Processing 转为 Ready to Submit，保存双语 What to Test，包含多选、逐图白框、HDR JPEG、16 位 SDR PNG、文件夹、旋转屏幕及取消替换。加入 Developer Beta 后选择 Private Beta，保留自动通知并点击 Submit for Review。两组 Builds 按平台和构建链接回读结果如下。
+
+| 版本 | Developer Beta（6 人） | Private Beta（1 人） |
+| --- | --- | --- |
+| macOS 0.4.5（6） | Testing | Waiting for Review |
+| iPad 0.4.5（6） | Testing | Testing |
+
+iPad 外测在提交后已显示 Testing，未推断 Apple 具体审核方式。Mac 外测仍在排队。此次仅操作 TestFlight，未撤回或过期旧构建、未增减测试者、未提交正式上架。未实际安装 TestFlight 包或在真机核对 HDR。回退报告不会撤销分发或上传，后续替换须使用新构建号。
