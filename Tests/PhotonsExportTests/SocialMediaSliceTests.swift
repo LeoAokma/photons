@@ -1,6 +1,7 @@
 import XCTest
 import CoreImage
 import ImageIO
+import UniformTypeIdentifiers
 import PhotonsCore
 @testable import PhotonsExport
 
@@ -109,6 +110,112 @@ final class SocialMediaSliceTests: XCTestCase {
         let expectedBase = linear.displaySDR(bitDepth: 8, toneMap: .global)
         XCTAssertEqual(group.photo.rgba, expectedBase.rgba)
         XCTAssertLessThan(group.headroom, 16, "Sharpening must not manufacture a near-zero SDR denominator")
+    }
+
+    func testLegacyManifestAndLowQualityPresetRoundTrip() throws {
+        let json = """
+        {"width":1800,"height":2400,"fill":75,"resampling":"bilinear","quality":82,"dynamicRange":"sdr"}
+        """
+        var settings = try JSONDecoder().decode(SliceSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(settings.exportPreset.format, .jpeg)
+        XCTAssertEqual(settings.exportPreset.quality, 0.82)
+        XCTAssertFalse(settings.exportPreset.isHDR)
+        settings.exportPreset = ExportPreset(format: .heic, quality: 0.19, bitDepth: 10,
+            colorSpace: .displayP3, hdr: HDRExport(halfSize: true))
+        try settings.validate()
+        XCTAssertEqual(settings.quality, 19)
+        XCTAssertEqual(settings.dynamicRange, .hdr)
+        XCTAssertEqual(try JSONDecoder().decode(SliceSettings.self, from: JSONEncoder().encode(settings)), settings)
+    }
+
+    func testEveryAvailableContainerAndHDRKindWritesActualTiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("photons-slices-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("pano.dng")
+        let destination = SocialMediaSliceExporter.outputDirectory(source: source)
+        let layout = SliceLayout(count: 2, tileWidth: 128, tileHeight: 96, photoWidth: 160, photoHeight: 80, x: 48, y: 8)
+        let image = frame(width: 160, height: 80)
+        var previous: [URL] = []
+        for format in ExportFormat.availableHere {
+            for kind in format.hdrKinds {
+                if #unavailable(macOS 15), format == .avif && kind == .gainMap { continue }
+                var settings = SliceSettings()
+                settings.exportPreset = ExportPreset(format: format, quality: 0.42, bitDepth: format.bitDepths.last!,
+                    colorSpace: .sRGB, sdrToneMapping: .standard, hdr: HDRExport(kind: kind, halfSize: true),
+                    metadataLevel: .none)
+                let group = try PreparedSlices(photo: image, layout: layout, settings: settings)
+                let files = try SocialMediaSliceExporter.write(group: group, source: source, settings: settings,
+                                                                to: destination, replace: true)
+                let manifest = try JSONDecoder().decode(SliceManifest.self, from: Data(contentsOf: destination.appendingPathComponent("slices.json")))
+                XCTAssertEqual(manifest.files, files.map(\.lastPathComponent))
+                XCTAssertEqual(manifest.settings.exportPreset, settings.exportPreset)
+                XCTAssertEqual(manifest.hdr != nil, kind != .none)
+                XCTAssertEqual(manifest.hdr?.gainMap != nil, kind == .gainMap)
+                XCTAssertEqual(files.count, 2)
+                for file in previous where file.pathExtension != format.fileExtension {
+                    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+                }
+                previous = files
+                for (index, file) in files.enumerated() {
+                    XCTAssertEqual(file.lastPathComponent, "pano_slice_00\(index + 1).\(format.fileExtension)")
+                    let src = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+                    XCTAssertEqual(CGImageSourceGetType(src) as String?, format.utType.identifier)
+                    let info = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+                    XCTAssertEqual(info[kCGImagePropertyPixelWidth] as? Int, 128)
+                    XCTAssertEqual(info[kCGImagePropertyPixelHeight] as? Int, 96)
+                    XCTAssertEqual(info[kCGImagePropertyDepth] as? Int, settings.exportPreset.effectiveBitDepth, "\(format) \(kind)")
+                    if format.supports16Bit, kind == .pq || kind == .hlg {
+                        let profile = try XCTUnwrap(info[kCGImagePropertyProfileName] as? String)
+                        XCTAssertTrue(profile.contains(kind.rawValue.uppercased()), profile)
+                    }
+                    if kind == .gainMap, #available(macOS 15, *) {
+                        XCTAssertNotNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeISOGainMap))
+                        XCTAssertEqual(try XCTUnwrap(GainMapHEIC.readHeadroom(at: file)), group.headroom, accuracy: 0.01)
+                    }
+                }
+            }
+        }
+    }
+
+    func testSliceMetadataAndManagedSidecarsFollowThePreset() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("photons-slices-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("pano.dng")
+        let item = ExportItem(id: "a", name: "pano", edit: .neutral, sourceURL: source)
+        let destination = SocialMediaSliceExporter.outputDirectory(source: source)
+        let layout = SliceLayout(count: 1, tileWidth: 240, tileHeight: 180, photoWidth: 240, photoHeight: 120, x: 0, y: 30)
+        var settings = SliceSettings()
+        settings.exportPreset = ExportPreset(format: .png, bitDepth: 16, colorSpace: .sRGB,
+            sdrToneMapping: .standard, writeXMP: true, ppi: 300)
+        let group = try PreparedSlices(photo: frame(), layout: layout, settings: settings)
+        XCTAssertNil(group.photo.linear)
+        let expected = try XCTUnwrap(frame().linear).displaySDR(bitDepth: 16, toneMap: .standard)
+        let middle = (60 * 240 + 120) * 4
+        XCTAssertEqual(Float(group.photo.rgba[middle]), Float(expected.rgba[middle]), accuracy: 0.005)
+        let files = try SocialMediaSliceExporter.write(group: group, item: item, to: destination)
+        let sidecar = files[0].deletingPathExtension().appendingPathExtension("xmp")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sidecar.path))
+        let note = destination.appendingPathComponent("pano_slice_notes.png")
+        try Data("keep".utf8).write(to: note)
+        let info = try XCTUnwrap(CGImageSourceCreateWithURL(files[0] as CFURL, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(info, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(try XCTUnwrap(properties[kCGImagePropertyDPIWidth] as? Double), 300, accuracy: 1)
+        settings.exportPreset = ExportPreset(format: .tiff, bitDepth: 16, colorSpace: .sRGB,
+            hdrKind: .pq, watermarkText: "Test")
+        let second = try PreparedSlices(photo: frame(), layout: layout, settings: settings)
+        let photo = frame()
+        let marked = Watermark.apply(to: photo, preset: settings.exportPreset)
+        let linear = try XCTUnwrap(marked.linear)
+        XCTAssertNotEqual(linear.rgba, photo.linear?.rgba)
+        XCTAssertEqual(GainMapHEIC.peak(of: linear), 4)
+        let output = try SocialMediaSliceExporter.write(group: second, item: item, to: destination, replace: true)
+        XCTAssertEqual(output.first?.pathExtension, "tif")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sidecar.path))
+        XCTAssertEqual(try Data(contentsOf: note), Data("keep".utf8))
+        try Data("external".utf8).write(to: sidecar)
+        XCTAssertThrowsError(try SocialMediaSliceExporter.write(group: group, item: item, to: destination, replace: true))
+        XCTAssertEqual(try Data(contentsOf: sidecar), Data("external".utf8))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output[0].path))
     }
 
     func testHDRFilesShareMetadataWhiteAndSeamLuminanceIncludingDarkTile() throws {

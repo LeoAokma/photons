@@ -23,10 +23,55 @@ public struct SliceSettings: Codable, Equatable, Sendable {
     public var width = 3000
     public var height = 4000
     public var fill = 90.0
-    public var quality = 95
     public var resampling: SliceResampling = .lanczosSharp
-    public var dynamicRange: SliceDynamicRange = SliceDynamicRange.hdrAvailable ? .hdr : .sdr
+    public var exportPreset: ExportPreset = {
+        var preset = ExportPreset(format: .jpeg, quality: 0.95, colorSpace: .sRGB,
+            hdr: HDRExport(enabled: SliceDynamicRange.hdrAvailable, halfSize: false), metadataLevel: .none)
+        preset.destination = .sourceFolder
+        return preset
+    }()
     public init() {}
+
+    // Keep the original slices.json fields readable in both directions. The preset is the
+    // single source of truth when the manifest also contains the new encoding settings.
+    public var quality: Int {
+        get { Int(exactly: (exportPreset.quality * 100).rounded()) ?? -1 }
+        set { exportPreset.quality = Double(newValue) / 100 }
+    }
+    public var dynamicRange: SliceDynamicRange {
+        get { exportPreset.isHDR ? .hdr : .sdr }
+        set {
+            if newValue == .sdr { exportPreset.hdr?.enabled = false }
+            else if !exportPreset.isHDR {
+                exportPreset.hdrKind = exportPreset.format.defaultHDRKind
+                exportPreset.bitDepth = exportPreset.effectiveBitDepth
+            }
+        }
+    }
+    private enum CodingKeys: CodingKey { case width, height, fill, resampling, quality, dynamicRange, exportPreset }
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        width = try fields.decode(Int.self, forKey: .width)
+        height = try fields.decode(Int.self, forKey: .height)
+        fill = try fields.decode(Double.self, forKey: .fill)
+        resampling = try fields.decode(SliceResampling.self, forKey: .resampling)
+        if let preset = try fields.decodeIfPresent(ExportPreset.self, forKey: .exportPreset) {
+            exportPreset = preset
+        } else {
+            quality = try fields.decode(Int.self, forKey: .quality)
+            dynamicRange = try fields.decode(SliceDynamicRange.self, forKey: .dynamicRange)
+        }
+    }
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(width, forKey: .width)
+        try fields.encode(height, forKey: .height)
+        try fields.encode(fill, forKey: .fill)
+        try fields.encode(resampling, forKey: .resampling)
+        try fields.encode(quality, forKey: .quality)
+        try fields.encode(dynamicRange, forKey: .dynamicRange)
+        try fields.encode(exportPreset, forKey: .exportPreset)
+    }
 
     public static let resolutions = [2400, 2800, 4000]
 
@@ -35,9 +80,10 @@ public struct SliceSettings: Codable, Equatable, Sendable {
               min(width, height) * 4 == max(width, height) * 3 else {
             throw SliceError.invalid("slices.error.size")
         }
-        guard fill.isFinite, (10...98).contains(fill), (60...100).contains(quality) else {
+        guard fill.isFinite, (10...98).contains(fill) else {
             throw SliceError.invalid("slices.error.settings")
         }
+        guard (0...1).contains(exportPreset.quality) else { throw ExportPresetError.badQuality(exportPreset.quality) }
     }
 }
 
@@ -109,19 +155,36 @@ public struct SliceLayout: Equatable, Sendable {
 }
 
 /// A group is prepared once: the SDR projection, resampling and sharpening precede slicing.
-/// Every tile carries the same gamut, reference white, gain-map range and full-size map.
+/// Every tile carries the same gamut, reference white and (when used) gain-map range.
 public struct PreparedSlices: Sendable {
     public let photo: DisplayImage
     public let layout: SliceLayout
+    public let settings: SliceSettings
     public let headroom: Double
 
     public init(photo: DisplayImage, layout: SliceLayout, settings: SliceSettings) throws {
+        try settings.validate()
+        let preset = try settings.exportPreset.validated()
+        guard preset.colorSpace == photo.primaries else {
+            throw BatchExportError.primariesMismatch(expected: preset.colorSpace, got: photo.primaries)
+        }
+        self.settings = settings
         self.layout = layout
+        let toneMap: SDRToneMap? = preset.isHDR || preset.sdrToneMapping == .global ? .global
+            : preset.sdrToneMapping == .standard ? .standard : nil
         let resized = try SlicePixels.resize(photo, width: layout.photoWidth, height: layout.photoHeight,
-                                             method: settings.resampling, projectSDRAfterResampling: true)
-        self.photo = settings.dynamicRange == .hdr ? resized : resized.withLinear(nil)
-        if settings.dynamicRange == .hdr {
+            method: settings.resampling, projectSDRAfterResampling: true, toneMap: toneMap)
+        self.photo = preset.isHDR ? resized : resized.withLinear(nil)
+        if preset.isHDR {
             guard let linear = self.photo.linear else { throw SliceError.invalid("slices.error.noHDR") }
+            guard preset.hdrKind == .gainMap else {
+                headroom = max(1, GainMapHEIC.peak(of: linear))
+                return
+            }
+            if case .manual(let value) = preset.hdr?.headroom {
+                headroom = value
+                return
+            }
             // A dark tile must not auto-downgrade to SDR or acquire its own gain-map ceiling.
             // Include the actual HDR/SDR ratio as well as the absolute peak so the shared map
             // can reconstruct a highlight whose SDR base was rolled off below diffuse white.
@@ -163,7 +226,7 @@ public struct PreparedSlices: Sendable {
         let linear = photo.linear.map { LinearPixels(width: layout.tileWidth, height: layout.tileHeight,
                                                       rgba: cut($0.rgba), primaries: $0.primaries) }
         return DisplayImage(width: layout.tileWidth, height: layout.tileHeight, rgba: cut(photo.rgba),
-                            primaries: photo.primaries, bitDepth: 8, linear: linear)
+                            primaries: photo.primaries, bitDepth: settings.exportPreset.effectiveBitDepth, linear: linear)
     }
 }
 
@@ -171,7 +234,8 @@ public enum SlicePixels {
     /// Core Image operates on the samples without a second colour conversion. HDR samples stay
     /// half-float and extended-range. Both companions use the same transform before any cuts.
     public static func resize(_ image: DisplayImage, width: Int, height: Int,
-                              method: SliceResampling, projectSDRAfterResampling: Bool = false) throws -> DisplayImage {
+                              method: SliceResampling, projectSDRAfterResampling: Bool = false,
+                              toneMap: SDRToneMap? = .global) throws -> DisplayImage {
         guard image.width > 0, image.height > 0, width > 0, height > 0,
               width <= 800_000_000, height <= 800_000_000, width * height <= 240_000_000,
               image.rgba.count == image.width * image.height * 4,
@@ -219,9 +283,9 @@ public enum SlicePixels {
         // Sharpen one linear photo, then project its SDR companion once for the whole group.
         // Sharpening already-tonemapped SDR independently can make a dark edge hit zero while
         // the HDR edge remains positive, producing an artificial, enormous gain ratio.
-        if projectSDRAfterResampling, let linear { return linear.displaySDR(bitDepth: 8, toneMap: .global) }
+        if projectSDRAfterResampling, let linear { return linear.displaySDR(bitDepth: image.bitDepth, toneMap: toneMap) }
         return DisplayImage(width: width, height: height, rgba: scale(image.rgba, linear: false),
-                            primaries: image.primaries, bitDepth: 8, linear: linear)
+                            primaries: image.primaries, bitDepth: image.bitDepth, linear: linear)
     }
 }
 
@@ -229,31 +293,51 @@ public struct SliceManifest: Codable {
     public let source: String
     public let settings: SliceSettings
     public let files: [String]
+    public let sidecars: [String]?
     public let hdr: GroupHDR?
     public struct GroupHDR: Codable {
         public let headroom: Double
         public let referenceWhite: Double
-        public let gainMap: String
+        public let gainMap: String?
         public let halfSize: Bool
         public let colorSpace: String
     }
 }
 
 public enum SocialMediaSliceExporter {
-    private static var gainMap: HDRExport.GainMap {
-        if #available(macOS 15, *) { return .iso }
-        return .apple
-    }
     public static func outputDirectory(source: URL, parent: URL? = nil) -> URL {
         (parent ?? source.deletingLastPathComponent()).appendingPathComponent(
             "slice_" + source.deletingPathExtension().lastPathComponent, isDirectory: true)
+    }
+
+    public static func fileName(source: URL, number: Int, format: ExportFormat) -> String {
+        let stem = source.deletingPathExtension().lastPathComponent
+        return stem + String(format: "_slice_%03d.", number) + format.fileExtension
     }
 
     @discardableResult
     public static func write(group: PreparedSlices, source: URL, settings: SliceSettings, to destination: URL,
                              replace: Bool = false, cancellation: CancellationToken = CancellationToken(),
                              progress: (Int, Int) -> Void = { _, _ in }) throws -> [URL] {
-        try settings.validate()
+        guard settings == group.settings else { throw SliceError.invalid("slices.error.changed") }
+        let item = ExportItem(id: source.path, name: source.deletingPathExtension().lastPathComponent, sourceURL: source)
+        return try write(group: group, item: item, to: destination, replace: replace,
+                         cancellation: cancellation, progress: progress)
+    }
+
+    @discardableResult
+    public static func write(group: PreparedSlices, item: ExportItem, to destination: URL,
+                             replace: Bool = false, cancellation: CancellationToken = CancellationToken(),
+                             progress: (Int, Int) -> Void = { _, _ in }) throws -> [URL] {
+        guard let source = item.sourceURL else { throw SliceError.invalid("slices.error.sourceSize") }
+        var settings = group.settings
+        // ImageIO's AVIF reader recognises ISO, but reads the Apple auxiliary image as SDR.
+        if settings.exportPreset.format == .avif, settings.exportPreset.hdrKind == .gainMap,
+           settings.exportPreset.hdr?.gainMap == .apple {
+            settings.exportPreset.hdr?.gainMap = .iso
+        }
+        let preset = try settings.exportPreset.validated()
+        guard ExportFormat.availableHere.contains(preset.format) else { throw ExportError.destinationFailed(destination) }
         let fm = FileManager.default
         let parent = destination.deletingLastPathComponent()
         let stage = parent.appendingPathComponent(".pano_slicer_\(UUID().uuidString)", isDirectory: true)
@@ -263,27 +347,47 @@ public enum SocialMediaSliceExporter {
         if fm.fileExists(atPath: destination.path) && !replace { throw SliceError.exists(destination) }
         try fm.createDirectory(at: stage, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: stage) }
-        let stem = source.deletingPathExtension().lastPathComponent
-        let names = (1...group.layout.count).map { String(format: "%@_slice_%03d.jpg", stem, $0) }
+        let names = (1...group.layout.count).map { fileName(source: source, number: $0, format: preset.format) }
+        // The JPEG gain-map writer cannot finalize with the explicit "no EXIF" marker.
+        // Give it only the tile's structural tags, without reading or copying source metadata.
+        let metadata: ExportMetadataContext
+        if preset.metadataLevel == .none, preset.format == .jpeg {
+            metadata = ExportMetadataContext(ppi: preset.effectivePPI)
+        } else if preset.metadataLevel == .none {
+            metadata = ExportMetadataContext(level: .none, ppi: preset.effectivePPI)
+        } else {
+            metadata = BatchExporter.metadataContext(item: item, preset: preset)
+        }
+        let map = preset.hdrKind == .gainMap ? preset.hdr : nil
+        var sidecars: [String] = []
         for (index, name) in names.enumerated() {
             try check()
             try autoreleasepool {
-                let tile = try group.tile(at: index)
+                let tile = Watermark.apply(to: try group.tile(at: index), preset: preset)
                 let url = stage.appendingPathComponent(name)
-                if settings.dynamicRange == .hdr {
+                if let map {
                     guard let linear = tile.linear else { throw SliceError.invalid("slices.error.noHDR") }
                     try GainMapHEIC.write(sdr: tile, linear: linear, to: url,
-                        options: HDRGainMapOptions(gainMap: gainMap, halfSize: false, headroom: .manual(group.headroom),
-                            quality: Double(settings.quality) / 100, forceGainMap: true), format: .jpeg)
+                        options: HDRGainMapOptions(gainMap: map.gainMap, halfSize: map.halfSize,
+                            headroom: .manual(group.headroom), quality: preset.quality,
+                            bitDepth: preset.effectiveBitDepth, forceGainMap: true),
+                        metadata: metadata, format: preset.format)
                 } else {
-                    try Exporter.write(tile, to: url, options: ExportOptions(format: .jpeg, quality: Double(settings.quality) / 100))
+                    try Exporter.write(tile, to: url, options: preset.exportOptions, metadata: metadata)
+                }
+                var warnings: [String] = []
+                if let sidecar = try BatchExporter.writeSidecarIfNeeded(item: item, to: url, preset: preset,
+                    metadata: metadata, warnings: &warnings), sidecar != url {
+                    sidecars.append(sidecar.lastPathComponent)
                 }
             }
             progress(index + 1, names.count)
         }
         let manifest = SliceManifest(source: source.path, settings: settings, files: names,
-            hdr: settings.dynamicRange == .hdr ? .init(headroom: group.headroom, referenceWhite: 1,
-                gainMap: gainMap == .iso ? "ISO 21496-1 RGB" : "Apple HDR", halfSize: false,
+            sidecars: sidecars.isEmpty ? nil : sidecars,
+            hdr: preset.isHDR ? .init(headroom: group.headroom, referenceWhite: 1,
+                gainMap: map.map { $0.gainMap == .iso ? "ISO 21496-1 RGB" : $0.gainMap.displayName },
+                halfSize: map?.halfSize ?? false,
                 colorSpace: group.photo.primaries.rawValue) : nil)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try encoder.encode(manifest).write(to: stage.appendingPathComponent("slices.json"))
@@ -298,16 +402,31 @@ public enum SocialMediaSliceExporter {
             guard values.isDirectory == true, values.isSymbolicLink != true else {
                 throw SliceError.invalid("slices.error.destination")
             }
+            // A matching XMP may belong to another editor. Retire it only when the previous
+            // manifest explicitly paired it with one of our tiles.
             var managed = Set(names + ["slices.json"])
             if let data = try? Data(contentsOf: destination.appendingPathComponent("slices.json")),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let old = json["files"] as? [String] {
-                for name in old where name == (name as NSString).lastPathComponent
-                    && name.hasPrefix(stem + "_slice_") && name.hasSuffix(".jpg") { managed.insert(name) }
+                let prefix = source.deletingPathExtension().lastPathComponent + "_slice_"
+                let extensions = Set(ExportFormat.allCases.map(\.fileExtension))
+                let oldSidecars = Set(json["sidecars"] as? [String] ?? [])
+                for name in old where name.hasPrefix(prefix) {
+                    let suffix = name.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
+                    guard suffix.count == 2, let number = Int(suffix[0]), (1...100).contains(number),
+                          suffix[0] == String(format: "%03d", number),
+                          extensions.contains(String(suffix[1])) else { continue }
+                    managed.insert(name)
+                    let sidecar = prefix + suffix[0] + ".xmp"
+                    if oldSidecars.contains(sidecar) { managed.insert(sidecar) }
+                }
             }
-            for url in try fm.contentsOfDirectory(at: destination, includingPropertiesForKeys: nil)
-                where !managed.contains(url.lastPathComponent) {
+            for url in try fm.contentsOfDirectory(at: destination, includingPropertiesForKeys: [.isRegularFileKey]) {
                 try check()
+                if managed.contains(url.lastPathComponent),
+                   try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true { continue }
+                // copyItem refuses collisions in the stage, so an unowned XMP or a directory
+                // named like a new tile aborts replacement before the original group moves.
                 try fm.copyItem(at: url, to: stage.appendingPathComponent(url.lastPathComponent))
             }
             try check()

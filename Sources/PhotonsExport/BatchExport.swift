@@ -357,9 +357,7 @@ public enum BatchExporter {
             // 180 — 水印画在最终像素上（编码前）。HDR 增益图导出只画在 SDR 基础图上：
             // `Watermark.apply` 只改 `rgba`，`linear` 原样透传，所以增益图（linear/base 的比值）
             // 在水印像素上是 0 增益 ⇒ 水印待在 SDR 电平里，不会跑到 HDR 头部空间。
-            if let plan = Watermark.plan(for: image.size, text: preset.watermarkText,
-                                         position: preset.watermarkPosition,
-                                         opacity: preset.watermarkOpacity) {
+            if let plan = Watermark.plan(for: image.size, preset: preset) {
                 image = Watermark.apply(image, plan)
             }
 
@@ -384,56 +382,19 @@ public enum BatchExporter {
             // 5. encode. Metadata travels with the first encode so the output's EXIF pixel size is
             //    the size we are actually writing (and 16-bit PNG keeps its depth: nothing re-encodes
             //    it afterwards).
-            var source = SourceMetadata.read(from: item.sourceURL)
-            if preset.removeLocation, var stripped = source {
-                // The EXIF GPS dictionary and the XMP mirrors travel separately; both go.
-                stripped.gps = [:]
-                if let xmp = stripped.xmp {
-                    stripped.xmp = XMPWriter.metadataWithoutLocation(xmp) ?? xmp
-                }
-                source = stripped
-            }
-            let pngAt16 = preset.format == .png && preset.effectiveBitDepth == 16
-            let embedsXMP = preset.metadataLevel == .all && preset.writeXMP
-                && item.edit != nil && preset.format.supportsXMPEmbedding && !pngAt16
-            var metadata = ExportMetadataContext(level: preset.metadataLevel,
-                                                 source: source,
-                                                 edit: item.edit,
-                                                 author: item.author,
-                                                 copyright: item.copyright,
-                                                 embedXMP: embedsXMP,
-                                                 ppi: preset.effectivePPI)
-            metadata.panoramaData = try PanoramaExportMetadata.data(for:item,source:source,
+            var metadata = metadataContext(item: item, preset: preset)
+            metadata.panoramaData = try PanoramaExportMetadata.data(for: item, source: metadata.source,
                 trimX:Double(image.width)/Double(sizeBeforeGainMapTrim.width),
                 trimY:Double(image.height)/Double(sizeBeforeGainMapTrim.height))
             try Exporter.write(image, to: url, options: preset.exportOptions, metadata: metadata)
             let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int ?? 0
 
-            // 6. metadata, when the preset asked for it. A failed packet does not discard a written
-            //    image. `.none` wins over the stored `writeXMP` flag on purpose. When the encoder
-            //    already embedded the packet, the copy *is* the metadata carrier (no second write).
-            switch preset.metadataLevel {
-            case .none:
-                break
-            case .copyright:
-                do {
-                    outcome.xmpURL = try writeCopyright(item: item, to: url, warnings: &warnings)
-                } catch {
-                    warnings.append("XMP not written: \(error.localizedDescription)")
-                }
-            case .all:
-                if preset.writeXMP {
-                    if embedsXMP {
-                        outcome.xmpURL = url
-                    } else {
-                        do {
-                            outcome.xmpURL = try writeXMP(item: item, to: url, preset: preset,
-                                                          warnings: &warnings)
-                        } catch {
-                            warnings.append("XMP not written: \(error.localizedDescription)")
-                        }
-                    }
-                }
+            // 6. A failed packet does not discard a written batch image.
+            do {
+                outcome.xmpURL = try writeSidecarIfNeeded(item: item, to: url, preset: preset,
+                                                          metadata: metadata, warnings: &warnings)
+            } catch {
+                warnings.append("XMP not written: \(error.localizedDescription)")
             }
 
             outcome.fileURL = url
@@ -449,6 +410,40 @@ public enum BatchExporter {
         outcome.seconds = CFAbsoluteTimeGetCurrent() - t0
         outcome.warnings = warnings
         return outcome
+    }
+
+    /// Read once per source photograph. Each encoder supplies the actual output dimensions.
+    static func metadataContext(item: ExportItem, preset: ExportPreset) -> ExportMetadataContext {
+        var source = SourceMetadata.read(from: item.sourceURL)
+        if preset.removeLocation, var stripped = source {
+            // The EXIF GPS dictionary and the XMP mirrors travel separately.
+            stripped.gps = [:]
+            if let xmp = stripped.xmp {
+                stripped.xmp = XMPWriter.metadataWithoutLocation(xmp) ?? xmp
+            }
+            source = stripped
+        }
+        let pngAt16 = preset.format == .png && preset.effectiveBitDepth == 16
+        let embedsXMP = preset.metadataLevel == .all && preset.writeXMP
+            && item.edit != nil && preset.format.supportsXMPEmbedding && !pngAt16
+        return ExportMetadataContext(level: preset.metadataLevel, source: source, edit: item.edit,
+                                     author: item.author, copyright: item.copyright,
+                                     embedXMP: embedsXMP, ppi: preset.effectivePPI)
+    }
+
+    /// Return the file carrying the metadata. A staged slice group can roll back on write errors.
+    static func writeSidecarIfNeeded(item: ExportItem, to url: URL, preset: ExportPreset,
+                                     metadata: ExportMetadataContext, warnings: inout [String]) throws -> URL? {
+        switch preset.metadataLevel {
+        case .none:
+            return nil
+        case .copyright:
+            return try writeCopyright(item: item, to: url, warnings: &warnings)
+        case .all:
+            guard preset.writeXMP else { return nil }
+            if metadata.embedXMP { return url }
+            return try writeXMP(item: item, to: url, preset: preset, warnings: &warnings)
+        }
     }
 
     /// The `copyright` level's packet: `dc:creator` + `dc:rights`, nothing from the develop graph.
@@ -659,6 +654,11 @@ public enum Watermark {
     static let fontSizeFraction = 0.03
     static let paddingFraction = 0.02
 
+    fileprivate static func plan(for size: ImageSize, preset: ExportPreset) -> WatermarkPlan? {
+        plan(for: size, text: preset.watermarkText, position: preset.watermarkPosition,
+             opacity: preset.watermarkOpacity)
+    }
+
     /// `nil` = 不画（空文本 / opacity ≤ 0 / 文字放不进内边距矩形）。
     public static func plan(for size: ImageSize, text: String,
                             position: WatermarkPosition = .bottomRight,
@@ -711,12 +711,30 @@ public enum Watermark {
                              allowedRect: allowed, opacity: opacity, position: position)
     }
 
+    /// PQ and HLG encoders read the linear companion directly. Gain maps use the marked SDR base.
+    static func apply(to image: DisplayImage, preset: ExportPreset) -> DisplayImage {
+        guard let plan = plan(for: image.size, preset: preset) else { return image }
+        guard preset.hdrKind == .pq || preset.hdrKind == .hlg, let linear = image.linear else {
+            return apply(image, plan)
+        }
+        let rgba = markedPixels(linear.rgba, width: linear.width, height: linear.height, plan: plan,
+                                linearOutput: true)
+        return image.withLinear(LinearPixels(width: linear.width, height: linear.height, rgba: rgba,
+                                             primaries: linear.primaries))
+    }
+
     /// 只改 RGB（白色字按 coverage × opacity 混合），alpha / `linear` / `primaries` / `bitDepth` 原样。
     public static func apply(_ image: DisplayImage, _ plan: WatermarkPlan) -> DisplayImage {
-        let w = image.width, h = image.height
+        let rgba = markedPixels(image.rgba, width: image.width, height: image.height, plan: plan)
+        return DisplayImage(width: image.width, height: image.height, rgba: rgba, primaries: image.primaries,
+                            bitDepth: image.bitDepth, linear: image.linear)
+    }
+
+    private static func markedPixels(_ rgba: [Float16], width w: Int, height h: Int,
+                                     plan: WatermarkPlan, linearOutput: Bool = false) -> [Float16] {
         let textW = Int(plan.textRect.width)
         let textH = Int(plan.textRect.height)
-        guard w > 0, h > 0, textW > 0, textH > 0 else { return image }
+        guard w > 0, h > 0, textW > 0, textH > 0 else { return rgba }
 
         // 8 位灰度掩膜。buffer 的第 0 行就是图像的顶行：CGBitmapContext 的内存行序自上而下，
         // 与 `rgba` 一致，所以混合时 `canvasY = textRect.y + row` 直接对应，不需要翻。
@@ -745,9 +763,9 @@ public enum Watermark {
             CTLineDraw(ascentLine, context)
             return true
         }
-        guard drew else { return image }
+        guard drew else { return rgba }
 
-        var out = image.rgba
+        var out = rgba
         let x0 = Int(plan.textRect.minX)
         let y0 = Int(plan.textRect.minY)
         let opacity = plan.opacity / 100
@@ -763,14 +781,15 @@ public enum Watermark {
                 if a <= 0 { continue }        // 未覆盖的像素必须逐位不变
                 let o = (canvasY * w + canvasX) * 4
                 for c in 0..<3 {
-                    let v = Double(Float(image.rgba[o + c]))
+                    let v = Double(Float(rgba[o + c]))
+                    // Diffuse white ink must not dim highlights above reference white.
+                    if linearOutput && v >= 1 { continue }
                     let mixed = v * (1 - a) + a    // 白字
                     out[o + c] = Float16(min(max(mixed, 0), 1))
                 }
             }
         }
-        return DisplayImage(width: w, height: h, rgba: out, primaries: image.primaries,
-                            bitDepth: image.bitDepth, linear: image.linear)
+        return out
     }
 
     /// 测试要看字形（豆腐块检测、ink bbox），所以这两条留 internal 而不是 private。
