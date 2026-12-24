@@ -40,8 +40,52 @@ final class PanoramaProvenanceTests:XCTestCase {
         XCTAssertEqual(crop.left, 5.0 / 12.0, accuracy: 1e-8)
         XCTAssertEqual(crop.top, 0)
         XCTAssertEqual(crop.bottom, 1)
+        // Only the cell centers are known to be covered at the outer canvas edges.
+        XCTAssertEqual(coverage.nativeCrop, CGRect(x: 40, y: 2, width: 52, height: 28))
         plan.ownership = Array(repeating: -1, count: 96)
         XCTAssertNil(PanoramaCoverage.measure(plan)?.editableCrop)
+    }
+
+    func testCoveragePreviewCropsTheTopInsideLCCAndRestoresTheOriginal() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let engine = PanoramaEngine()
+        var plan = try fixture(folder)
+        plan.maskWidth = 12
+        plan.maskHeight = 8
+        plan.ownership = (0..<96).map { $0 < 24 ? -1 : ($0 % 12 < 6 ? 0 : 1) }
+        let lccRect = CGRect(x: 8, y: 4, width: 80, height: 24)
+        plan.lccState = PanoramaLCCState(profileID: UUID(), profileName: "fixture", offsetMM: .zero,
+            gainImages: plan.previewImages, usesFixedDecode: [false, false], complete: true, coveredFraction: 1,
+            suggestedCropRect: lccRect, cropRect: lccRect, footprintRects: [],
+            sensor: SensorSize(width: 43.8, height: 32.9, source: "fixture"), exposureEV: 0, protectHighlights: false)
+        engine.renderPreview(&plan)
+        XCTAssertEqual(plan.coverage?.nativeCrop, CGRect(x: 8, y: 12, width: 80, height: 16))
+        let full = try XCTUnwrap(plan.previewImage(cropUncovered: false))
+        let crop = try XCTUnwrap(plan.previewImage(cropUncovered: true))
+        XCTAssertTrue(plan.previewImage(cropUncovered: true) === crop)
+        XCTAssertTrue(plan.previewImage(cropUncovered: false) === full)
+        XCTAssertEqual(plan.outputSize(cropUncovered: false), lccRect.size)
+        XCTAssertEqual(plan.outputSize(cropUncovered: true), CGSize(width: 80, height: 16))
+        XCTAssertEqual(full.height, 24)
+        XCTAssertEqual(crop.height, 16)
+        XCTAssertEqual(crop.width, 80)
+        XCTAssertEqual(crop.bitsPerComponent, 16)
+        XCTAssertTrue(crop.bitmapInfo.contains(.floatComponents))
+        func alpha(_ image: CGImage) -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: image.width * image.height)
+            let input = CIImage(cgImage: image)
+            engine.context.render(input, toBitmap: &bytes, rowBytes: image.width, bounds: input.extent, format: .A8, colorSpace: nil)
+            return bytes
+        }
+        XCTAssertTrue(alpha(full).contains(0))
+        XCTAssertFalse(alpha(crop).contains(0))
+        plan.ownership = Array(repeating: 0, count: 96)
+        engine.renderPreview(&plan)
+        XCTAssertNil(plan.coverage)
+        XCTAssertTrue(plan.previewImage(cropUncovered: true) === plan.preview)
+        XCTAssertEqual(plan.outputSize(cropUncovered: true), lccRect.size)
     }
 
     func testRealFourFrameCoverage() throws {
@@ -51,6 +95,13 @@ final class PanoramaProvenanceTests:XCTestCase {
         let urls = (1168...1171).map { URL(fileURLWithPath: path).appendingPathComponent(String(format: "B%07d.3FR", $0)) }
         let engine = PanoramaEngine(), plan = try engine.analyze(urls: urls)
         let coverage = try XCTUnwrap(plan.coverage), crop = try XCTUnwrap(coverage.editableCrop)
+        let preview = try XCTUnwrap(plan.previewImage(cropUncovered: true))
+        XCTAssertFalse(preview === plan.preview)
+        var previewAlpha = [UInt8](repeating: 0, count: preview.width * preview.height)
+        let previewImage = CIImage(cgImage: preview)
+        engine.context.render(previewImage, toBitmap: &previewAlpha, rowBytes: preview.width,
+                              bounds: previewImage.extent, format: .A8, colorSpace: nil)
+        XCTAssertFalse(previewAlpha.contains(0))
         let image = try engine.renderComposite(plan, outputLongEdge: 1200)
         let w = Int(image.extent.width), h = Int(image.extent.height)
         var alpha = [UInt8](repeating: 0, count: w * h)

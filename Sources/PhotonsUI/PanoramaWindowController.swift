@@ -543,8 +543,8 @@ private struct PanoramaWorkspace: View {
                 VStack(spacing:0) {
                     ZStack {
                         Color(nsColor:.underPageBackgroundColor)
-                        if let plan = model.plan, let cg = plan.preview {
-                            PanoramaHDRPreview(image: cg, outputPixels: plan.outputSize)
+                        if let plan = model.plan, let cg = plan.previewImage(cropUncovered: model.cropUncovered) {
+                            PanoramaHDRPreview(image: cg, outputPixels: plan.outputSize(cropUncovered: model.cropUncovered))
                                 .padding(18)
                         } else {
                             VStack(spacing:14) {
@@ -569,8 +569,12 @@ private struct PanoramaWorkspace: View {
             HStack {
                 VStack(alignment:.leading,spacing:3) {
                     Text(model.status).lineLimit(1)
-                    if let plan = model.plan { Text(L10n.tr("f423e12e53c9" , String(describing: (Int(plan.outputSize.width))), String(describing: (Int(plan.outputSize.height))), String(format: "%.1f", plan.outputSize.width*plan.outputSize.height/1_000_000), String(describing: (plan.sources.count))))
-                        .font(.caption).foregroundStyle(.secondary) }
+                    if let plan = model.plan {
+                        let size = plan.outputSize(cropUncovered: model.cropUncovered)
+                        Text(L10n.tr("f423e12e53c9", String(Int(size.width)), String(Int(size.height)),
+                                     String(format: "%.1f", size.width * size.height / 1_000_000), String(plan.sources.count)))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 ToolTutorialButton()

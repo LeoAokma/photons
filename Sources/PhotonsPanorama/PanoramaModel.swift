@@ -272,6 +272,7 @@ public struct PanoramaPlan {
     public var previewScale: Double
     public var previewImages: [CIImage]
     public var preview: CGImage?
+    var coveredPreview: CGImage?
     /// Per-source orientation selection. This is calibration selection, not an implicit correction.
     public var lensProfileSelections: [LCCProfileBinding?] = []
     public var lccState: PanoramaLCCState?
@@ -287,6 +288,14 @@ public struct PanoramaPlan {
     }
 
     public var outputSize: CGSize { lccState?.cropRect?.size ?? size }
+
+    public func outputSize(cropUncovered: Bool) -> CGSize {
+        cropUncovered ? coverage?.nativeCrop?.size ?? outputSize : outputSize
+    }
+
+    public func previewImage(cropUncovered: Bool) -> CGImage? {
+        cropUncovered ? coveredPreview ?? preview : preview
+    }
 
     public var megapixels: Double { size.width * size.height / 1_000_000 }
     public func sourcePoint(_ index:Int, panorama point:CGPoint) -> CGPoint {

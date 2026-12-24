@@ -505,9 +505,11 @@ actor MobileEngine {
         }
         return tagged
     }
-    func frame(_ plan: PanoramaPlan, hdr: Bool) throws -> MobileFrame {
-        guard let preview = plan.preview else { throw MobileError.message(L10n.tr("ipad.31c7603f6bac")) }
+    func frame(_ plan: PanoramaPlan, hdr: Bool, cropUncovered: Bool = false) throws -> MobileFrame {
+        guard let preview = plan.previewImage(cropUncovered: cropUncovered) else { throw MobileError.message(L10n.tr("ipad.31c7603f6bac")) }
         if panoramaPreview === preview, let pair = panoramaPair { return pair.frame(hdr: hdr) }
+        let size = plan.outputSize(cropUncovered: cropUncovered)
+        let fullSize = ImageSize(width: Int(size.width), height: Int(size.height))
         let linear = CIImage(cgImage: preview)
         let scale = min(1,192 / max(linear.extent.width, linear.extent.height))
         let small = linear.transformed(by: CGAffineTransform(scaleX: scale,y: scale))
@@ -515,9 +517,8 @@ actor MobileEngine {
         var pixels = [Float16](repeating: 0,count: w*h*4)
         context.render(small,toBitmap: &pixels,rowBytes: w*8,bounds: CGRect(x: 0,y: 0,width: w,height: h),
                        format: .RGBAh,colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020))
-        let snapshot = HistogramSnapshot(sample: LinearSample(width: w,height: h,rgba: pixels),
-                                         canvas: ImageSize(width: Int(plan.outputSize.width),height: Int(plan.outputSize.height)))
-        let pair = try makePair(linear,snapshot: snapshot,fullSize: ImageSize(width: Int(plan.outputSize.width),height: Int(plan.outputSize.height)))
+        let snapshot = HistogramSnapshot(sample: LinearSample(width: w,height: h,rgba: pixels), canvas: fullSize)
+        let pair = try makePair(linear,snapshot: snapshot,fullSize: fullSize)
         panoramaPreview = preview; panoramaPair = pair; panoramaPreviewCount += 1
         return pair.frame(hdr: hdr)
     }

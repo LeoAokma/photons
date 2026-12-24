@@ -242,6 +242,8 @@ public final class PanoramaEngine {
         // SDR projection belongs to the chosen export format, never to the working preview.
         plan.preview=context.createCGImage(scene,from:scene.extent,format:.RGBAh,
             colorSpace:CGColorSpace(name:CGColorSpace.extendedLinearDisplayP3)!)
+        let visible = plan.lccState?.cropRect ?? CGRect(origin: .zero, size: plan.size)
+        plan.coveredPreview = plan.preview.flatMap { plan.coverage?.croppedPreview($0, visible: visible, scale: scale) }
     }
 
     /// Adjust cached preview pixels without decoding RAWs, rebuilding seams or solving LCC again.

@@ -5,8 +5,8 @@
 | 编号 | 验收目标 | 依赖 | 本地提交 |
 | --- | --- | --- | --- |
 | PANO-01 | 两组海岸原片自动和同高接片，双向核验边缘 | 无 | `fca56ecd` |
-| PANO-01b | 缺少独立证据时，双帧手动排布沿用移轴读数和绑定 | PANO-01 后执行 | 本节首次提交 |
-| PANO-02 | 切换裁切后立即显示有效区域和尺寸 | 与配准独立 | 待实现 |
+| PANO-01b | 缺少独立证据时，双帧手动排布沿用移轴读数和绑定 | PANO-01 后执行 | `2cb75e50` |
+| PANO-02 | 切换裁切后立即显示有效区域和尺寸 | 与配准独立 | 本节首次提交 |
 | PANO-03 | 导出与预览使用相同的像素裁切 | PANO-02 | 待实现 |
 
 ## PANO-01　双帧大幅横移的静态边缘
@@ -29,3 +29,11 @@
 继 `fca56ecd`。原来两个独立图块总是上下错开 85%。`PanoramaSliceRegistration` 仅为保留可移动图块的双帧草稿套用同高、同列和可重叠的毫米相对读数。只有同高时默认左右展开。无约束仍保留原有错开方式。草稿保留两个可移动图块和未验证状态，须用户显式接受。不改变已配准照片的几何或多图分组。
 
 本次重新以 `swiftc -O` 构建并直接运行 `xcrun xctest` 的 PanoramaPlacementTests、PanoramaShiftHintTests，6/6 通过，无跳过。包括空白图、单轴和双轴读数、过大位移及纽约九张实拍的拖动、吸附与确认。日志 `local/pano-sea/test01b.log`。未重测设备触控。可独立回退，保留自动配准改进。
+
+## PANO-02　有效区域预览
+
+旧开关只影响导出时的编辑记录。现在 `PanoramaCoverage` 将最大覆盖矩形换算成原生画布左上坐标，保留 LCC 裁切偏移，按完整像素向内取整。`PanoramaEngine` 和 `PanoramaModel` 缓存半浮点预览的裁切区域。Mac 的 PanoramaWindowController 和 iPad 的 MobilePanoramaWorkspace、MobileWorkspaceModel、MobileEngine 在切换时同步预览、缩放尺寸和直方图。取消勾选可立即恢复，原始配准、LCC 和接缝未改。实体像素导出由 PANO-03 接入，回退此项须先回退 PANO-03。
+
+- 纽约 1168–1171 首轮出现右侧一列共 385 个透明像素。低分辨率遮罩在格子中心采样，最后半格还可能有空白。现将原生矩形限制在最外层有效采样中心内，边界宁可少取少量像素。复测该组通过。海岸实拍 1470–1469、1455–1454、1472–1471 和 1459–1456 的整幅预览分别有 10,569、2,445、8,932、1,702 个全透明像素，勾选后均为零。前两组裁后原生尺寸分别为 21,264 × 8,614 和 21,290 × 8,693。
+- 本次 `swift build -c debug --target PhotonsUI` 成功。直接运行优化构建的 XCTest（PanoramaProvenanceTests、PanoramaTests.swift、PanoramaToneTests），22 通过、2 个外部 RAW 集未指定跳过、0 失败。包括 LCC 上边缺口、HDR、开关、刷新和纽约四张实拍。Mac Debug 的 PanoramaHDRTests 10/10。较早排队的 Release SwiftPM 命令复用了旧模块并在编译新增测试时失败，上述重建使用一致版本。
+- iPad Pro 11-inch (M5) 模拟器运行 `bash local/pano-sea/ipad02`，裁切与亮度、接缝更新，显示模式缓存，关闭复原 3/3 通过。此轮 iPad 构建早于最外半格修正，后续导出验证再次构建。日志在 `local/pano-sea/{test02final,preview02final,ipad02,combined02}.log`。未测试实体 iPad。该功能处理覆盖缺口，不自动去除照片内容中的暗景或暗角。

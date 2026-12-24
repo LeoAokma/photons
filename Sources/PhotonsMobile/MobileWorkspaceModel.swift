@@ -44,6 +44,7 @@ final class MobileWorkspaceModel: ObservableObject {
     @Published var plan: PanoramaPlan? {
         didSet { if plan != nil { stopComparison() } }
     }
+    @Published private(set) var cropUncovered = false
     @Published var manifest: PanoramaManifest?
     @Published var lccPositionNote: String?
     @Published var profiles: [LCCProfileSummary] = []
@@ -89,7 +90,7 @@ final class MobileWorkspaceModel: ObservableObject {
     private var detailRevision = 0
     private var viewport: MobileDetailRequest?
     var canvasSize: CGSize? {
-        if let plan { return plan.outputSize }
+        if let plan { return plan.outputSize(cropUncovered: cropUncovered) }
         if let size = frame?.fullSize { return CGSize(width: size.width,height: size.height) }
         guard let photo = active, photo.width > 0, photo.height > 0 else { return nil }
         let size = CropGeometry(geometry: edit.geometry,source: ImageSize(width: photo.width,height: photo.height)).canvas
@@ -167,7 +168,7 @@ final class MobileWorkspaceModel: ObservableObject {
         invalidateDetail(clearViewport: true)
         if busy && !panoramaExporting { cancel() }
         previewTask?.cancel(); generation += 1; rendering = false
-        plan = nil; manifest = nil; lccPositionNote = nil
+        plan = nil; manifest = nil; lccPositionNote = nil; cropUncovered = false
         frame = active.flatMap { thumbnails[$0.id] }
         showGrid = returnToGrid
         if !returnToGrid { render() }
@@ -424,22 +425,35 @@ final class MobileWorkspaceModel: ObservableObject {
     }
     func toggleHDR() {
         hdr.toggle(); UserDefaults.standard.set(hdr, forKey: "photons.mobile.hdr")
-        if let plan {
-            // A display-mode switch does not change panorama tone or recomposite sources.
-            // Let an in-flight tone update finish with the current display mode.
-            if !rendering {
-                invalidateDetail(); generation += 1
-                let ticket = generation, mode = hdr
-                previewTask = Task {
-                    do {
-                        let result = try await engine.frame(plan,hdr: mode)
-                        guard !Task.isCancelled, ticket == generation else { return }
-                        frame = result; requestDetail(viewport)
-                    } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-                }
-            }
-        } else { render() }
+        if let plan { refreshPanoramaDisplay(plan) } else { render() }
         warmThumbnails(refreshExisting: true)
+    }
+    func setPanoramaCrop(_ enabled: Bool) {
+        guard !busy, let plan, enabled != cropUncovered else { return }
+        cropUncovered = enabled
+        refreshPanoramaDisplay(plan)
+    }
+    // A crop or display-mode change needs only the cached composite. If a tone update
+    // is in flight it also calls panoramaFrame and picks up the latest selection.
+    private func refreshPanoramaDisplay(_ plan: PanoramaPlan) {
+        guard !rendering else { return }
+        invalidateDetail(); generation += 1; rendering = true
+        let ticket = generation
+        previewTask = Task {
+            do {
+                let result = try await panoramaFrame(plan)
+                guard !Task.isCancelled, ticket == generation else { return }
+                frame = result; rendering = false; requestDetail(viewport)
+            } catch { if ticket == generation { rendering = false; self.error = error.localizedDescription } }
+        }
+    }
+    private func panoramaFrame(_ plan: PanoramaPlan) async throws -> MobileFrame {
+        while true {
+            try Task.checkCancellation()
+            let mode = hdr, crop = cropUncovered
+            let result = try await engine.frame(plan, hdr: mode, cropUncovered: crop)
+            if mode == hdr && crop == cropUncovered { return result }
+        }
     }
     func setRating(_ rating: Int) {
         guard let photo = active else { return }
@@ -517,7 +531,7 @@ final class MobileWorkspaceModel: ObservableObject {
         run(L10n.tr("ipad.29baca75d5da")) {
             let result = try await self.engine.analyze(sources, options: options, positions: positions, shiftHints: shiftHints, axisBindings: axisBindings, sensor: sensor, registrationMode: registrationMode,
                                                        tone: tone,cancellation: self.cancellation, progress: self.report)
-            let frame = try await self.engine.frame(result, hdr: self.hdr)
+            let frame = try await self.panoramaFrame(result)
             try Task.checkCancellation()
             self.plan = result; self.manifest = nil; self.lccPositionNote = nil; self.frame = frame; self.showGrid = false
             onAligned(result)
@@ -527,7 +541,7 @@ final class MobileWorkspaceModel: ObservableObject {
         let tone = plan?.tone ?? .panoramaDefault
         run(L10n.tr("panorama.place.applying")) {
             let result = try await self.engine.adjustPanoramaTone(placed,settings:tone)
-            let frame = try await self.engine.frame(result,hdr:self.hdr)
+            let frame = try await self.panoramaFrame(result)
             try Task.checkCancellation()
             self.plan = result; self.frame = frame; self.manifest = nil; self.lccPositionNote = nil
             self.showGrid = false
@@ -546,7 +560,7 @@ final class MobileWorkspaceModel: ObservableObject {
             do {
                 try await Task.sleep(for: .milliseconds(100))
                 let updated = try await engine.adjustPanoramaTone(plan,settings: tone)
-                let rendered = try await engine.frame(updated,hdr: self.hdr)
+                let rendered = try await panoramaFrame(updated)
                 guard !Task.isCancelled,ticket == generation else { return }
                 self.plan = updated; frame = rendered; rendering = false
                 requestDetail(viewport)
@@ -579,7 +593,7 @@ final class MobileWorkspaceModel: ObservableObject {
         let previous = manifest
         run(L10n.tr("b087e27f78f6")) {
             let updated = try await self.engine.updatePanorama(original, options: options, cancellation: self.cancellation)
-            let frame = try await self.engine.frame(updated, hdr: self.hdr)
+            let frame = try await self.panoramaFrame(updated)
             try self.cancellation.check()
             self.plan = updated; self.frame = frame
             self.manifest = PanoramaManifest(plan: updated, profileID: previous?.profileID, profileName: previous?.profileName,
@@ -593,7 +607,7 @@ final class MobileWorkspaceModel: ObservableObject {
         run(L10n.tr("ipad.9d9a557acc3c")) {
             let updated = try await self.engine.correctPanorama(plan, profileID: profileID, offset: offset, body: body,
                 orientation: orientation, shiftHints: shiftHints, sensor: sensor, cropToCoverage: cropToCoverage, confirmation: confirmation, cancellation: self.cancellation, progress: self.report)
-            let frame = try await self.engine.frame(updated, hdr: self.hdr)
+            let frame = try await self.panoramaFrame(updated)
             try Task.checkCancellation()
             self.plan = updated
             self.manifest = nil
@@ -605,7 +619,7 @@ final class MobileWorkspaceModel: ObservableObject {
         guard let plan else { return }
         run(L10n.tr("ipad.b2890667bbfb")) {
             let updated = try await self.engine.setLCCCrop(plan, enabled: enabled, cancellation: self.cancellation)
-            let frame = try await self.engine.frame(updated, hdr: self.hdr)
+            let frame = try await self.panoramaFrame(updated)
             try Task.checkCancellation()
             self.plan = updated; self.manifest = nil
             self.frame = frame

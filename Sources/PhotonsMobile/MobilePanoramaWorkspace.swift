@@ -91,7 +91,6 @@ struct MobilePanoramaWorkspace: View {
     @StateObject private var backReview = LCCBackReview()
     @State private var profileID: UUID?
     @State private var cropToLCC = false
-    @State private var cropUncovered = false
     private func correctWithSelectedProfile() {
         guard let profileID, let plan = model.plan else { return }
         let confirmation = model.profiles.first(where: { $0.id == profileID }).flatMap {
@@ -137,7 +136,9 @@ struct MobilePanoramaWorkspace: View {
                     }
                     Divider()
                     HStack {
-                        if let plan = model.plan { Text(L10n.tr("ipad.373e02dc1d14", String(describing: (Int(plan.outputSize.width))), String(describing: (Int(plan.outputSize.height))), String(describing: (photos.count)))).font(.caption) }
+                        if model.plan != nil, let size = model.canvasSize {
+                            Text(L10n.tr("ipad.373e02dc1d14", String(Int(size.width)), String(Int(size.height)), String(photos.count))).font(.caption)
+                        }
                         Spacer()
                         Button(L10n.tr("ipad.157f52f85cb4") + PhotonsBilling.omniSuffix) { export = true }
                             .buttonStyle(.borderedProminent).disabled(previewStatus != .current || model.busy || model.rendering || cropNeedsUpdate)
@@ -207,7 +208,7 @@ struct MobilePanoramaWorkspace: View {
             if exportSaved { dismiss() }
         }) {
             NavigationStack {
-                MobileExportSheet(model: model, cropUncovered: cropUncovered, onExport: { exportSaved = true })
+                MobileExportSheet(model: model, cropUncovered: model.cropUncovered, onExport: { exportSaved = true })
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("3fd47edce45b")) { export = false }.disabled(model.busy).accessibilityIdentifier("close-panorama-export") } }
             }.preferredColorScheme(.dark).firstVisitTutorial(.panoramaExport)
         }
@@ -222,8 +223,9 @@ struct MobilePanoramaWorkspace: View {
         VStack(spacing: 0) {
             ZStack {
                 Color(white: 0.055)
-                if model.plan != nil, let image = model.frame?.image {
-                    MobilePhotoCanvas(image: image, hdr: model.hdr, identity: "panorama-workspace",accessibilityID: "panorama-preview",fullSize: model.canvasSize,
+                if model.plan != nil, let frame = model.frame {
+                    MobilePhotoCanvas(image: frame.image, hdr: model.hdr, identity: "panorama-workspace",accessibilityID: "panorama-preview",
+                                      fullSize: frame.fullSize.map { CGSize(width: $0.width, height: $0.height) } ?? model.canvasSize,
                                       detail: model.detailFrame,detailStatus: model.detailStatus,onViewportChange: { model.requestDetail($0) })
                         .padding(20)
                     if previewStatus != .current { Text(L10n.tr("ipad.88fd9edaed0d")).font(.caption).padding(12).background(.ultraThinMaterial, in: Capsule()).frame(maxHeight: .infinity, alignment: .bottom).padding() }
@@ -276,7 +278,7 @@ struct MobilePanoramaWorkspace: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if let coverage = model.plan?.coverage {
-                    PanoramaCoverageControls(coverage, crop: $cropUncovered)
+                    PanoramaCoverageControls(coverage, crop: Binding(get: { model.cropUncovered }, set: model.setPanoramaCrop))
                 }
                 if mode == .shift {
                 VStack(alignment: .leading,spacing: 12) {

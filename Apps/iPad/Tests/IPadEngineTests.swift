@@ -470,6 +470,55 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(count,1); XCTAssertTrue(first.image === again.image)
     }
 
+    @MainActor
+    func testPanoramaCropRefreshesDisplayAndSurvivesToneAndSeamUpdates() async throws {
+        let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("pano-crop"))
+        let photos = urls.map { MobilePhoto(id: $0.lastPathComponent,name: $0.lastPathComponent,url: $0,rating: 0,width: 768,height: 512) }
+        var options = PanoramaOptions(); options.avoidMotion = false
+        var plan = try await engine.analyze(photos,options: options,positions: [:],sensor: nil,cancellation: .init(),progress: { _,_ in })
+        // Leave an unambiguous uncovered strip at the bottom of the canvas.
+        plan.warps = plan.origins.map { PanoramaTransform.translation($0).multiplied(by: .scale(1, 0.75)) }
+        plan = try await engine.updatePanorama(plan,options: options,cancellation: .init())
+        let target = plan.outputSize(cropUncovered: true)
+        XCTAssertLessThan(target.height, plan.outputSize.height)
+        let model = MobileWorkspaceModel(engine: engine)
+        model.beginPanorama()
+        model.hdr = true
+        model.plan = plan
+        let full = try await engine.frame(plan,hdr: true)
+        model.frame = full
+        func waitForPreview() async throws {
+            for _ in 0..<400 where model.rendering || model.busy { try await Task.sleep(for: .milliseconds(25)) }
+            XCTAssertFalse(model.rendering || model.busy)
+            XCTAssertNil(model.error)
+        }
+        model.setPanoramaCrop(true)
+        try await waitForPreview()
+        let cropped = try XCTUnwrap(model.frame)
+        XCTAssertLessThan(cropped.image.height,full.image.height)
+        XCTAssertEqual(cropped.fullSize?.height,Int(target.height))
+        XCTAssertEqual(model.canvasSize,target)
+        XCTAssertNotEqual(cropped.histogram?.binsDigest(),full.histogram?.binsDigest())
+        let sdr = try await engine.frame(plan,hdr: false,cropUncovered: true)
+        XCTAssertEqual(sdr.fullSize,cropped.fullSize)
+        let count = await engine.panoramaPreviewCount
+        XCTAssertEqual(count,2,"Each crop has one shared HDR/SDR preview pair")
+        model.setPanoramaTone(.init(exposureEV: 1,highlightHeadroom: 2))
+        try await waitForPreview()
+        XCTAssertEqual(model.frame?.fullSize,cropped.fullSize)
+        options.matchExposure.toggle()
+        model.updatePanoramaOptions(options)
+        try await waitForPreview()
+        XCTAssertEqual(model.frame?.fullSize,cropped.fullSize)
+        model.setPanoramaCrop(false)
+        try await waitForPreview()
+        XCTAssertEqual(model.frame?.fullSize,full.fullSize)
+        model.setPanoramaCrop(true)
+        model.endPanorama()
+        XCTAssertFalse(model.cropUncovered)
+        XCTAssertNil(model.plan)
+    }
+
     func testHistogramAdditiveBandsAndPixelCoverageKeepNeutralPeaks() {
         let bands = MobileHistogramReading.bands(tops: [20,40,60],bottom: 100)
         XCTAssertEqual(bands.map(\.mask),[7,3,1]) // white, yellow, red; no channel exceeds 1.
