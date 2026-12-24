@@ -217,6 +217,50 @@ enum TranslationRegistration {
         return match
     }
 
+    /// Last translation attempt for a wide two-frame shift. Moving water can dominate the
+    /// overlap even when a small area of shoreline resolves both coordinates accurately.
+    /// Spend a full descriptor budget on each opposing margin of the fine previews.
+    static func horizontalMarginMatch(_ a: GrayRaster, _ b: GrayRaster,
+                                      cancellation: PanoramaCancellation) throws -> Match? {
+        guard a.width == b.width, a.height == b.height, a.width >= 384 else { return nil }
+        let width = a.width / 4
+        func margin(_ image: GrayRaster, x: Int) -> GrayRaster {
+            var pixels: [Double] = []
+            pixels.reserveCapacity(width * image.height)
+            for y in 0..<image.height {
+                let start = y * image.width + x
+                pixels.append(contentsOf: image.values[start..<(start + width)])
+            }
+            return GrayRaster(width: width, height: image.height, values: pixels)
+        }
+        func measure(_ left: GrayRaster, _ right: GrayRaster) throws -> Match? {
+            guard let m = try align(left, right, cancellation: cancellation),
+                  m.inliers >= 12, m.score > 0.85 else { return nil }
+            // Check the spread of the verified patches, not the descriptor votes. A row of
+            // nearly identical horizon points cannot establish a horizontal displacement.
+            let support = m.anchors.filter { localCorrelation(left, right, offset: m.offset, anchors: [$0]) > 0.8 }
+            let bounds = support.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
+            guard support.count >= 10, bounds.width >= 64, bounds.height >= 24 else { return nil }
+            return m
+        }
+        var result: Match?
+        for x in [0, a.width - width] {
+            try cancellation.check()
+            let otherX = b.width - width - x
+            let left = margin(a, x: x), right = margin(b, x: otherX)
+            guard let forward = try measure(left, right), let reverse = try measure(right, left),
+                  hypot(forward.offset.x + reverse.offset.x, forward.offset.y + reverse.offset.y) <= 1 else { continue }
+            let dx = Double(x - otherX) + (forward.offset.x - reverse.offset.x) / 2
+            let dy = (forward.offset.y - reverse.offset.y) / 2
+            guard abs(dy) <= 3 + abs(dx) * 0.05 else { continue }
+            guard result == nil else { return nil } // Both left-to-right orders look plausible.
+            result = Match(offset: CGPoint(x: dx, y: dy), score: min(forward.score, reverse.score),
+                           inliers: min(forward.inliers, reverse.inliers),
+                           anchors: forward.anchors.map { CGPoint(x: $0.x + Double(x), y: $0.y) })
+        }
+        return result
+    }
+
     /// Bounded image search around measured shift differences. A measurement supplies a
     /// search window, never a successful match by itself. The final coordinates remain
     /// subpixel image matches, including when the entered reading is slightly imprecise.

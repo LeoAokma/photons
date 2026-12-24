@@ -59,7 +59,12 @@ enum PanoramaSliceRegistration {
             progress(L10n.tr("panorama.bind.matchGroup", numbers(group)))
             for (k, a) in group.enumerated() { for b in group.dropFirst(k+1) {
                 try cancellation.check()
-                if let e = try match(single(a), single(b), expected: expected(a,b), radius: radius, cancellation: cancellation) {
+                var edge = try match(single(a), single(b), expected: expected(a,b), radius: radius, cancellation: cancellation)
+                if edge == nil, frames.count == 2, axis == .row, column[a] != column[b],
+                   let m = try TranslationRegistration.horizontalMarginMatch(fine[a], fine[b], cancellation: cancellation) {
+                    edge = Edge(a: a, b: b, offset: m.offset, score: m.score)
+                }
+                if let e = edge {
                     let along = axis == .row ? e.offset.x : e.offset.y
                     let across = axis == .row ? e.offset.y : e.offset.x
                     // A small sensor-to-stage roll appears as transverse pixel motion within a run.

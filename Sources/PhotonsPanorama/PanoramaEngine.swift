@@ -162,6 +162,11 @@ public final class PanoramaEngine {
                     addTranslation(match, a: a, b: b)
                 }
             }}
+            if sources.count == 2, edges.isEmpty,
+               let m = try TranslationRegistration.horizontalMarginMatch(grays[0], grays[1], cancellation: cancellation) {
+                let offset = CGPoint(x: m.offset.x / scale, y: m.offset.y / scale)
+                edges.append(Edge(a: 0, b: 1, transform: .translation(offset), score: m.score))
+            }
             disconnected = Set(components()).count > 1
         }
         var projective=false
