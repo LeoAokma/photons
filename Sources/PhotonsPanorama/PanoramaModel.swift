@@ -261,6 +261,8 @@ public struct PanoramaPlan {
     public let whiteBalance: (Float, Float)?
     public var gains: [Double]
     public internal(set) var coverage: PanoramaCoverage? = nil
+    /// Frozen only on an export copy. Source origins and seam masks stay on the full canvas.
+    public internal(set) var coverageCrop: CGRect?
     public var ownership: [Int16]
     public var blendMasks: [Data] = []
     /// Smooth residual overlap photometry, in full-resolution source coordinates.
@@ -287,10 +289,17 @@ public struct PanoramaPlan {
         return options == requestedOptions ? .current : .needsSeamUpdate
     }
 
-    public var outputSize: CGSize { lccState?.cropRect?.size ?? size }
+    public var outputRect: CGRect { coverageCrop ?? lccState?.cropRect ?? CGRect(origin: .zero, size: size) }
+    public var outputSize: CGSize { outputRect.size }
+
+    public func applyingCoverageCrop(_ enabled: Bool) -> Self {
+        var copy = self
+        copy.coverageCrop = enabled ? coverage?.nativeCrop ?? coverageCrop : nil
+        return copy
+    }
 
     public func outputSize(cropUncovered: Bool) -> CGSize {
-        cropUncovered ? coverage?.nativeCrop?.size ?? outputSize : outputSize
+        applyingCoverageCrop(cropUncovered).outputSize
     }
 
     public func previewImage(cropUncovered: Bool) -> CGImage? {

@@ -1621,6 +1621,52 @@ final class IPadEngineTests: XCTestCase {
         XCTAssertEqual(Array(values.suffix(4)), [0.93, 0.94, 0.95, 1])
     }
 
+    func testPanoramaCoverageCropExportsPixelsBeforeSizingAndReimportsOnce() async throws {
+        let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("crop-export"))
+        let photos = urls.map { MobilePhoto(id: $0.lastPathComponent,name: $0.lastPathComponent,url: $0,rating: 0,width: 768,height: 512) }
+        var options = PanoramaOptions(); options.avoidMotion = false
+        var plan = try await engine.analyze(photos,options: options,positions: [:],sensor: nil,cancellation: .init(),progress: { _,_ in })
+        // Asymmetric margins exercise both axes and make the cropped long edge shorter.
+        let placement = PanoramaTransform.translation(CGPoint(x: 240, y: 110)).multiplied(by: .scale(0.76, 0.66))
+        plan.warps = plan.origins.map { placement.multiplied(by: .translation($0)) }
+        plan = try await engine.updatePanorama(plan,options: options,cancellation: .init())
+        let crop = try XCTUnwrap(plan.coverage?.nativeCrop)
+        XCTAssertLessThan(crop.width, plan.size.width)
+        XCTAssertEqual(crop.size,plan.outputSize(cropUncovered: true))
+        var manifest = PanoramaManifest(plan: plan,profileID: UUID(),profileName: "Test profile")
+        manifest.initialCrop = plan.coverage?.editableCrop
+        for (format, edge) in [("dng", 419), ("tiff", 0)] {
+            var settings = MobileExportSettings()
+            settings.cropUncovered = true; settings.format = format; settings.hdr = format == "dng"; settings.longEdge = edge
+            let file = try await engine.export(photo: nil,edit: .neutral,plan: plan,manifest: manifest,settings: settings,
+                                               cancellation: .init(),progress: { _,_ in })
+            let pixels = try PanoramaSource(url: file).size
+            if edge > 0 {
+                XCTAssertEqual(pixels.width,Double(edge),accuracy: 1)
+                XCTAssertEqual(pixels.height,Double(edge) * crop.height / crop.width,accuracy: 1)
+            } else {
+                XCTAssertEqual(pixels,crop.size)
+                let image = try XCTUnwrap(CIImage(contentsOf: file))
+                let width = Int(pixels.width), height = Int(pixels.height)
+                var rgba = [UInt8](repeating: 0,count: width * height * 4)
+                CIContext().render(image,toBitmap: &rgba,rowBytes: width * 4,bounds: image.extent,format: .RGBA8,
+                                   colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                XCTAssertTrue(stride(from: 0,to: rgba.count,by: 4).allSatisfy { rgba[$0] > 0 || rgba[$0+1] > 0 || rgba[$0+2] > 0 },
+                              "Generated samples have no black pixels, including along the crop boundary")
+            }
+            let saved = try XCTUnwrap(PanoramaManifest.read(from: file))
+            XCTAssertEqual(saved.profileID,manifest.profileID)
+            XCTAssertNil(saved.initialCrop)
+            XCTAssertEqual(saved.canvasPoint(u: 0,v: 0).x,crop.minX / plan.size.width,accuracy: 1e-8)
+            XCTAssertEqual(saved.canvasPoint(u: 1,v: 1).y,crop.maxY / plan.size.height,accuracy: 1e-8)
+            let imported = try await engine.photos()
+            let photo = try XCTUnwrap(imported.first { $0.name == file.lastPathComponent })
+            let edit = try await engine.edit(photo.id)
+            XCTAssertEqual(edit.geometry.cropRect,.full)
+        }
+        XCTAssertEqual(plan.outputSize,plan.size)
+    }
+
     func testPanoramaAlignmentScaledLosslessExportAndMetadata() async throws {
         let engine = engine(), urls = try MobileSamples.create(in: folder.appendingPathComponent("samples"))
         _ = try await engine.importPhotos(urls, skipDuplicates: true, progress: { _,_ in })

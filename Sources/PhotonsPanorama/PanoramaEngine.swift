@@ -317,9 +317,14 @@ public final class PanoramaEngine {
         }
         result = Self.normalizedCoverage(result)
         result = PanoramaToneMapping.image(result,settings: plan.tone,lccProtection: plan.lccState?.protectHighlights == true)
-        if let crop=plan.lccState?.cropRect {
-            let rect=CGRect(x:crop.minX*outputScale,y:(plan.size.height-crop.maxY)*outputScale,width:crop.width*outputScale,height:crop.height*outputScale)
-            return result.cropped(to:rect).transformed(by:CGAffineTransform(translationX:-rect.minX,y:-rect.minY))
+        if let crop = plan.coverageCrop ?? plan.lccState?.cropRect {
+            let x = crop.minX * outputScale, y = (plan.size.height - crop.maxY) * outputScale
+            let width = crop.width * outputScale, height = crop.height * outputScale
+            // Rebase before clipping so interpolation at a fractional origin can sample both
+            // sides. Give scaled coverage exports whole pixels, including the exact long edge.
+            let rect = CGRect(x: 0, y: 0, width: plan.coverageCrop == nil ? width : max(1, width.rounded()),
+                              height: plan.coverageCrop == nil ? height : max(1, height.rounded()))
+            return result.transformed(by: CGAffineTransform(translationX: -x, y: -y)).cropped(to: rect)
         }
         return result
     }

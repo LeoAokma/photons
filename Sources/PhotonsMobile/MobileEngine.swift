@@ -683,12 +683,15 @@ actor MobileEngine {
         }
         return job.destination
     }
-    func export(photo: MobilePhoto?, edit: EditModel, plan: PanoramaPlan?, manifest: PanoramaManifest?,
+    func export(photo: MobilePhoto?, edit: EditModel, plan inputPlan: PanoramaPlan?, manifest: PanoramaManifest?,
                 settings: MobileExportSettings, cancellation: PanoramaCancellation,
                 externalPower: (@Sendable () -> Bool)? = nil,
                 progress: @Sendable @escaping (String, Double?) -> Void) throws -> URL {
         releaseWorkingMemory()
         try cancellation.check()
+        // The requested long edge applies to the cropped output. The same scale
+        // determines how much memory the source decodes need.
+        let plan = inputPlan?.applyingCoverageCrop(settings.cropUncovered)
         // Query the app's current limit, rather than assuming an iPad can use all physical RAM.
         // Linear DNG encodes tiles; the decoded inputs still have to fit, and raster formats also
         // need a full output buffer. This is an estimate, not a guarantee against a later memory warning.
@@ -736,7 +739,9 @@ actor MobileEngine {
                                                              dngProgress:dng, dngPolicy:dng == nil ? nil : .automatic, externalPower:externalPower,
                                                              didDecode: { if dng == nil { work.decoded($0, $1) } })
             var outputManifest = manifest ?? PanoramaManifest(plan: plan)
-            if settings.cropUncovered { outputManifest.initialCrop = plan.coverage?.editableCrop }
+            if settings.cropUncovered, inputPlan?.coverage?.nativeCrop != nil {
+                outputManifest.applyOutputCrop(of: plan)
+            }
             let packet = try outputManifest.encoded()
             if settings.format == "dng" {
                 try LinearDNGWriter.write(image: scene, context: context, to: temporary, manifest: packet, primaries: preset.colorSpace,

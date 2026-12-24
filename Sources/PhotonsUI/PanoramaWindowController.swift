@@ -464,9 +464,8 @@ final class PanoramaWindowModel: ObservableObject {
             sensor:sensor,bodyOrientation:bodyOrientation,cameraBody:cameraBody)
     }
     func stitch() {
-        guard let plan, let window, canStitch else { return }
-        var manifest=exportManifest(for:plan)
-        if cropUncovered { manifest.initialCrop = plan.coverage?.editableCrop }
+        guard let plan = plan?.applyingCoverageCrop(cropUncovered), let window, canStitch else { return }
+        let manifest=exportManifest(for:plan)
         let controller=PanoramaExportController(plan:plan,manifest:manifest)
         controller.captureWriteback = { [captureLibrary] in
             try CapturePositionWriteback(library:captureLibrary,positions:CapturePositionWriteback.positions(plan:plan,manifest:manifest,standalone:false))

@@ -106,7 +106,7 @@ public struct PanoramaManifest: Codable {
             photometricFields=plan.photometricGains.map {PhotometricField(image:$0,context:context)}
         }
         let transform=CGAffineTransform(scaleX:1/canvas.width,y:1/canvas.height)
-        crop=(plan.lccState?.cropRect ?? CGRect(origin:.zero,size:canvas)).applying(transform)
+        crop=plan.outputRect.applying(transform)
         self.profileScale=plan.lccState?.profileScale
         self.profileID=plan.lccState?.profileID ?? profileID
         self.profileName=plan.lccState?.profileName ?? profileName
@@ -146,6 +146,12 @@ public struct PanoramaManifest: Codable {
             return Data(plan.ownership.map {$0==Int16(i) ? 255:0})
         }
     }
+    /// Update a previously prepared manifest without dropping the capture or LCC metadata.
+    public mutating func applyOutputCrop(of plan: PanoramaPlan) {
+        crop = plan.outputRect.applying(CGAffineTransform(scaleX: 1 / plan.size.width, y: 1 / plan.size.height))
+        initialCrop = nil
+    }
+
     public func metadata() throws -> CGImageMetadata {
         let result=CGImageMetadataCreateMutable()
         CGImageMetadataRegisterNamespaceForPrefix(result,"https://photons.app/ns/panorama/1.0/" as CFString,"photonsPano" as CFString,nil)

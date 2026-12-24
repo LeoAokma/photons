@@ -4,10 +4,46 @@ import ImageIO
 import PhotonsCore
 import PhotonsCatalog
 import PhotonsExport
-import PhotonsPanorama
+@testable import PhotonsPanorama
 @testable import PhotonsJobs
 
 final class PanoramaJobTests:XCTestCase {
+    func testWorkerAppliesCoverageCropToPixelsAndRetainsFullCanvasGeometry() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = CIContext()
+        let image = CIImage(color: CIColor(red: 0.4, green: 0.2, blue: 0.1))
+            .cropped(to: CGRect(x: 0, y: 0, width: 240, height: 160))
+        let sources = try (0..<2).map { i -> PanoramaSource in
+            let url = folder.appendingPathComponent("frame-\(i).tiff")
+            try context.writeTIFFRepresentation(of: image, to: url, format: .RGBA16, colorSpace: PanoramaEngine.linearSpace)
+            return try PanoramaSource(url: url)
+        }
+        let draft = PanoramaPlan(sources: sources, origins: [.zero, CGPoint(x: 160, y: 40)],
+            size: CGSize(width: 400, height: 200), registrationScores: [1, 1], whiteBalance: nil,
+            gains: [1, 1], ownership: [], maskWidth: 0, maskHeight: 0,
+            optical: .init(center: nil, confidence: 0, explanation: "", occludedEdges: []),
+            options: .init(), previewScale: 1, previewImages: [image, image], preview: nil)
+        let full = try PanoramaEngine().update(draft, options: draft.options)
+        let crop = try XCTUnwrap(full.coverage?.nativeCrop)
+        XCTAssertEqual(crop, CGRect(x: 0, y: 41, width: 400, height: 118))
+        let plan = full.applyingCoverageCrop(true)
+        let preset = ExportPreset(format: .tiff, bitDepth: 16, colorSpace: .displayP3, hdr: HDRExport(enabled: false))
+        for dng in [true, false] {
+            let job = PanoramaJob(snapshot: try PanoramaSnapshot(plan: plan), manifest: PanoramaManifest(plan: plan),
+                                  preset: preset, linearDNG: dng, outputDirectory: folder, bookmarks: [])
+            let restored = try JSONDecoder().decode(PanoramaJob.self, from: JSONEncoder().encode(job))
+            let url = try XCTUnwrap(restored.run { _, _ in })
+            XCTAssertEqual(try PanoramaSource(url: url).size, crop.size)
+            let manifest = try XCTUnwrap(PanoramaManifest.read(from: url))
+            XCTAssertEqual(manifest.canvas, full.size)
+            XCTAssertEqual(manifest.canvasPoint(u: 0, v: 0).y, crop.minY / full.size.height, accuracy: 1e-8)
+            XCTAssertNil(manifest.initialCrop)
+        }
+        XCTAssertEqual(full.outputSize, draft.size)
+    }
+
     func testBostonCorrectedGeometryWorker() throws {
         guard let path=ProcessInfo.processInfo.environment["PHOTONS_BOSTON_CORRECTED_EXPORT"] else {throw XCTSkip("External corrected-geometry RAW export")}
         let output=URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("local/audit/corrected-panorama-\(UUID().uuidString)")

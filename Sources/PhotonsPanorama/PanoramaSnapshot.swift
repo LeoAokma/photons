@@ -62,6 +62,7 @@ public struct PanoramaSnapshot: Codable {
     // Optional for v1/v2 snapshots written before the capture mode was recorded.
     var lowConfidenceSeams: [PanoramaNarrowSeam]?
     var manuallyPlaced: Bool?
+    var coverageCrop: CGRect?
     var registrationMode:PanoramaRegistrationMode?
     var version=1
     var sources:[PanoramaSource],origins:[CGPoint],size:CGSize,whiteBalance:[Float]?
@@ -75,6 +76,7 @@ public struct PanoramaSnapshot: Codable {
         warps=plan.warps
         lowConfidenceSeams = plan.lowConfidenceSeams.isEmpty ? nil : plan.lowConfidenceSeams
         manuallyPlaced = plan.manuallyPlaced ? true : nil
+        coverageCrop = plan.coverageCrop
         registrationMode=plan.registrationMode
         sources=plan.sources;origins=plan.origins;size=plan.size;whiteBalance=plan.whiteBalance.map {[$0.0,$0.1]}
         gains=plan.gains;ownership=plan.ownership;masks=plan.blendMasks;maskWidth=plan.maskWidth;maskHeight=plan.maskHeight
@@ -99,7 +101,15 @@ public struct PanoramaSnapshot: Codable {
         plan.lowConfidenceSeams = lowConfidenceSeams ?? []
         plan.manuallyPlaced = manuallyPlaced ?? false
         plan.registrationMode=registrationMode ?? .shift
-        plan.warps=warps;plan.lccState=try lcc?.state();return plan
+        plan.warps=warps;plan.lccState=try lcc?.state()
+        if let crop = coverageCrop {
+            guard crop.width > 0, crop.height > 0, crop == crop.integral,
+                  plan.outputRect.contains(crop), CGRect(origin: .zero, size: size).contains(crop) else {
+                throw PanoramaFailure(L10n.tr("6319cde4e732"))
+            }
+            plan.coverageCrop = crop
+        }
+        return plan
     }
     public var sourceURLs:[URL] {sources.map(\.url)}
 }

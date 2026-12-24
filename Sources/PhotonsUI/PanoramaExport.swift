@@ -46,7 +46,7 @@ final class PanoramaExportController {
         model.exportOperation = plan.sources.count > 1 ? .panorama : .lcc
         model.preset.nameTemplate = "{name}"
         let size = ImageSize(width: Int(plan.outputSize.width), height: Int(plan.outputSize.height))
-        model.estimatePreview = plan.preview
+        model.estimatePreview = plan.previewImage(cropUncovered: plan.coverageCrop != nil)
         model.selectionCount = 1
         model.selectionNatives = [size]; model.selectionContents = [size]
         model.onClose = { [weak self] in self?.dismiss() }

@@ -514,15 +514,17 @@ struct MobileExportSheet: View {
         model.export(request,onFailure:{exportError=$0},onSaved:{onExport();dismiss()})
     }
     @State private var sampledSize: (ExportSizeRequest, ExportFileSizeEstimate)?
+    private var panoramaSize: CGSize? { model.plan?.outputSize(cropUncovered: cropUncovered) }
     private var contentSize: ImageSize? {
-        if let size = model.plan?.outputSize { return ImageSize(width: Int(size.width), height: Int(size.height)) }
+        if let size = panoramaSize { return ImageSize(width: Int(size.width), height: Int(size.height)) }
         if let size = model.frame?.fullSize { return size }
         guard let photo = model.active, photo.width > 0, photo.height > 0 else { return nil }
         return model.edit.geometry.outputPixels(in: ImageSize(width: photo.width, height: photo.height))
     }
     private var estimatedSizeLabel: some View {
         let request = ExportSizeRequest(contents: contentSize.map { [$0] } ?? [], preset: settings.preset,
-                                        linearDNG: settings.format == "dng", preview: model.frame?.image ?? model.plan?.preview)
+                                        linearDNG: settings.format == "dng",
+                                        preview: model.frame?.image ?? model.plan?.previewImage(cropUncovered: cropUncovered))
         let estimate = sampledSize?.0 == request ? sampledSize?.1 : ExportFileSizeEstimator.estimate(
             contents: request.contents, preset: request.preset, linearDNG: request.linearDNG)
         return Text(ExportFileSizeText.summary(estimate))
@@ -537,7 +539,7 @@ struct MobileExportSheet: View {
         let _ = interfaceLocale // Rebuild plain translated strings on live language changes.
         Form {
             Section {
-                MobileExportEncoding(settings: $settings, size: contentSize, panorama: model.plan?.outputSize)
+                MobileExportEncoding(settings: $settings, size: contentSize, panorama: panoramaSize)
             } footer: { Text(L10n.tr("ipad.112c02e83fc1")) }
             .disabled(model.busy)
             Section {
