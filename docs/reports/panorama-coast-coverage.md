@@ -4,8 +4,8 @@
 
 | 编号 | 验收目标 | 依赖 | 本地提交 |
 | --- | --- | --- | --- |
-| PANO-01 | 两组海岸原片自动和同高接片，双向核验边缘 | 无 | 本节首次提交 |
-| PANO-01b | 缺少独立证据时，双帧手动排布沿用移轴读数和绑定 | PANO-01 后执行 | 待实现 |
+| PANO-01 | 两组海岸原片自动和同高接片，双向核验边缘 | 无 | `fca56ecd` |
+| PANO-01b | 缺少独立证据时，双帧手动排布沿用移轴读数和绑定 | PANO-01 后执行 | 本节首次提交 |
 | PANO-02 | 切换裁切后立即显示有效区域和尺寸 | 与配准独立 | 待实现 |
 | PANO-03 | 导出与预览使用相同的像素裁切 | PANO-02 | 待实现 |
 
@@ -23,3 +23,9 @@
 | 1455 → 1454 | −9,647.50，−28.12 | 21,312 × 8,779 |
 
 本次以 `swiftc -O -whole-module-optimization -enable-testing` 编译 PhotonsPanorama，并用 `xcrun xctest local/pano-sea/PhotonsPanoramaTests.xctest` 直接运行 PanoramaMarginTests、PanoramaAxisBindingTests、PanoramaShiftHintTests、PanoramaPlacementTests、TranslationConsensusTests、BoardwalkSixFrameTests。18/18 通过，无跳过。提供了 PHOTONS_COAST_DIR 和 PHOTONS_NYC_BINDINGS_DIR。两对各自正反顺序 × 自动、仅同高、同高加端点，共 12 次成功。另测无关噪声、局部静态重叠和两种顺序都成立的歧义。日志见本机 `local/pano-sea/{old,new,early2}.log`。独立回退只移除该重试，未实测纵向大幅移轴。
+
+## PANO-01b　无匹配证据的双帧草稿
+
+继 `fca56ecd`。原来两个独立图块总是上下错开 85%。`PanoramaSliceRegistration` 仅为保留可移动图块的双帧草稿套用同高、同列和可重叠的毫米相对读数。只有同高时默认左右展开。无约束仍保留原有错开方式。草稿保留两个可移动图块和未验证状态，须用户显式接受。不改变已配准照片的几何或多图分组。
+
+本次重新以 `swiftc -O` 构建并直接运行 `xcrun xctest` 的 PanoramaPlacementTests、PanoramaShiftHintTests，6/6 通过，无跳过。包括空白图、单轴和双轴读数、过大位移及纽约九张实拍的拖动、吸附与确认。日志 `local/pano-sea/test01b.log`。未重测设备触控。可独立回退，保留自动配准改进。

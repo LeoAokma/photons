@@ -211,6 +211,17 @@ enum PanoramaSliceRegistration {
                 else { for i in members { place([i],[.zero]) } }
             }
         }
+        // Unverified measurements may seed the two movable photos, never an accepted edge.
+        // Keep the default stagger when neither the readings nor a binding suggests an axis.
+        if origins == nil, frames.count == 2, pieces.count == 2 {
+            let delta = expected(0, 1)
+            let dx = delta.x ?? 0, dy = delta.y ?? 0
+            if (dx != 0 || dy != 0), abs(dx) < Double(fine[0].width), abs(dy) < Double(fine[0].height) {
+                draft[1] = CGPoint(x: dx, y: dy)
+            } else if row[0] == row[1], column[0] != column[1] {
+                draft[1] = CGPoint(x: Double(fine[0].width) * 0.85, y: 0)
+            }
+        }
         var solution = result(frames, origins: origins ?? draft, edges: origins == nil ? reliableEdges : edges)
         solution.narrowSeams = origins == nil ? [] : narrowSeams
         solution.pieces = pieces

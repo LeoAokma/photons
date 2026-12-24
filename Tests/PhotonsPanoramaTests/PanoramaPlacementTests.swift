@@ -3,6 +3,26 @@ import CoreImage
 @testable import PhotonsPanorama
 
 final class PanoramaPlacementTests: XCTestCase {
+    func testUnmatchedPairUsesMeasuredAxesOnlyForManualReview() throws {
+        let blank = GrayRaster(width: 400, height: 300, values: Array(repeating: 0.25, count: 120_000))
+        func draft(_ axis: PanoramaAxisBindings.Axis?, _ hints: [Int: PanoramaShiftPosition]) throws -> CGPoint {
+            var bindings = PanoramaAxisBindings()
+            if let axis { bindings.bind([0, 1], on: axis) }
+            let result = try PanoramaSliceRegistration.solve(fine: [blank, blank], coarse: [blank, blank],
+                positions: hints, pixelsPerMM: CGSize(width: 10, height: 10), bindings: bindings,
+                allowLowConfidence: true, keepPieces: true, cancellation: .init(), progress: { _ in })
+            XCTAssertFalse(result.complete)
+            XCTAssertEqual(result.pieces, [[0], [1]])
+            XCTAssertEqual(result.scores, [0, 0])
+            return result.origins[1]
+        }
+        XCTAssertEqual(try draft(.row, [0: .init(x: 18), 1: .init(x: -18)]), CGPoint(x: -360, y: 0))
+        XCTAssertEqual(try draft(.row, [:]), CGPoint(x: 340, y: 0))
+        XCTAssertEqual(try draft(.column, [0: .init(y: -4), 1: .init(y: 12)]), CGPoint(x: 0, y: -160))
+        XCTAssertEqual(try draft(nil, [0: .init(x: -5, y: 1), 1: .init(x: 10, y: 3)]), CGPoint(x: 150, y: -20))
+        XCTAssertEqual(try draft(nil, [0: .init(x: -50), 1: .init(x: 50)]), CGPoint(x: 0, y: 255))
+    }
+
     func testNineFramesRetainRigidPiecesAndSnapBackToTheNarrowSeam() throws {
         guard let directory = ProcessInfo.processInfo.environment["PHOTONS_NYC_BINDINGS_DIR"] else { throw XCTSkip("Field RAWs required") }
         let urls = (1194...1202).reversed().map { URL(fileURLWithPath: directory).appendingPathComponent(String(format:"B%07d.3FR",$0)) }
