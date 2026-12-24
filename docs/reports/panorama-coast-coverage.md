@@ -7,8 +7,8 @@
 | PANO-01 | 两组海岸原片自动和同高接片，双向核验边缘 | 无 | `fca56ecd` |
 | PANO-01b | 缺少独立证据时，双帧手动排布沿用移轴读数和绑定 | PANO-01 后执行 | `2cb75e50` |
 | PANO-02 | 切换裁切后立即显示有效区域和尺寸 | 与配准独立 | `81984f5e` |
-| PANO-03 | 导出与预览使用相同的像素裁切 | PANO-02 | 本节首次提交 |
-| PANO-04 | 单独组装并核验本机 Mac 应用，保留运行中的旧版 | PANO-01、01b、02、03 | 待验证 |
+| PANO-03 | 导出与预览使用相同的像素裁切 | PANO-02 | `5fa35a1b` |
+| PANO-04 | 单独组装并核验本机 Mac 应用，保留运行中的旧版 | PANO-01、01b、02、03 | 本节所在提交 |
 
 ## PANO-01　双帧大幅横移的静态边缘
 
@@ -61,3 +61,9 @@ Mac 的 PanoramaWindowController、PanoramaExport 和 iPad 的 MobileEngine、Mo
 - `swift build -c release` 构建 Mac 主程序和 worker 成功，有现有编译警告。用 `swiftc -O` 构建的引擎直接运行 `xcrun xctest`，覆盖 PANO-01 的六组及 PanoramaProvenanceTests、PanoramaTests.swift、PanoramaToneTests。43 项中 41 通过，2 项因未指定私有 RAW 和 Boston 亮度样片跳过，0 失败。此前 Debug 的长时间原片重跑已停止，未计作通过，全部海岸和纽约用例在本轮优化构建中跑完。
 - `swift test -c debug --filter 'PanoramaJobTests|PanoramaHDRTests|PanoramaProvenanceTests.testCoveragePreview|PanoramaMarginTests.testOnlyASmall|PanoramaPlacementTests.testUnmatched'`，18 项中 16 通过，两个 Boston 外部用例跳过，0 失败。包括 DNG 与 TIFF 真实裁切、旧 initialCrop 文件回导与撤销、LCC 输出范围、快照检查及显示。两轮有重叠用例，不合计。
 - `bash local/pano-sea/ipad03` 在 iPad Pro 11-inch (M5) 模拟器重建，4/4 通过。含原生 TIFF、长边 419 的 DNG、回导不重复裁切、内存限制、预览亮度与接缝刷新。未跑实体机或所有码流组合。日志位于 `local/pano-sea/{mac03,test03,worker03,ipad03}.log`。
+
+## PANO-04　本机交付与复核
+
+以干净的 `5fa35a1b` 为源码基准，包含 `fca56ecd`、`2cb75e50`、`81984f5e`。运行 `bash local/pano-sea/package`，借助 `scripts/bundle-app.sh release` 在本机验证目录生成 [Photons Studio Panorama Local.app](../../local/pano-sea/Photons%20Studio%20Panorama%20Local.app)。保留 0.4.5（6）本机标记和 ad hoc 签名。程序版本戳为 `5fa35a1`。未改动当前运行的本机版，未向正在使用的图库写入，未自动启动第二个主进程。要使用更新，可正常退出旧版后打开此包。回退时仍可打开原来 Applications 下的 Local 版。
+
+本次 `codesign --verify --deep --strict` 成功。主程序与 worker 的 UUID 均与 Release 一致，4 个工具签名、双语资源、14 份色表和 11 份 MTF 表验证通过。用包内的 worker 重跑上述 1470–1469 两次 TIFF 导出，尺寸、清单和纯黑像素统计均一致。日志见 `local/pano-sea/package.log`。没有在新版主窗口重新操作用户图库，未发布或推送。此项只提交记录，可用 `git log -1 --grep='^PANO-04 '` 定位。撤回记录不会删除本机产物。
