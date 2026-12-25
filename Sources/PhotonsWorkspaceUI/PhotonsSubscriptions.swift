@@ -19,7 +19,7 @@ public enum PhotonsBilling {
         }
         if marker == "0.4.4-2" || marker == "0.4.5-1" || marker == "0.4.5-2" { return false }
         #endif
-        if marker == "0.4.5-4" || marker == "0.4.5-6" {
+        if marker == "0.4.5-4" || marker == "0.4.5-6" || marker == "0.4.5-7" {
             return info["CFBundleIdentifier"] as? String != "com.leoaokma.photons"
         }
         return marker != "0.4.4-1" && marker != "0.4.5-3"
