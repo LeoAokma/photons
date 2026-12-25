@@ -5,8 +5,8 @@
 | 编号 | 范围 | 依赖 | 提交 |
 | --- | --- | --- | --- |
 | TF7-01 | Studio 0.4.5（7）构建配置、测试标记及验证 | 基线 | `8fcf5e1a` |
-| TF7-02 | macOS 归档、上传、分组 | TF7-01 | 本节所在提交 |
-| TF7-03 | iPad 归档、上传、分组 | TF7-01 | 待执行 |
+| TF7-02 | macOS 归档、上传、分组 | TF7-01 | `99388ea3` |
+| TF7-03 | iPad 归档、上传、分组 | TF7-01 | 本节所在提交 |
 
 ## TF7-01　版本和测试包范围
 
@@ -23,3 +23,22 @@
 - 本地验证的安装包 `.build/testflight-045-7/mac/Photons-Studio.pkg` 的 SHA-256 为 `db92766993bf284db717b466da047abd42abc758568a4849ee08ce74490220e7`。实际上传使用签名归档，`xcodebuild -exportArchive -archivePath .build/testflight-045-7/Photons-Studio-Mac-0.4.5-7.xcarchive -exportPath .build/testflight-045-7/macos-export -exportOptionsPlist local/testflight-035-26/macos-upload.plist` 于 2026-12-25 01:11:51 EST 返回 Upload succeeded 和 EXPORT SUCCEEDED，退出码 0。保留构建号并上传符号。
 - 在内置浏览器确认 [macOS 0.4.5（7）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/macos/4a76d0f2-ca80-4c9c-bebd-eda2b56b1468) 由 Processing 转为 Complete、Ready to Submit。在唯一启用的英文栏中保存中英双语 What to Test 并刷新回读，覆盖普通照片与切片的 HDR HEIF 10 位、切换 HDR 和 SDR、50% 缩放、移轴海面拼接及覆盖裁切。先加入 Developer Beta，再为 Private Beta 保留自动通知并提交 TestFlight 外测审核。按构建链接回读 DB 为 Testing，PB 为 Waiting for Review，尚未向外测开放。
 - 未安装 TestFlight 发行包，未改动测试成员、旧构建或正式上架状态。回退此报告无法撤销上传、审核或分组。与两份[上游导出修复 PR](upstream-export-prs-045-7.md)的合并状态无关。
+
+## TF7-03　iPad 归档、上传与测试组
+
+与 TF7-02 各自依赖 TF7-01 的干净源码 `8fcf5e1a`。运行 `xcodebuild archive`，项目 `Apps/iPad/PhotonsIPad.xcodeproj`，方案 `Photons iPad Preview`，Release 与 `Apps/iPad/Studio.xcconfig`，目标 `generic/platform=iOS`，手动发行签名，`PHOTONS_INCLUDE_BOSTON_SAMPLES=NO PHOTONS_OPEN_TESTFLIGHT=0.4.5-7 MARKETING_VERSION=0.4.5 CURRENT_PROJECT_VERSION=7`。
+
+- 本次 `python3 -B local/testflight-045-7/verify.py ios local/testflight-045-7` 及 `scripts/package-film-data.sh verify` 通过。核验显示名 Photons Studio、应用标识、0.4.5（7）、测试标记、Apple Distribution 签名、描述文件和 dSYM，主程序 UUID 为 `889EE08F-207D-31A7-BC5C-C7605E8F2133`。仅设备族 2，最低 iPadOS 18.0，无原始样片、dnglab 或 StoreKit 测试文件。14 份色彩表和 11 份 MTF 表通过核验，11 份 LCC 的 SHA-256 与 Mac 包及源码一致。
+- `xcodebuild -exportArchive -archivePath .build/testflight-045-7/Photons-Studio-iPad-0.4.5-7.xcarchive -exportPath .build/testflight-045-7/ios-export -exportOptionsPlist local/testflight-035-26/ios-upload.plist` 于 2026-12-25 01:11:43 EST 返回 Upload succeeded 和 EXPORT SUCCEEDED，退出码 0。保留构建号并上传符号。
+- 在内置浏览器确认 [iPad 0.4.5（7）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/ios/e9a24df0-8c9b-4118-a4e1-d31261331c6b) 由 Processing 转为 Complete、Ready to Submit。唯一启用的英文栏里保存并刷新回读中英双语 What to Test，包含移轴海面拼接、预览和导出裁切范围、HDR HEIC 10 位切片、接缝与 SDR。加入 Developer Beta，再为 Private Beta 保留自动通知并点击 Submit for Review。组内 iOS 条目对应 iPad 归档。
+
+### 2026-12-25 EST 分组回读
+
+按每行的构建链接和平台交叉核对，两个组的 Builds 列表显示如下。
+
+| 平台和构建 | [Developer Beta（6 人）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/80db453c-65e8-44c3-a63e-7a1e5f461aa9) | [Private Beta（1 人）](https://appstoreconnect.apple.com/teams/a2137f83-9ab5-439c-b535-cc9bbff7703c/apps/6835570029/testflight/groups/f5df1ef4-8e90-459a-9fb3-8b23a2f39624) |
+| --- | --- | --- |
+| macOS 0.4.5（7） | Testing | Waiting for Review |
+| iPad 0.4.5（7） | Testing | Testing |
+
+iPad 的两个组均已开放。未推断 Apple 审核方式，未实测 TestFlight 下载、真机 HDR 或测试者通知送达。未变更成员、撤下旧构建或提交正式上架。回退报告不会撤销 Apple 侧操作。
