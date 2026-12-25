@@ -7,7 +7,8 @@
 | HEIF-01 | Apple 增益图 HEIC 的主图按请求写入 8 或 10 位 | 基线 | `78c6c21d` |
 | HEIF-02 | Mac 切片沿用普通照片导出的编码设置 | HEIF-01 | `24422c97` |
 | HEIF-03 | 格式菜单标明 HEIF 和 HEIC 的关系 | 独立 | `3abcc124` |
-| HEIF-04 | 普通照片按指定百分比缩放一次 | 尺寸逻辑独立 | 本节所在提交 |
+| HEIF-04 | 普通照片按指定百分比缩放一次 | 尺寸逻辑独立 | `eb94ebc9` |
+| HEIF-05 | 记录独立本机版签名与 Release 文件回读 | HEIF-01 至 HEIF-04 | 本记录所在提交 |
 
 ## HEIF-01　普通照片和切片共用的 Apple 增益图编码器
 
@@ -48,3 +49,12 @@
 - 同一测试环境下 `swift test --disable-automatic-resolution --filter 'ExportSheetSizingTests|BatchExportTests|ExportMetadataTests|ExportPresetTests|ExportFileSizeEstimateTests|ExportSheetDraftPersistenceTests|SocialMediaSliceWindowTests/testSlice'` 通过 86/86（界面 24、导出 62），无跳过。另以 `xcrun xctest` 选跑 `PanoramaJobTests` 的覆盖裁切、条带渲染及 DNG/HDR/SDR 输出 3 项，全部通过。命令行新建临时图库引用 `small-rggb.dng`，用 Debug 版 `photonsctl export batch` 导出 100% 和 50% PNG，分别为 1020 × 1020 和 510 × 510。
 - 完整普通导出通过 `ExportSheetModel.run`、真实照片渲染器和批量编码，临时目录保存，回读后删除。使用同一 18774 × 8791 全景 DNG、内存中 +2 EV 测试显影、用户的 HEIC 10 位 P3 Apple 半尺寸增益图 85% 质量与 50% 尺寸。修改前渲染 9387 × 4396 后又缩到 4694 × 2198。修改后只为半尺寸增益图裁去右侧 1 像素，主图 9386 × 4396，文件属性和解码均为 10 位，增益图 4693 × 2198，回读亮度上限 2.10795。Release 版命令行复测同一小图为 1020 × 1020、510 × 510。`git diff --cached --check` 通过。
 - 可单独回退尺寸修复。未遍历所有百分比、RAW 解码比例和裁切组合，分级解码取整仍可能带来像素级误差。自定义照片渲染回调仍按原尺寸输入约定运行。未改线性 DNG 导出或移动端布局。
+
+## HEIF-05　本机版与 Release 验证
+
+合并验证 HEIF-01 至 HEIF-04，应用源码对应 `eb94ebc9`。此项只补充记录，单独回退不影响应用。以下为本轮验证，不计入上述测试数量。
+
+- 在 Mac 上运行 `swift build -c release --disable-automatic-resolution` 成功。使用 `PHOTONS_APP="$PWD/local/slice-heif/Photons Studio HEIF Local.app" scripts/bundle-app.sh release` 生成新目录。保留原先本机版 0.4.5 (6) 的测试标记和本地 ad hoc 签名。应用内版本标识为 `eb94ebc`，主程序和全景后台程序 UUID 均匹配本轮 Release 构建。
+- `codesign --verify --deep --strict`、`scripts/package-film-data.sh verify`、内置工具签名、合并与降噪程序的 SHA-256 清单、中英文资源比对通过。没有覆盖、关闭或切换用户原有的运行实例。此为本机验证包，未经公证，未上传发布。
+- 单独用 Release 的导出模块写入测试渐变，Apple、ISO RGB 和 ISO mono 三条增益图路径各自选择 8/10 位，6 个文件的主图属性和解码位深均与选择一致，辅助图存在。最终使用与应用相同的 Release 模块和包内资源重跑 HEIF-04 的普通照片完整写盘检查。50% 输出仍为 9386 × 4396、10 位、Display P3，Apple 增益图为 4693 × 2198，亮度上限约 2.108。
+- 上述文件验证由独立测试进程调用应用的真实导出模块。未操作用户图库中的显影设置，未以鼠标操作已打包应用。完整工程测试未全量运行。HEIF-01 中记载的 8 位 PSNR 失败仍保留。
