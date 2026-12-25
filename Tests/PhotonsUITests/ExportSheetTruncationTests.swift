@@ -71,7 +71,7 @@ final class ExportSheetTruncationTests: XCTestCase {
         return [
             // 常驻
             Cell("export.format", .label, "格式", weight: .medium),
-            Cell("export.format", .control, "HEIC"),
+            Cell("export.format", .control, "HEIF (HEIC)"),
             Cell("export.hdr.toneMapping", .label, "色调映射", weight: .medium),
             Cell("export.hdr.toneMapping", .control, "全局 / 无（硬截断）"),
             Cell("export.quality", .label, "质量", weight: .medium),

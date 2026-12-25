@@ -5,8 +5,8 @@
 | 编号 | 行为 | 依赖 | 提交 |
 | --- | --- | --- | --- |
 | HEIF-01 | Apple 增益图 HEIC 的主图按请求写入 8 或 10 位 | 基线 | `78c6c21d` |
-| HEIF-02 | Mac 切片沿用普通照片导出的编码设置 | HEIF-01 | 本节所在提交 |
-| HEIF-03 | 格式菜单标明 HEIF 和 HEIC 的关系 | 独立 | 待验证 |
+| HEIF-02 | Mac 切片沿用普通照片导出的编码设置 | HEIF-01 | `24422c97` |
+| HEIF-03 | 格式菜单标明 HEIF 和 HEIC 的关系 | 独立 | 本节所在提交 |
 
 ## HEIF-01　普通照片和切片共用的 Apple 增益图编码器
 
@@ -30,3 +30,10 @@
 - 本轮用与 HEIF-01 相同的语言和 RAW 测试环境运行 `swift test --disable-automatic-resolution --filter 'SocialMediaSliceWindowTests|ExportSheetModelTests|ExportSheetDraftPersistenceTests|OutputModeAndLibraryTests|ExportSizeAndWatermarkTests'`，47 项全部通过，无跳过。检查了两种模式的实际窗口截图。该项只改 Mac 界面，回退恢复原切片初始值，不影响 HEIF-01 的编码修复、图库和普通照片草稿。
 - 本机额外验证使用独立目录 `local/slice-heif/paired`，以只读方式打开反馈中的全景 DNG，按中性显影和普通导出的已存编码设置运行 Mac 切片窗口模型。初始表单自动选中 HEIC、10 位、Display P3、85% 和 Apple 半尺寸增益图。手动将输出改到测试目录，确认后 ImageIO 逐张回读，3 张 3000 × 4000 切片主图属性和解码均为 10 位，Apple 增益图 1500 × 2000，Core Image 读到的亮度上限均为 1.62987。原目录文件未写入。
 - 同一 DNG 经普通照片渲染与编码，长边设为 4104。中性显影的线性峰值 0.740，触发普通导出的原有 SDR 回退，结果为 10 位 P3，无增益图。只在内存中将曝光提高 2 EV 后，峰值 2.959，按现有算法提示亮度上限裁至 1.646，结果为 10 位 P3，带 2052 × 961 的 Apple 增益图，回读亮度上限 1.64571。未复刻用户的图库编辑。普通照片保留原有低亮度回退，切片仍会给暗片写入全组共用的增益图。未覆盖其他操作系统。测试原片、文件和临时探针未纳入提交。`git diff --cached --check` 通过。
+
+## HEIF-03　统一格式菜单的显示名称
+
+`Sources/PhotonsUI/ExportSheet.swift` 将 Mac 普通照片和切片共用的 HEIC 菜单项显示为「HEIF (HEIC)」，方便按 HEIF 查找。保留 `heic` 格式标识、编码器筛选、预设和 .heic 扩展名。同步 `README.md` 和 `Tests/PhotonsUITests/ExportSheetTruncationTests.swift` 的文本宽度用例。独立于前两项，可单独回退，已有文件及其关联不变。
+
+- 本轮同一测试环境下运行 `swift test --disable-automatic-resolution --filter 'ExportSheetTruncationTests|ExportSheetModelTests|ExportSizeAndWatermarkTests|SocialMediaSliceWindowTests/testSlice'`，41 项全部通过，无跳过。`git diff --cached --check` 通过。
+- 在 Mac 实际渲染中英文普通导出与切片表单。四张截图的 HEIF (HEIC) 菜单均完整显示，增益图选项下可见 8 位和 10 位，当前草稿选中 10 位。中文普通照片和切片的截图在本机 `local/slice-heif/final`，不进仓库。英文普通照片的尺寸行另有文字重叠，英文目录等长标签会省略，均未改动。未测试其他系统版本或更改 iPad 菜单。

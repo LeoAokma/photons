@@ -1531,7 +1531,8 @@ public struct ExportSheetView: View {
                 })) {
                     if model.allowsLinearDNG && model.hdrEnabled {Text(L10n.tr("edc6e86229fa")).tag("dng")}
                     ForEach(model.availableFormats.filter { !model.hdrEnabled || !$0.hdrKinds.isEmpty }, id: \.self) { format in
-                        Text(format.rawValue.uppercased()).tag(format.rawValue)
+                        Text(verbatim: format == .heic ? "HEIF (HEIC)" : format.rawValue.uppercased())
+                            .tag(format.rawValue)
                     }
                 }
                 .pickerStyle(.menu)
