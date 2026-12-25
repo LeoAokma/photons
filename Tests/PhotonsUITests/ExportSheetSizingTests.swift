@@ -1,4 +1,5 @@
 import XCTest
+import ImageIO
 import PhotonsCore
 @testable import PhotonsExport
 @testable import PhotonsUI
@@ -205,6 +206,45 @@ final class ExportSheetSizingTests: XCTestCase {
     }
 
     // MARK: - 206 MP readout
+
+    func testPhotoBatchAppliesPercentOnceBeforeHalfSizeGainMapTrim() async throws {
+        let native = ImageSize(width: 402, height: 242)
+        let source = scratch.appendingPathComponent("source.png")
+        let pixels = [Float16](repeating: 1, count: native.width * native.height * 4)
+        let image = DisplayImage(width: native.width, height: native.height, rgba: pixels,
+                                 primaries: .sRGB, bitDepth: 8)
+        try Exporter.write(image, to: source, options: .init(format: .png))
+        var edit = EditModel.neutral
+        edit.light.exposure = 2
+        for (percent, cap, hdr, width, height) in [(50, true, true, 200, 120),
+                                                   (50, true, false, 201, 121),
+                                                   (150, false, false, 603, 363),
+                                                   (150, true, false, 402, 242)] {
+            let sheet = model()
+            sheet.outputDirectory = scratch
+            sheet.preset = ExportPreset(format: hdr ? .heic : .png, bitDepth: hdr ? 10 : 8,
+                colorSpace: .displayP3, hdr: HDRExport(enabled: hdr, gainMap: .apple, halfSize: true),
+                sizingMode: .percent, noUpscale: cap, percent: percent, metadataLevel: .none)
+            let name = "test-\(percent)-\(cap)-\(hdr)"
+            let item = ExportItem(id: name, name: name, edit: edit, sourceURL: source)
+            XCTAssertEqual(sheet.predictedSizeText(native: native), "\(width)×\(height)")
+            sheet.run(items: [item])
+            let deadline = Date().addingTimeInterval(30)
+            while sheet.phase == .running && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            let row = try XCTUnwrap(sheet.rows.first)
+            let url = try XCTUnwrap(sheet.writtenURLs.first, row.detail)
+            let io = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+            let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(io, 0, nil))
+            XCTAssertEqual(decoded.width, width, name)
+            XCTAssertEqual(decoded.height, height, name)
+            XCTAssertEqual(row.pixelSize, ImageSize(width: width, height: height))
+            XCTAssertFalse(row.warnings.contains { $0.contains("resampled to") })
+            if hdr {
+                XCTAssertEqual(decoded.bitsPerComponent, 10)
+                XCTAssertNotNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(io, 0, kCGImageAuxiliaryDataTypeHDRGainMap))
+            }
+        }
+    }
 
     /// Single selection: the MP line is `w·h / 1e6` at one decimal, from the predicted output.
     func testMegapixelsForASinglePicture() {

@@ -187,15 +187,20 @@ public enum BatchExporter {
     /// A fixed worker count for callers such as the single-item panorama exporter.
     public static func run(items: [ExportItem], preset: ExportPreset, outputDirectory: URL,
                            concurrency: Int, cancel: CancellationToken? = nil,
+                           rendererAppliesPercent: Bool = false,
                            render: @escaping (ExportItem, ExportPreset) throws -> DisplayImage)
         -> BatchExportReport {
         run(items: items, preset: preset, outputDirectory: outputDirectory,
-            concurrencyLimit: { concurrency }, cancel: cancel, render: render)
+            concurrencyLimit: { concurrency }, cancel: cancel,
+            rendererAppliesPercent: rendererAppliesPercent, render: render)
     }
 
     /// Recheck the budget between images so a long batch can yield capacity under pressure
     /// and resume parallel rendering when conditions improve.
     ///
+    /// - Parameter rendererAppliesPercent: Set when the renderer has already applied
+    ///   the percentage to the cropped original. Full-size renderers (including the
+    ///   panorama worker) leave the percentage calculation to the batch.
     /// - Parameter render: `(item, preset)` → pixels, rendered at `preset.longEdge` when it is set.
     ///   The engine resamples if the closure ignored the hint (a safety net, not the normal path:
     ///   rendering at the right scale is cheaper and sharper than rendering big and shrinking).
@@ -204,6 +209,7 @@ public enum BatchExporter {
                            outputDirectory: URL,
                            concurrencyLimit: @escaping @Sendable () -> Int = { defaultConcurrency },
                            cancel: CancellationToken? = nil,
+                           rendererAppliesPercent: Bool = false,
                            render: @escaping (ExportItem, ExportPreset) throws -> DisplayImage)
         -> BatchExportReport {
 
@@ -233,6 +239,7 @@ public enum BatchExporter {
                 collector.enter()
                 let outcome = exportOne(item: item, index: index, preset: preset,
                                         directory: outputDirectory, allocator: allocator,
+                                        rendererAppliesPercent: rendererAppliesPercent,
                                         cancel: cancel, render: render)
                 collector.leave(outcome)
                 highestLimit.withLock { highest in
@@ -263,6 +270,7 @@ public enum BatchExporter {
                                   preset: ExportPreset,
                                   directory: URL,
                                   allocator: OutputNameAllocator,
+                                  rendererAppliesPercent: Bool,
                                   cancel: CancellationToken? = nil,
                                   render: (ExportItem, ExportPreset) throws -> DisplayImage)
         -> BatchExportOutcome {
@@ -329,7 +337,7 @@ public enum BatchExporter {
                     }
                 }
             case .percent:
-                if let percent = preset.percent {
+                if !rendererAppliesPercent, let percent = preset.percent {
                     let current = max(rendered.width, rendered.height)
                     let effective = preset.noUpscale ? min(percent, 100) : percent
                     let longEdge = max(1, Int((Double(current)

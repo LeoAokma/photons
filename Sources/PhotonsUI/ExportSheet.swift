@@ -1032,6 +1032,8 @@ public final class ExportSheetModel {
         // rows' sizes must describe the preset the files were actually written with.
         let preset = effectivePreset
         let directory = directoryAccess.url
+        // UIExportRenderer applies preset.renderScale to the crop in the render graph.
+        let rendererAppliesPercent = renderer == nil
         let sourceAccess = items.flatMap { [$0.sourceURL, $0.originalDirectory ?? $0.sourceURL?.deletingLastPathComponent()].compactMap { $0 } }.map { FileAccessStore.shared.access(to: $0) }
         // 161 §5 — what a successful run remembers. The draft is the *run's* snapshot, so a field
         // the user changes after the report appears cannot leak into "last used".
@@ -1049,6 +1051,7 @@ public final class ExportSheetModel {
                                            outputDirectory: directory,
                                            concurrencyLimit: { ProcessingPreferences.batchExportConcurrency },
                                            cancel: token,
+                                           rendererAppliesPercent: rendererAppliesPercent,
                                            render: render)
             DispatchQueue.main.async { self?.finish(with: report) }
         }

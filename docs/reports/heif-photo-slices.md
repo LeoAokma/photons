@@ -6,7 +6,8 @@
 | --- | --- | --- | --- |
 | HEIF-01 | Apple 增益图 HEIC 的主图按请求写入 8 或 10 位 | 基线 | `78c6c21d` |
 | HEIF-02 | Mac 切片沿用普通照片导出的编码设置 | HEIF-01 | `24422c97` |
-| HEIF-03 | 格式菜单标明 HEIF 和 HEIC 的关系 | 独立 | 本节所在提交 |
+| HEIF-03 | 格式菜单标明 HEIF 和 HEIC 的关系 | 独立 | `3abcc124` |
+| HEIF-04 | 普通照片按指定百分比缩放一次 | 尺寸逻辑独立 | 本节所在提交 |
 
 ## HEIF-01　普通照片和切片共用的 Apple 增益图编码器
 
@@ -37,3 +38,13 @@
 
 - 本轮同一测试环境下运行 `swift test --disable-automatic-resolution --filter 'ExportSheetTruncationTests|ExportSheetModelTests|ExportSizeAndWatermarkTests|SocialMediaSliceWindowTests/testSlice'`，41 项全部通过，无跳过。`git diff --cached --check` 通过。
 - 在 Mac 实际渲染中英文普通导出与切片表单。四张截图的 HEIF (HEIC) 菜单均完整显示，增益图选项下可见 8 位和 10 位，当前草稿选中 10 位。中文普通照片和切片的截图在本机 `local/slice-heif/final`，不进仓库。英文普通照片的尺寸行另有文字重叠，英文目录等长标签会省略，均未改动。未测试其他系统版本或更改 iPad 菜单。
+
+## HEIF-04　普通照片只应用一次百分比缩放
+
+沿用已存的 50% 预设运行完整普通导出时，发现 Mac 和命令行照片渲染器都已按原图的裁切范围计算缩放，随后批量写入又把百分比乘到了渲染结果上。缩小和放大各做两次，也会额外采样线性 HDR 画面。此项尺寸修复与位深独立。10 位 Apple 增益图验证使用了 HEIF-01 的编码修复。
+
+- `Sources/PhotonsExport/BatchExport.swift` 为固定及动态并发两种入口增加 `rendererAppliesPercent`，默认为关闭。`Sources/PhotonsUI/ExportSheet.swift` 的默认渲染器及 `Sources/photonsctl/export.swift` 明确声明已应用百分比。长边、原尺寸、半尺寸增益图的最终偶数裁切保持原有行为。自定义渲染器和全景后台进程默认仍由批量写入端应用百分比。切片的画布和尺寸计算不经过此分支。
+- `Tests/PhotonsUITests/ExportSheetSizingTests.swift` 新增 `testPhotoBatchAppliesPercentOnceBeforeHalfSizeGainMapTrim`。修复前，402 × 242 的图像按 50% 导出得到 100 × 60 的 HDR HEIC 或 101 × 61 的 SDR PNG，允许放大时 150% 得到 905 × 545，11 个断言失败。修复后分别为 200 × 120、201 × 121 和 603 × 363。禁止放大时维持原尺寸。预测、结果行和文件解码尺寸逐项比对，10 位 HEIC 的 Apple 增益图也已回读。
+- 同一测试环境下 `swift test --disable-automatic-resolution --filter 'ExportSheetSizingTests|BatchExportTests|ExportMetadataTests|ExportPresetTests|ExportFileSizeEstimateTests|ExportSheetDraftPersistenceTests|SocialMediaSliceWindowTests/testSlice'` 通过 86/86（界面 24、导出 62），无跳过。另以 `xcrun xctest` 选跑 `PanoramaJobTests` 的覆盖裁切、条带渲染及 DNG/HDR/SDR 输出 3 项，全部通过。命令行新建临时图库引用 `small-rggb.dng`，用 Debug 版 `photonsctl export batch` 导出 100% 和 50% PNG，分别为 1020 × 1020 和 510 × 510。
+- 完整普通导出通过 `ExportSheetModel.run`、真实照片渲染器和批量编码，临时目录保存，回读后删除。使用同一 18774 × 8791 全景 DNG、内存中 +2 EV 测试显影、用户的 HEIC 10 位 P3 Apple 半尺寸增益图 85% 质量与 50% 尺寸。修改前渲染 9387 × 4396 后又缩到 4694 × 2198。修改后只为半尺寸增益图裁去右侧 1 像素，主图 9386 × 4396，文件属性和解码均为 10 位，增益图 4693 × 2198，回读亮度上限 2.10795。Release 版命令行复测同一小图为 1020 × 1020、510 × 510。`git diff --cached --check` 通过。
+- 可单独回退尺寸修复。未遍历所有百分比、RAW 解码比例和裁切组合，分级解码取整仍可能带来像素级误差。自定义照片渲染回调仍按原尺寸输入约定运行。未改线性 DNG 导出或移动端布局。

@@ -182,7 +182,8 @@ func cmdExportBatch(_ a: Args) throws {
     let requested = exportFlag("--concurrency").flatMap(Int.init).map { min(max($0, 1), 2) }
     let t0 = CFAbsoluteTimeGetCurrent()
     let report = BatchExporter.run(items: items, preset: preset, outputDirectory: outDir,
-                                   concurrencyLimit: { requested ?? BatchExporter.defaultConcurrency }, render: renderer)
+                                   concurrencyLimit: { requested ?? BatchExporter.defaultConcurrency },
+                                   rendererAppliesPercent: true, render: renderer)
     let wall = CFAbsoluteTimeGetCurrent() - t0
 
     // MARK: report
