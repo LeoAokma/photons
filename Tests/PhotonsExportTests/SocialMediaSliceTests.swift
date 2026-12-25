@@ -55,7 +55,7 @@ final class SocialMediaSliceTests: XCTestCase {
         XCTAssertThrowsError(try SliceLayout.plan(size: .init(width: 1000, height: 1000), settings: settings))
     }
 
-    private func frame(width: Int = 240, height: Int = 120) -> DisplayImage {
+    private func frame(width: Int = 240, height: Int = 120, primaries: OutputPrimaries = .sRGB) -> DisplayImage {
         var pixels = [Float16](repeating: 1, count: width * height * 4)
         for y in 0..<height {
             for x in 0..<width {
@@ -66,7 +66,7 @@ final class SocialMediaSliceTests: XCTestCase {
                 pixels[o] = v; pixels[o+1] = v; pixels[o+2] = v
             }
         }
-        return LinearPixels(width: width, height: height, rgba: pixels, primaries: .sRGB)
+        return LinearPixels(width: width, height: height, rgba: pixels, primaries: primaries)
             .displaySDR(bitDepth: 8, toneMap: .global)
     }
 
@@ -126,6 +126,39 @@ final class SocialMediaSliceTests: XCTestCase {
         XCTAssertEqual(settings.quality, 19)
         XCTAssertEqual(settings.dynamicRange, .hdr)
         XCTAssertEqual(try JSONDecoder().decode(SliceSettings.self, from: JSONEncoder().encode(settings)), settings)
+    }
+
+    @available(macOS 14.1, *)
+    func testAppleHEICPreservesRequestedDepthInPhotosAndEverySlice() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("pano.dng")
+        let layout = SliceLayout(count: 2, tileWidth: 128, tileHeight: 96, photoWidth: 160, photoHeight: 80, x: 48, y: 8)
+        let image = frame(width: 160, height: 80, primaries: .displayP3)
+        for depth in [8, 10] {
+            var settings = SliceSettings()
+            settings.exportPreset = ExportPreset(format: .heic, quality: 0.85, bitDepth: depth,
+                colorSpace: .displayP3, hdr: HDRExport(gainMap: .apple, halfSize: true), metadataLevel: .none)
+            let group = try PreparedSlices(photo: image, layout: layout, settings: settings)
+            let files = try SocialMediaSliceExporter.write(group: group, source: source, settings: settings,
+                to: directory.appendingPathComponent("tiles-\(depth)"))
+            let photo = directory.appendingPathComponent("photo-\(depth).heic")
+            try Exporter.write(image, to: photo, options: settings.exportPreset.exportOptions)
+            XCTAssertEqual(files.count, 2)
+            for file in [photo] + files {
+                let io = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+                let info = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(io, 0, nil) as? [CFString: Any])
+                XCTAssertEqual(info[kCGImagePropertyDepth] as? Int, depth, file.lastPathComponent)
+                XCTAssertEqual(try XCTUnwrap(CGImageSourceCreateImageAtIndex(io, 0, nil)).bitsPerComponent, depth)
+                XCTAssertEqual(info[kCGImagePropertyProfileName] as? String, "Display P3")
+                let aux = try XCTUnwrap(CGImageSourceCopyAuxiliaryDataInfoAtIndex(io, 0,
+                    kCGImageAuxiliaryDataTypeHDRGainMap) as? [CFString: Any])
+                let description = try XCTUnwrap(aux[kCGImageAuxiliaryDataInfoDataDescription] as? [String: Any])
+                XCTAssertEqual(description["Width"] as? Int, (file == photo ? image.width : layout.tileWidth) / 2)
+                let expected = file == photo ? 4 : group.headroom
+                XCTAssertEqual(try XCTUnwrap(GainMapHEIC.readHeadroom(at: file)), expected, accuracy: 0.01)
+            }
+        }
     }
 
     func testEveryAvailableContainerAndHDRKindWritesActualTiles() throws {
