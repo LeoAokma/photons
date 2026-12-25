@@ -24,6 +24,10 @@ public enum ExportDraftPersistence {
     /// Versioned key so a future schema writes beside this blob instead of over it.
     public static let storageKey = "photons.export.draft.v1"
 
+    static func tabKey(hdr: Bool) -> String {
+        "photons.exportTab.\(hdr ? "hdr" : "sdr").v1"
+    }
+
     // MARK: shape
 
     /// The whole remembered draft. The directory is stored as a path because `UserDefaults`/JSON have
@@ -58,6 +62,21 @@ public enum ExportDraftPersistence {
     public protocol Store: AnyObject {
         func exportDraftData(forKey key: String) -> Data?
         func setExportDraftData(_ data: Data?, forKey key: String)
+    }
+
+    /// Slice windows start with the photo recipes. Each sheet edits a private copy
+    /// until confirmation, including the inactive tab. Linear DNG is photo-only.
+    final class SliceDrafts: Store {
+        private var values: [String: Data] = [:]
+
+        init(copying store: Store) {
+            for key in [storageKey, tabKey(hdr: true), tabKey(hdr: false)] {
+                values[key] = store.exportDraftData(forKey: key)
+            }
+        }
+
+        func exportDraftData(forKey key: String) -> Data? { values[key] }
+        func setExportDraftData(_ data: Data?, forKey key: String) { values[key] = data }
     }
 
     // MARK: read / write

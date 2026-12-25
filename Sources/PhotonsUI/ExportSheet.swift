@@ -358,22 +358,41 @@ public final class ExportSheetModel {
     private var sdrTabPreset: ExportPreset?
     private var hdrTabDNG = false
 
+    /// Only encoding follows the photo tab. Keep the slice group's destination,
+    /// dimensions, privacy choices, watermark and naming when switching ranges.
+    func slicePreset(_ base: ExportPreset, using recipe: ExportPreset, hdr: Bool) -> ExportPreset {
+        var result = base
+        let source = availableFormats.contains(recipe.format) ? recipe : SliceSettings().exportPreset
+        result.format = source.format
+        result.quality = source.quality
+        result.tiffCompression = source.tiffCompression
+        result.colorSpace = source.colorSpace
+        result.sdrToneMapping = hdr ? source.sdrToneMapping : .standard
+        result.hdr = hdr ? source.hdr ?? HDRExport() : HDRExport(enabled: false)
+        if hdr && !result.isHDR { result.hdrKind = result.format.defaultHDRKind }
+        result.bitDepth = result.format.hdrTransferBitDepth(for: result.hdrKind)
+            ?? result.format.clampedBitDepth(source.bitDepth)
+        return result
+    }
+
     /// Each output mode retains its own format, sizing, colour and destination rules.
     public func selectOutputTab(hdr: Bool) {
         let currentHDR = hdrEnabled || usesLinearDNG
         guard hdr != currentHDR else { return }
         rememberOutputTab()
+        let next: ExportPreset
         if hdr {
-            preset = hdrTabPreset ?? Self.defaultPreset
+            next = hdrTabPreset ?? Self.defaultPreset
             usesLinearDNG = allowsLinearDNG && hdrTabDNG
         } else {
             var initial = preset
             initial.hdr = HDRExport(enabled: false)
             initial.colorSpace = initial.format == .tiff ? .rec2020 : .displayP3
             initial.sdrToneMapping = .standard
-            preset = sdrTabPreset ?? initial
+            next = sdrTabPreset ?? initial
             usesLinearDNG = false
         }
+        preset = isSliceExport ? slicePreset(preset, using: next, hdr: hdr) : next
         hdrPreferredKinds[preset.format] = preset.hdrKind == .none ? preset.format.defaultHDRKind : preset.hdrKind
         setHDR(hdr)
         if !hdr { preset.sdrToneMapping = .standard }
@@ -390,7 +409,7 @@ public final class ExportSheetModel {
         }
         else { sdrTabPreset = preset }
         ExportDraftPersistence.save(preset: preset, outputDirectory: outputDirectory,
-                                    to: draftStore, key: "photons.exportTab.\(hdr ? "hdr" : "sdr").v1")
+                                    to: draftStore, key: ExportDraftPersistence.tabKey(hdr: hdr))
     }
     public var selectionCount: Int = 0 {
         didSet { resetFinishedReportAfterConfigurationChange() }
@@ -481,8 +500,8 @@ public final class ExportSheetModel {
         self.presetNames = store.names
         self.draftNotice = notice
         hdrTabDNG = draftStore.exportDraftData(forKey:"photons.exportTab.dng.v1")?.first == 1
-        if case .draft(let draft) = ExportDraftPersistence.recall(from: draftStore, key: "photons.exportTab.hdr.v1") { hdrTabPreset = draft.preset }
-        if case .draft(let draft) = ExportDraftPersistence.recall(from: draftStore, key: "photons.exportTab.sdr.v1") { sdrTabPreset = draft.preset }
+        if case .draft(let draft) = ExportDraftPersistence.recall(from: draftStore, key: ExportDraftPersistence.tabKey(hdr: true)) { hdrTabPreset = draft.preset }
+        if case .draft(let draft) = ExportDraftPersistence.recall(from: draftStore, key: ExportDraftPersistence.tabKey(hdr: false)) { sdrTabPreset = draft.preset }
     }
 
     /// The factory draft (161 §1/§9): the picture's **own** size, quality 0.85, HEIC + HDR gain map +
@@ -1410,7 +1429,9 @@ public struct ExportSheetView: View {
                 rowID: "export.slices.range",
                 label: { rowLabel(L10n.tr("slices.dynamicRange")) },
                 control: {
-                    Picker(L10n.tr("slices.dynamicRange"), selection: hdrEnabledBinding) {
+                    Picker(L10n.tr("slices.dynamicRange"), selection: Binding(
+                        get: { model.hdrEnabled }, set: { model.selectOutputTab(hdr: $0) }
+                    )) {
                         Text("HDR").tag(true).disabled(model.availableHDRKinds.isEmpty)
                         Text("SDR").tag(false)
                     }

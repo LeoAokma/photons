@@ -70,6 +70,118 @@ final class SocialMediaSliceWindowTests: XCTestCase {
         XCTAssertGreaterThan(GainMapHEIC.peak(of: try XCTUnwrap(rendered.linear)), 2)
     }
 
+    func testSliceAndPhotoPresetsOfferTheSameHEICDepths() throws {
+        let store = ExportSheetFooterTests.MemoryDraftStore()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let presets = ExportPresetStore(directory: root)
+        let photo = ExportSheetModel(presetStore: presets, draftStore: store)
+        let initial = SocialMediaSliceModel(items: [], photoDrafts: store, hdrPreview: true).settings.exportPreset
+        XCTAssertEqual(initial.format, photo.preset.format)
+        XCTAssertEqual(initial.bitDepth, photo.preset.bitDepth)
+        let slices = ExportSheetModel(preset: initial, presetStore: presets, draftStore: store)
+        slices.configureSlices(sources: [root.appendingPathComponent("photo.dng")],
+                               tileSize: .init(width: 3000, height: 4000), count: 3)
+        for depth in [8, 10] {
+            photo.selectFormat(.heic)
+            photo.setHDRKind(.gainMap)
+            photo.selectBitDepth(depth)
+            let name = "HEIC-\(depth)"
+            XCTAssertTrue(photo.savePreset(named: name))
+            slices.selectFormat(.jpeg)
+            XCTAssertEqual(slices.bitDepths, [8])
+            slices.loadPreset(named: name)
+            XCTAssertNil(slices.presetError)
+            XCTAssertEqual(slices.bitDepths, [8, 10])
+            XCTAssertEqual(slices.effectivePreset.exportOptions.bitDepth, depth)
+            for kind in [HDRKind.pq, .hlg, .gainMap] {
+                for sheet in [photo, slices] {
+                    sheet.setHDRKind(kind)
+                    sheet.selectBitDepth(8)
+                    XCTAssertEqual(sheet.bitDepths, kind == .gainMap ? [8, 10] : [10])
+                    XCTAssertEqual(try sheet.effectivePreset.validated().effectiveBitDepth, kind == .gainMap ? 8 : 10)
+                }
+            }
+        }
+    }
+
+    func testSliceWindowInheritsOnlyPhotoEncodingAndIsolatesBothRanges() async throws {
+        _ = NSApplication.shared
+        let store = ExportSheetFooterTests.MemoryDraftStore()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let source = root.appendingPathComponent("pano.dng")
+        let item = ExportItem(id: "pano", name: "pano", sourceURL: source)
+        let photo = ExportSheetModel(draftStore: store)
+        photo.selectOutputTab(hdr: false) // Leaves an older 8-bit HDR tab behind.
+        photo.selectFormat(.jpeg)
+        photo.setQuality(0.95)
+        photo.selectOutputTab(hdr: true)
+        photo.preset = ExportPreset(format: .heic, longEdge: 2048, quality: 0.85, bitDepth: 10,
+            colorSpace: .displayP3, hdr: HDRExport(gainMap: .apple, halfSize: true), writeXMP: true,
+            nameTemplate: "photo-{seq}", ppi: 300, subfolder: "private", watermarkText: "photo")
+        photo.outputDirectory = root.appendingPathComponent("Exports")
+        photo.saveDraftOnClose()
+        let snapshot = store.values
+
+        let model = SocialMediaSliceModel(items: [item], photoDrafts: store, hdrPreview: true)
+        let window = TestWindows.make(contentRect: NSRect(x: 0, y: 0, width: 880, height: 680),
+                                      styleMask: [.titled], backing: .buffered, defer: false)
+        model.window = window
+        model.preparing = false
+        model.sizes[item.id] = .init(width: 6000, height: 3000)
+        defer { model.close(); window.close() }
+        TestWindows.show(window, key: true)
+        let initial = model.settings
+        XCTAssertEqual(initial.exportPreset.format, .heic)
+        XCTAssertEqual(initial.exportPreset.bitDepth, 10)
+        XCTAssertEqual(initial.exportPreset.hdr, photo.preset.hdr)
+        XCTAssertEqual(initial.exportPreset.colorSpace, photo.preset.colorSpace)
+        XCTAssertEqual(initial.exportPreset.quality, 0.85)
+        XCTAssertEqual(initial.exportPreset.metadataLevel, .none)
+        XCTAssertFalse(initial.exportPreset.writeXMP)
+        XCTAssertNil(initial.exportPreset.ppi)
+        XCTAssertTrue(initial.exportPreset.watermarkText.isEmpty)
+        XCTAssertTrue(initial.exportPreset.subfolder.isEmpty)
+        model.requestExport()
+        let options = try XCTUnwrap(model.exportOptions)
+        XCTAssertEqual(options.outputDirectory.standardizedFileURL, root.standardizedFileURL)
+        XCTAssertEqual(options.preset.destination, .sourceFolder)
+        XCTAssertEqual(options.preset.sizingMode, .none)
+        XCTAssertNil(options.preset.longEdge)
+        XCTAssertEqual(options.bitDepths, [8, 10])
+        XCTAssertEqual(options.effectivePreset.effectiveBitDepth, 10)
+        XCTAssertEqual(options.sliceOutputExample?.lastPathComponent, "pano_slice_001.heic")
+        options.preset.destination = .chosenFolder
+        options.preset.watermarkText = "slice"
+        options.selectOutputTab(hdr: false)
+        XCTAssertEqual(options.preset.format, .jpeg)
+        XCTAssertEqual(options.bitDepths, [8])
+        XCTAssertEqual(options.preset.quality, 0.95)
+        XCTAssertFalse(options.effectivePreset.isHDR)
+        options.selectFormat(.png)
+        options.selectBitDepth(16)
+        options.selectOutputTab(hdr: true)
+        XCTAssertEqual(options.effectivePreset.effectiveBitDepth, 10)
+        XCTAssertEqual(options.preset.hdr, photo.preset.hdr)
+        XCTAssertEqual(options.preset.destination, .chosenFolder)
+        XCTAssertEqual(options.preset.watermarkText, "slice")
+        XCTAssertEqual(options.preset.metadataLevel, .none)
+        options.selectBitDepth(8)
+        options.selectOutputTab(hdr: false)
+        XCTAssertEqual(options.effectivePreset.effectiveBitDepth, 16)
+        options.onClose?()
+        XCTAssertEqual(model.settings, initial)
+        try await Task.sleep(for: .milliseconds(400))
+        model.requestExport()
+        let reopened = try XCTUnwrap(model.exportOptions)
+        XCTAssertEqual(reopened.preset.bitDepth, 10)
+        reopened.selectOutputTab(hdr: false)
+        XCTAssertEqual(reopened.preset.format, .jpeg)
+        reopened.onClose?()
+        XCTAssertEqual(store.values, snapshot)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+
     func testWindowLoadsSelectedPhotosKeepsPerPhotoFillAndRendersLayout() async throws {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("photons-slice-ui-\(UUID())")
@@ -130,11 +242,22 @@ final class SocialMediaSliceWindowTests: XCTestCase {
             options.outputDirectory = parent
             options.preset.destination = .chosenFolder
             let format: ExportFormat = mode == .hdr ? .heic : .png
-            options.setHDR(mode == .hdr)
+            options.selectOutputTab(hdr: mode == .hdr)
+            if mode == .hdr {
+                options.selectFormat(.jpeg)
+                XCTAssertEqual(options.bitDepths, [8])
+                try await Task.sleep(for: .milliseconds(200))
+            }
             options.selectFormat(format)
             options.setQuality(0.48)
             options.preset.colorSpace = .displayP3
-            if mode == .sdr { options.selectBitDepth(16) }
+            if mode == .hdr {
+                options.setHDRKind(.gainMap)
+                options.hdrGainMap = .apple
+                XCTAssertEqual(options.bitDepths, [8, 10])
+            }
+            let depth = mode == .hdr ? 10 : 16
+            options.selectBitDepth(depth)
             XCTAssertEqual(controller.model.previewMode, mode)
             try await Task.sleep(for: .milliseconds(400))
             let form = try XCTUnwrap(sheet.contentView)
@@ -172,6 +295,7 @@ final class SocialMediaSliceWindowTests: XCTestCase {
             let manifest = try JSONDecoder().decode(SliceManifest.self, from: Data(contentsOf: output.appendingPathComponent("slices.json")))
             XCTAssertEqual(manifest.settings.dynamicRange, mode)
             XCTAssertEqual(manifest.settings.exportPreset.colorSpace, .displayP3)
+            XCTAssertEqual(manifest.settings.exportPreset.bitDepth, depth)
             XCTAssertEqual(manifest.settings.quality, 48)
             XCTAssertEqual(manifest.files.count, controller.model.layout?.count)
             XCTAssertEqual(manifest.hdr != nil, mode == .hdr)
@@ -183,7 +307,10 @@ final class SocialMediaSliceWindowTests: XCTestCase {
                 let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(io, 0, nil) as? [CFString: Any])
                 XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 1800)
                 XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 2400)
-                XCTAssertEqual(properties[kCGImagePropertyDepth] as? Int, mode == .hdr ? 8 : 16)
+                XCTAssertEqual(properties[kCGImagePropertyDepth] as? Int, depth)
+                if mode == .hdr {
+                    XCTAssertNotNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(io, 0, kCGImageAuxiliaryDataTypeHDRGainMap))
+                }
                 XCTAssertEqual(properties[kCGImagePropertyProfileName] as? String, "Display P3")
             }
         }
@@ -230,6 +357,7 @@ final class SocialMediaSliceWindowTests: XCTestCase {
         options.preset.destination = .chosenFolder
         options.outputDirectory = directory
         options.setHDR(false)
+        options.selectFormat(.jpeg)
         options.onExportRequest?()
         XCTAssertNotNil(options.errorText)
         XCTAssertTrue(model.exportOptions === options)

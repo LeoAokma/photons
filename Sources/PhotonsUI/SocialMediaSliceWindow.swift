@@ -38,6 +38,7 @@ final class SocialMediaSliceModel: ObservableObject {
     private var optionsWindow: NSWindow?
     private let sections = ExportSectionCollapseStore.memory([ExportSheetView.colourSection: true])
     private var chosenParent: URL?
+    private var drafts: ExportDraftPersistence.Store
     @Published private(set) var exportOptions: ExportSheetModel?
     weak var window: NSWindow?
     @Published var currentIndex = 0
@@ -61,7 +62,10 @@ final class SocialMediaSliceModel: ObservableObject {
     private var closed = false
     private var previewFrames: [String: DisplayImage] = [:]
 
-    init(items: [ExportItem]) {
+    init(items: [ExportItem], photoDrafts: ExportDraftPersistence.Store = UserDefaults.standard,
+         hdrPreview: Bool = ProcessingPreferences.hdrPreview) {
+        let snapshot = ExportDraftPersistence.SliceDrafts(copying: photoDrafts)
+        drafts = snapshot
         sourceAccess = items.compactMap(\.sourceURL).map { FileAccessStore.shared.access(to: $0) }
         var resolved = items
         var sourceIndex = 0
@@ -70,6 +74,10 @@ final class SocialMediaSliceModel: ObservableObject {
             sourceIndex += 1
         }
         self.items = resolved
+        let photo = ExportSheetModel(draftStore: snapshot)
+        let hdr = hdrPreview && SliceDynamicRange.hdrAvailable
+        photo.selectOutputTab(hdr: hdr)
+        settings.exportPreset = photo.slicePreset(settings.exportPreset, using: photo.effectivePreset, hdr: hdr)
     }
 
     var current: ExportItem? { items.indices.contains(currentIndex) ? items[currentIndex] : nil }
@@ -221,7 +229,8 @@ final class SocialMediaSliceModel: ObservableObject {
             }
             guard let first = plans.first else { return }
             let options = ExportSheetModel(preset: settings.exportPreset,
-                outputDirectory: chosenParent ?? first.source.deletingLastPathComponent())
+                outputDirectory: chosenParent ?? first.source.deletingLastPathComponent(),
+                draftStore: ExportDraftPersistence.SliceDrafts(copying: drafts))
             options.configureSlices(sources: plans.map(\.source),
                 tileSize: ImageSize(width: first.layout.tileWidth, height: first.layout.tileHeight),
                 count: plans.reduce(0) { $0 + $1.layout.count })
@@ -293,6 +302,7 @@ final class SocialMediaSliceModel: ObservableObject {
             let start = { [weak self, weak options, jobs] in
                 guard let self, let options, self.exportOptions === options, !self.closed else { return }
                 self.settings.exportPreset = preset
+                self.drafts = options.draftStore
                 self.chosenParent = options.outputDirectory
                 self.dismissOptions()
                 self.run(jobs)
